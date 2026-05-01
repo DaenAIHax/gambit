@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    CHAR,
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .base import Base
+
+
+class Game(Base):
+    __tablename__ = "games"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    played_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    user_color: Mapped[str] = mapped_column(CHAR(1), nullable=False)
+    opponent_type: Mapped[str] = mapped_column(Text, nullable=False)
+    opponent_strength: Mapped[int | None] = mapped_column(Integer)
+    time_control: Mapped[str | None] = mapped_column(Text)
+    eco_code: Mapped[str | None] = mapped_column(CHAR(3))
+    opening_name: Mapped[str | None] = mapped_column(Text)
+    # nullable while game in progress; set on termination
+    result: Mapped[str | None] = mapped_column(CHAR(3))
+    termination: Mapped[str | None] = mapped_column(Text)
+    pgn: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    extra: Mapped[dict | None] = mapped_column("metadata", JSONB)
+
+    positions: Mapped[list[Position]] = relationship(
+        back_populates="game", cascade="all, delete-orphan", order_by="Position.id"
+    )
+
+    __table_args__ = (
+        Index("idx_games_played_at", played_at.desc()),
+        Index("idx_games_eco", "eco_code"),
+        Index("idx_games_opponent", "opponent_type", "opponent_strength"),
+    )
+
+
+class Position(Base):
+    __tablename__ = "positions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    game_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    move_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    side_to_move: Mapped[str] = mapped_column(CHAR(1), nullable=False)
+    fen: Mapped[str] = mapped_column(Text, nullable=False)
+    move_san: Mapped[str | None] = mapped_column(Text)
+    move_uci: Mapped[str | None] = mapped_column(Text)
+
+    game: Mapped[Game] = relationship(back_populates="positions")
+    evaluation: Mapped[Evaluation | None] = relationship(
+        back_populates="position", cascade="all, delete-orphan", uselist=False
+    )
+    move_feature: Mapped[MoveFeature | None] = relationship(
+        back_populates="position", cascade="all, delete-orphan", uselist=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "game_id", "move_number", "side_to_move", name="uq_positions_game_move"
+        ),
+        Index("idx_positions_game", "game_id"),
+        Index("idx_positions_fen", "fen", postgresql_using="hash"),
+    )
+
+
+class Evaluation(Base):
+    __tablename__ = "evaluations"
+
+    position_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("positions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    depth: Mapped[int] = mapped_column(Integer, nullable=False)
+    eval_cp: Mapped[int | None] = mapped_column(Integer)
+    eval_mate: Mapped[int | None] = mapped_column(Integer)
+    best_move_uci: Mapped[str] = mapped_column(Text, nullable=False)
+    multipv: Mapped[list | None] = mapped_column(JSONB)
+    engine: Mapped[str] = mapped_column(Text, nullable=False)
+    analyzed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    position: Mapped[Position] = relationship(back_populates="evaluation")
+
+
+class MoveFeature(Base):
+    __tablename__ = "move_features"
+
+    position_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("positions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    centipawn_loss: Mapped[int | None] = mapped_column(Integer)
+    classification: Mapped[str | None] = mapped_column(Text)
+    phase: Mapped[str] = mapped_column(Text, nullable=False)
+    motifs: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    pawn_structure: Mapped[str | None] = mapped_column(Text)
+    material_balance: Mapped[int | None] = mapped_column(Integer)
+    time_spent_ms: Mapped[int | None] = mapped_column(Integer)
+
+    position: Mapped[Position] = relationship(back_populates="move_feature")
+
+    __table_args__ = (
+        Index("idx_move_features_classification", "classification"),
+        Index("idx_move_features_motifs", "motifs", postgresql_using="gin"),
+    )

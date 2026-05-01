@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>gambit</title>
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.base.css">
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.brown.css">
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.cburnett.css">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="app">
+        <aside class="sidebar">
+            <h1>gambit</h1>
+            <div class="controls">
+                <button id="new-white">New game · play White</button>
+                <button id="new-black">New game · play Black</button>
+            </div>
+            <div id="status" class="status">No game.</div>
+            <pre id="pgn" class="pgn"></pre>
+        </aside>
+        <main class="board-wrap">
+            <div id="board" class="cg-wrap"></div>
+        </main>
+    </div>
+    <script type="module" src="/static/app.js"></script>
+</body>
+</html>

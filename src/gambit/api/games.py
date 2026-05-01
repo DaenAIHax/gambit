@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+import uuid
+from typing import Literal
+
+import chess
+import chess.engine
+import chess.pgn
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session as DbSession
+
+from gambit.db import SessionLocal
+from gambit.db.models import Evaluation, Game, Position
+from gambit.engines.stockfish import analyze_position, open_stockfish, play_move
+from gambit.orchestrator import session as session_module
+
+router = APIRouter()
+
+ANALYZER_DEPTH = 18
+OPPONENT_DEPTH = 18
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+class NewGameRequest(BaseModel):
+    user_color: Literal["w", "b"] = "w"
+    opponent_strength: int | None = None  # ignored for now (full strength)
+
+
+class MoveRequest(BaseModel):
+    uci: str
+
+
+class GameStateResponse(BaseModel):
+    id: str
+    fen: str
+    user_color: str
+    pgn: str
+    last_user_move: str | None = None
+    last_engine_move: str | None = None
+    user_to_move: bool
+    legal_moves_uci: list[str]
+    is_game_over: bool
+    result: str | None = None
+    termination: str | None = None
+
+
+def _persist_position(
+    db: DbSession,
+    game_id: uuid.UUID,
+    board: chess.Board,
+    move_played: chess.Move | None,
+    move_san: str | None,
+    eval_data: dict,
+) -> None:
+    pos = Position(
+        game_id=game_id,
+        move_number=board.fullmove_number,
+        side_to_move="w" if board.turn == chess.WHITE else "b",
+        fen=board.fen(),
+        move_san=move_san,
+        move_uci=move_played.uci() if move_played else None,
+    )
+    db.add(pos)
+    db.flush()
+    db.add(
+        Evaluation(
+            position_id=pos.id,
+            depth=eval_data["depth"],
+            eval_cp=eval_data["eval_cp"],
+            eval_mate=eval_data["eval_mate"],
+            best_move_uci=eval_data["best_move_uci"],
+            engine="stockfish",
+        )
+    )
+
+
+def _termination(board: chess.Board) -> tuple[str, str] | None:
+    outcome = board.outcome(claim_draw=True)
+    if outcome is None:
+        return None
+    if outcome.winner is None:
+        result = "1/2"
+    elif outcome.winner == chess.WHITE:
+        result = "1-0"
+    else:
+        result = "0-1"
+    return (result, outcome.termination.name.lower())
+
+
+def _build_pgn(board: chess.Board, user_color: chess.Color) -> str:
+    g = chess.pgn.Game()
+    g.headers["Event"] = "gambit local"
+    g.headers["White"] = "User" if user_color == chess.WHITE else "Stockfish"
+    g.headers["Black"] = "Stockfish" if user_color == chess.WHITE else "User"
+    node: chess.pgn.GameNode = g
+    for move in board.move_stack:
+        node = node.add_variation(move)
+    outcome = board.outcome(claim_draw=True)
+    if outcome:
+        g.headers["Result"] = outcome.result()
+    return str(g)
+
+
+def _state_response(
+    sess: session_module.GameSession,
+    game: Game,
+    last_user: str | None = None,
+    last_engine: str | None = None,
+) -> GameStateResponse:
+    board = sess.board
+    user_to_move = board.turn == sess.user_color
+    return GameStateResponse(
+        id=str(game.id),
+        fen=board.fen(),
+        user_color=game.user_color,
+        pgn=game.pgn,
+        last_user_move=last_user,
+        last_engine_move=last_engine,
+        user_to_move=user_to_move and not board.is_game_over(claim_draw=True),
+        legal_moves_uci=[m.uci() for m in board.legal_moves],
+        is_game_over=board.is_game_over(claim_draw=True),
+        result=game.result,
+        termination=game.termination,
+    )
+
+
+@router.post("", response_model=GameStateResponse)
+def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
+    game = Game(
+        user_color=req.user_color,
+        opponent_type="stockfish",
+        opponent_strength=req.opponent_strength,
+        source="in-app",
+        pgn="",
+    )
+    db.add(game)
+    db.flush()
+
+    board = chess.Board()
+    user_color = chess.WHITE if req.user_color == "w" else chess.BLACK
+
+    opponent = open_stockfish()
+    analyzer = open_stockfish()
+    sess = session_module.GameSession(
+        game_id=game.id,
+        board=board,
+        user_color=user_color,
+        opponent=opponent,
+        analyzer=analyzer,
+    )
+
+    # persist starting position with its eval
+    eval_data = analyze_position(analyzer, board, depth=ANALYZER_DEPTH)
+    _persist_position(db, game.id, board, None, None, eval_data)
+
+    last_engine_uci: str | None = None
+
+    if user_color == chess.BLACK:
+        engine_move = play_move(opponent, board, depth=OPPONENT_DEPTH)
+        san = board.san(engine_move)
+        board.push(engine_move)
+        eval_data = analyze_position(analyzer, board, depth=ANALYZER_DEPTH)
+        _persist_position(db, game.id, board, engine_move, san, eval_data)
+        last_engine_uci = engine_move.uci()
+
+    game.pgn = _build_pgn(board, user_color)
+    db.commit()
+
+    session_module.add(sess)
+
+    return _state_response(sess, game, last_engine=last_engine_uci)
+
+
+@router.post("/{game_id}/move", response_model=GameStateResponse)
+def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_db)):
+    sess = session_module.get(game_id)
+    if sess is None:
+        raise HTTPException(404, "no live session for this game (server may have restarted)")
+
+    with sess.lock:
+        try:
+            user_move = chess.Move.from_uci(req.uci)
+        except (ValueError, chess.InvalidMoveError):
+            raise HTTPException(400, f"invalid uci: {req.uci}")
+        if user_move not in sess.board.legal_moves:
+            raise HTTPException(400, f"illegal move: {req.uci}")
+
+        # apply user move
+        user_san = sess.board.san(user_move)
+        sess.board.push(user_move)
+        eval_data = analyze_position(sess.analyzer, sess.board, depth=ANALYZER_DEPTH)
+        _persist_position(db, game_id, sess.board, user_move, user_san, eval_data)
+        last_engine_uci: str | None = None
+
+        # engine reply
+        if not sess.board.is_game_over(claim_draw=True):
+            engine_move = play_move(sess.opponent, sess.board, depth=OPPONENT_DEPTH)
+            engine_san = sess.board.san(engine_move)
+            sess.board.push(engine_move)
+            eval_data = analyze_position(sess.analyzer, sess.board, depth=ANALYZER_DEPTH)
+            _persist_position(db, game_id, sess.board, engine_move, engine_san, eval_data)
+            last_engine_uci = engine_move.uci()
+
+        game = db.get(Game, game_id)
+        if game is None:
+            raise HTTPException(500, "game record missing")
+        game.pgn = _build_pgn(sess.board, sess.user_color)
+        term = _termination(sess.board)
+        if term is not None:
+            game.result, game.termination = term
+
+        db.commit()
+
+        response = _state_response(sess, game, last_user=user_move.uci(), last_engine=last_engine_uci)
+
+        if response.is_game_over:
+            session_module.remove(game_id)
+
+        return response
+
+
+@router.get("/{game_id}", response_model=GameStateResponse)
+def get_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+
+    sess = session_module.get(game_id)
+    if sess is not None:
+        return _state_response(sess, game)
+
+    # no live session: synthesize a read-only view from the last persisted position
+    last_pos = (
+        db.query(Position)
+        .filter(Position.game_id == game_id)
+        .order_by(Position.id.desc())
+        .first()
+    )
+    fen = last_pos.fen if last_pos else chess.STARTING_FEN
+    board = chess.Board(fen)
+    return GameStateResponse(
+        id=str(game.id),
+        fen=fen,
+        user_color=game.user_color,
+        pgn=game.pgn,
+        user_to_move=False,
+        legal_moves_uci=[],
+        is_game_over=game.result is not None or board.is_game_over(claim_draw=True),
+        result=game.result,
+        termination=game.termination,
+    )
