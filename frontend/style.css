@@ -418,6 +418,105 @@ body {
 .mpv-move { font-weight: 600; }
 .mpv-eval { color: var(--muted); }
 .mpv-pv { color: var(--muted); font-size: 0.74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpv-line.clickable {
+    cursor: pointer;
+    border-radius: 3px;
+    border: 1px solid transparent;
+}
+.mpv-line.clickable:hover {
+    background: rgba(108, 158, 224, 0.1);
+    border-color: rgba(108, 158, 224, 0.3);
+}
+
+.branch-banner {
+    background: rgba(108, 158, 224, 0.12);
+    border: 1px solid rgba(108, 158, 224, 0.5);
+    border-radius: 6px;
+    padding: 0.55rem 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    font-size: 0.82rem;
+    width: 100%;
+    box-sizing: border-box;
+}
+.branch-banner.hidden { display: none; }
+.branch-banner .branch-label { color: var(--accent); white-space: nowrap; }
+.branch-banner .branch-moves {
+    display: flex;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+    flex: 1;
+    min-width: 0;
+}
+.branch-ply {
+    cursor: pointer;
+    padding: 0.1rem 0.4rem;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.05);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+.branch-ply.current {
+    background: rgba(108, 158, 224, 0.4);
+    color: white;
+}
+.branch-ply:hover { background: rgba(255, 255, 255, 0.12); }
+.branch-banner button {
+    padding: 0.25rem 0.55rem;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid #2c3036;
+    border-radius: 4px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.78rem;
+}
+.branch-banner button:hover { border-color: var(--accent); }
+.branch-banner .btn-return { color: var(--accent); }
+
+.analyze-btn {
+    padding: 0.5rem 0.8rem;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-top: 0.6rem;
+    width: 100%;
+}
+.analyze-btn:hover { filter: brightness(1.1); }
+.analyze-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.nav-links { display: inline-flex; gap: 0.6rem; margin-left: 0.5rem; }
+
+.mpv-line.clickable-line { cursor: pointer; padding: 0.25rem 0.3rem; border-radius: 4px; }
+.mpv-line.clickable-line:hover { background: rgba(108, 158, 224, 0.12); }
+
+.explore-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.6rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid #2a2d32;
+}
+.explore-actions button {
+    padding: 0.4rem 0.5rem;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid #2c3036;
+    border-radius: 4px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.8rem;
+    text-align: center;
+}
+.explore-actions button:hover { border-color: var(--accent); }
 .back-link {
     color: var(--muted);
     text-decoration: none;

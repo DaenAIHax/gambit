@@ -1,8 +1,19 @@
 import { Chessground } from 'https://esm.sh/chessground@9.0.4';
+import { Chess } from 'https://esm.sh/chess.js@1.0.0';
 
 let game = null;
 let cg = null;
 let currentPly = 0; // 0 = starting position; 1 = after move 1; etc.
+
+// branchState lets you "explore" a multipv variation without leaving the review.
+// shape:
+//   {
+//     startPly: int — game ply this branch was launched from,
+//     baseFen: str — board state right before branch's first move,
+//     plies: [{ san, uci, fen, lastMove }],
+//     position: int — 0 = baseFen, 1..N = after that branch move
+//   }
+let branchState = null;
 
 function fmtEval(cp, mate) {
     if (mate != null) return `#${mate}`;
@@ -11,17 +22,33 @@ function fmtEval(cp, mate) {
     return (v >= 0 ? '+' : '') + v.toFixed(2);
 }
 
-function lastMoveSquares(uci) {
+function squaresFromUci(uci) {
     if (!uci || uci.length < 4) return undefined;
     return [uci.slice(0, 2), uci.slice(2, 4)];
 }
 
-function uciPvToSan(startFen, uciPv) {
-    // best-effort PV-SAN reconstruction would need a chess engine in JS;
-    // for now we just return UCI joined — the backend already converts PVs
-    // to SAN in the post-game review endpoint, but in the raw multipv we
-    // still have UCI. Keep as UCI here (still readable: e2e4 e7e5 g1f3 ...).
-    return uciPv.join(' ');
+function expandPv(baseFen, uciList) {
+    const chess = new Chess(baseFen);
+    const plies = [];
+    for (const uci of uciList) {
+        try {
+            const move = chess.move({
+                from: uci.slice(0, 2),
+                to: uci.slice(2, 4),
+                promotion: uci.slice(4) || undefined,
+            });
+            if (!move) break;
+            plies.push({
+                san: move.san,
+                uci,
+                fen: chess.fen(),
+                lastMove: squaresFromUci(uci),
+            });
+        } catch (e) {
+            break;
+        }
+    }
+    return plies;
 }
 
 function renderHeader() {
@@ -65,11 +92,15 @@ function renderMoves() {
             else if (m.classification === 'best') userBest++;
         }
     }
-    const summary = document.getElementById('moves-summary');
-    summary.textContent = `${game.moves.length} moves · you: ${userBest} best · ${userInacc} inacc · ${userMist} mistake · ${userBlund} blunder`;
+    document.getElementById('moves-summary').textContent =
+        `${game.moves.length} moves · you: ${userBest} best · ${userInacc} inacc · ${userMist} mistake · ${userBlund} blunder`;
 }
 
 function goTo(ply) {
+    // any main-line nav exits the branch
+    if (branchState) clearBranchUI();
+    branchState = null;
+
     if (ply < 0) ply = 0;
     if (ply > game.moves.length) ply = game.moves.length;
     currentPly = ply;
@@ -79,7 +110,7 @@ function goTo(ply) {
     if (ply > 0) {
         const m = game.moves[ply - 1];
         fen = m.fen_after;
-        lastMove = lastMoveSquares(m.uci);
+        lastMove = squaresFromUci(m.uci);
     }
     cg.set({ fen, lastMove });
 
@@ -106,11 +137,16 @@ function renderDetail() {
 
     let mpvHtml = '';
     if (m.multipv && m.multipv.length) {
-        mpvHtml = '<div class="mpv-block"><div class="mpv-title">Top lines (multipv):</div>'
+        mpvHtml = '<div class="mpv-block"><div class="mpv-title">Top lines (multipv) — click to explore:</div>'
             + m.multipv.map((line, idx) => {
                 const v = fmtEval(line.eval_cp, line.eval_mate);
-                const pvText = line.pv && line.pv.length ? uciPvToSan(m.fen_before, line.pv) : '';
-                return `<div class="mpv-line"><span class="mpv-rank">${idx + 1}.</span><span class="mpv-move">${line.move_uci}</span><span class="mpv-eval">${v}</span><span class="mpv-pv">${pvText}</span></div>`;
+                const pvText = line.pv && line.pv.length ? line.pv.join(' ') : '';
+                return `<div class="mpv-line clickable" data-pv-idx="${idx}">
+                    <span class="mpv-rank">${idx + 1}.</span>
+                    <span class="mpv-move">${line.move_uci}</span>
+                    <span class="mpv-eval">${v}</span>
+                    <span class="mpv-pv">${pvText}</span>
+                </div>`;
             }).join('')
             + '</div>';
     } else if (m.best_move_uci) {
@@ -132,9 +168,97 @@ function renderDetail() {
         ${phase}
         ${mpvHtml}
     `;
+
+    box.querySelectorAll('.mpv-line.clickable').forEach(el => {
+        el.addEventListener('click', () => {
+            const idx = parseInt(el.dataset.pvIdx, 10);
+            const line = m.multipv[idx];
+            if (line && line.pv && line.pv.length) {
+                enterBranch(currentPly, m.fen_before, line.pv);
+            }
+        });
+    });
+}
+
+function enterBranch(fromPly, baseFen, uciPv) {
+    const plies = expandPv(baseFen, uciPv);
+    if (!plies.length) return;
+    branchState = { startPly: fromPly, baseFen, plies, position: 1 };
+    cg.set({ fen: plies[0].fen, lastMove: plies[0].lastMove });
+    renderBranchBanner();
+}
+
+function goToBranch(idx) {
+    if (!branchState) return;
+    if (idx < 0) idx = 0;
+    if (idx > branchState.plies.length) idx = branchState.plies.length;
+    branchState.position = idx;
+    if (idx === 0) {
+        cg.set({ fen: branchState.baseFen, lastMove: undefined });
+    } else {
+        const p = branchState.plies[idx - 1];
+        cg.set({ fen: p.fen, lastMove: p.lastMove });
+    }
+    renderBranchBanner();
+}
+
+function renderBranchBanner() {
+    const banner = document.getElementById('branch-banner');
+    if (!branchState) {
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+        return;
+    }
+    banner.classList.remove('hidden');
+    const moveLabel = (() => {
+        const m = game.moves[branchState.startPly - 1];
+        if (!m) return `move ${branchState.startPly}`;
+        return `${m.move_number}${m.side === 'w' ? '.' : '...'} (instead of ${m.san})`;
+    })();
+
+    const pliesHtml = branchState.plies
+        .map((p, i) => {
+            const idx = i + 1;
+            const cls = idx === branchState.position ? 'current' : '';
+            return `<span class="branch-ply ${cls}" data-idx="${idx}">${p.san}</span>`;
+        })
+        .join(' ');
+
+    banner.innerHTML = `
+        <span class="branch-label">↳ Exploring variant from ${moveLabel}:</span>
+        <span class="branch-moves">${pliesHtml}</span>
+        <button id="btn-branch-prev" title="Prev (←)">◀</button>
+        <button id="btn-branch-next" title="Next (→)">▶</button>
+        <button id="btn-return" class="btn-return" title="Esc">return to game</button>
+    `;
+
+    document.getElementById('btn-return').addEventListener('click', exitBranch);
+    document.getElementById('btn-branch-prev').addEventListener('click', () => goToBranch(branchState.position - 1));
+    document.getElementById('btn-branch-next').addEventListener('click', () => goToBranch(branchState.position + 1));
+    banner.querySelectorAll('.branch-ply').forEach(el => {
+        el.addEventListener('click', () => goToBranch(parseInt(el.dataset.idx, 10)));
+    });
+}
+
+function clearBranchUI() {
+    const banner = document.getElementById('branch-banner');
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+}
+
+function exitBranch() {
+    branchState = null;
+    clearBranchUI();
+    goTo(currentPly);
 }
 
 function onKey(e) {
+    if (branchState) {
+        if (e.key === 'ArrowLeft') goToBranch(branchState.position - 1);
+        else if (e.key === 'ArrowRight') goToBranch(branchState.position + 1);
+        else if (e.key === 'Escape') exitBranch();
+        return;
+    }
     if (e.key === 'ArrowLeft') goTo(currentPly - 1);
     else if (e.key === 'ArrowRight') goTo(currentPly + 1);
     else if (e.key === 'Home') goTo(0);

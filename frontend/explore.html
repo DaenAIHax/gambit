@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>gambit · explore</title>
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.base.css">
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.brown.css">
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.cburnett.css">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="review-page">
+        <header class="profile-header review-header">
+            <a href="/" class="back-link">← back to play</a>
+            <h1>Explore</h1>
+            <nav class="page-tabs">
+                <a href="/profile">By opening</a>
+                <a href="/games">All games</a>
+                <a href="/explore" class="active">Explore</a>
+            </nav>
+            <div class="review-meta">drag pieces · click engine lines · ←/→ to navigate</div>
+        </header>
+
+        <div class="review-layout">
+            <aside class="moves-pane">
+                <div class="moves-pane-header"><span class="muted">Move history</span></div>
+                <ol id="moves-list" class="review-moves"></ol>
+            </aside>
+            <main class="board-pane">
+                <div id="board" class="cg-wrap"></div>
+                <div class="board-controls">
+                    <button id="btn-start" title="Start (Home)">⏮</button>
+                    <button id="btn-prev" title="Previous (←)">◀</button>
+                    <span id="ply-indicator" class="ply-indicator">0 / 0</span>
+                    <button id="btn-next" title="Next (→)">▶</button>
+                    <button id="btn-end" title="End (End)">⏭</button>
+                    <button id="btn-flip" title="Flip board">↻</button>
+                    <button id="btn-reset" title="Reset to starting position">Reset</button>
+                    <button id="btn-set-fen" title="Set custom FEN">FEN…</button>
+                </div>
+            </main>
+            <aside class="detail-pane" id="detail-pane">
+                <div class="muted">Drag a piece, or click <strong>Analyze position</strong>.</div>
+                <button id="btn-analyze" class="analyze-btn">Analyze position</button>
+            </aside>
+        </div>
+    </div>
+    <script type="module" src="/static/explore.js"></script>
+</body>
+</html>
