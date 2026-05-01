@@ -21,7 +21,7 @@ from gambit.coach.context import build_reactive_hint_context
 from gambit.coach.hint import generate_reactive_hint
 from gambit.coach.review import generate_post_game_review
 from gambit.db import SessionLocal
-from gambit.db.models import Evaluation, Game, GameReview, Position
+from gambit.db.models import Evaluation, Game, GameReview, MoveFeature, Position
 from gambit.engines.stockfish import analyze_position, open_stockfish, play_move
 from gambit.orchestrator import session as session_module
 
@@ -509,6 +509,70 @@ def get_latest_review(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
     if review is None:
         raise HTTPException(404, "no review for this game")
     return _review_to_response(review)
+
+
+class MoveListItem(BaseModel):
+    ply: int  # half-move index, starts at 1 (positions[1] is after the first half-move)
+    move_number: int  # full-move number in which the move was played
+    side: str  # 'w' | 'b' — who played
+    san: str | None
+    uci: str | None
+    by_user: bool
+    classification: str | None
+    centipawn_loss: int | None
+    phase: str | None
+    fen_after: str
+
+
+class MoveListResponse(BaseModel):
+    game_id: str
+    user_color: str
+    moves: list[MoveListItem]
+
+
+@router.get("/{game_id}/moves", response_model=MoveListResponse)
+def list_moves(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+
+    positions = (
+        db.query(Position)
+        .filter(Position.game_id == game_id)
+        .order_by(Position.id.asc())
+        .all()
+    )
+    mfs = {
+        mf.position_id: mf
+        for mf in db.query(MoveFeature)
+        .filter(MoveFeature.position_id.in_([p.id for p in positions]))
+        .all()
+    }
+
+    moves: list[MoveListItem] = []
+    for i, pos in enumerate(positions):
+        if i == 0 or not pos.move_uci:
+            continue
+        mover = "w" if pos.side_to_move == "b" else "b"
+        prev_pos = positions[i - 1]
+        mf = mfs.get(pos.id)
+        moves.append(
+            MoveListItem(
+                ply=i,
+                move_number=prev_pos.move_number,
+                side=mover,
+                san=pos.move_san,
+                uci=pos.move_uci,
+                by_user=mover == game.user_color,
+                classification=mf.classification if mf else None,
+                centipawn_loss=mf.centipawn_loss if mf else None,
+                phase=mf.phase if mf else None,
+                fen_after=pos.fen,
+            )
+        )
+    return MoveListResponse(
+        game_id=str(game.id), user_color=game.user_color, moves=moves
+    )
 
 
 class HintResponse(BaseModel):

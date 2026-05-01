@@ -89,6 +89,45 @@ function resetTools() {
     const btnHint = document.getElementById('btn-hint');
     btnHint.classList.add('hidden');
     btnHint.disabled = true;
+    const movesDetail = document.getElementById('moves-detail');
+    movesDetail.classList.add('hidden');
+    document.getElementById('moves-list').innerHTML = '';
+    document.getElementById('moves-summary').textContent = '';
+}
+
+async function loadMoves(gameId) {
+    try {
+        const res = await fetch(`/api/games/${gameId}/moves`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.moves.length) return;
+        const ol = document.getElementById('moves-list');
+        ol.innerHTML = '';
+        let userBlund = 0, userMist = 0, userInacc = 0, userBest = 0;
+        for (const m of data.moves) {
+            const li = document.createElement('li');
+            if (m.by_user) li.classList.add('user-move');
+            const cls = m.classification ? `cls-${m.classification}` : 'cls-unknown';
+            const dot = m.side === 'w' ? '.' : '...';
+            const cplText = m.centipawn_loss != null ? `−${m.centipawn_loss}` : '';
+            li.innerHTML = `
+                <span class="move-label ${cls}">${m.move_number}${dot} ${m.san || '?'}</span>
+                <span class="cpl">${cplText}</span>
+            `;
+            ol.appendChild(li);
+            if (m.by_user) {
+                if (m.classification === 'blunder') userBlund++;
+                else if (m.classification === 'mistake') userMist++;
+                else if (m.classification === 'inaccuracy') userInacc++;
+                else if (m.classification === 'best') userBest++;
+            }
+        }
+        const summary = document.getElementById('moves-summary');
+        summary.textContent = `· you: ${userBest} best · ${userInacc} inaccuracy · ${userMist} mistake · ${userBlund} blunder`;
+        document.getElementById('moves-detail').classList.remove('hidden');
+    } catch (err) {
+        // fail silently — overlay is bonus, not load-bearing
+    }
 }
 
 function updateHintButton(s) {
@@ -203,6 +242,7 @@ async function pollAnalysisStatus(gameId) {
             status.textContent = `Analyzed ${data.total_positions} positions ✓`;
             document.getElementById('btn-review').disabled = false;
             document.getElementById('btn-analyze').disabled = false;
+            if (state) loadMoves(state.id);
         } else if (data.status === 'failed') {
             status.textContent = 'Analyze failed: ' + (data.error || 'unknown error');
             document.getElementById('btn-analyze').disabled = false;
