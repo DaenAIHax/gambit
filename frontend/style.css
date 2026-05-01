@@ -332,7 +332,7 @@ body {
 .board-pane {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
+    align-items: center;
     justify-content: center;
     gap: 0.6rem;
     min-width: 0;
@@ -344,6 +344,12 @@ body {
     border-radius: 6px;
     cursor: crosshair;
 }
+.eval-graph-side {
+    height: 70px;
+    background: rgba(0, 0, 0, 0.18);
+    margin-bottom: 0.7rem;
+    display: block;
+}
 .eval-point { cursor: pointer; transition: r 0.15s ease; }
 .eval-point:hover { r: 6 !important; }
 
@@ -354,7 +360,7 @@ body {
     justify-content: center;
 }
 .board-and-bar #board {
-    width: min(64vh, calc(100% - 30px));
+    width: min(72vh, calc(100% - 32px));
     aspect-ratio: 1 / 1;
 }
 .eval-bar-wrap {
