@@ -365,8 +365,9 @@ body {
     max-width: 100%;
 }
 .board-and-bar #board {
-    /* viewport height minus header (~60px) and controls (~50px) */
-    width: min(calc(100vh - 130px), calc(100vw - 640px));
+    /* page padding 2*0.6rem + header ~36 + grid gap 0.6rem
+       + controls ~44 + margin-top + small breathing ≈ 165px reserved */
+    width: min(calc(100vh - 170px), calc(100vw - 640px));
     aspect-ratio: 1 / 1;
     flex-shrink: 0;
     flex-grow: 0;
