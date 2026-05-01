@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     Text,
     UniqueConstraint,
     func,
@@ -129,6 +130,30 @@ class MoveFeature(Base):
     __table_args__ = (
         Index("idx_move_features_classification", "classification"),
         Index("idx_move_features_motifs", "motifs", postgresql_using="gin"),
+    )
+
+
+class EloBaseline(Base):
+    __tablename__ = "elo_baselines"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    rating_band: Mapped[str] = mapped_column(Text, nullable=False)  # e.g. '1200-1399'
+    phase: Mapped[str] = mapped_column(Text, nullable=False)  # 'all'|'opening'|'middlegame'|'endgame'
+    n_games: Mapped[int] = mapped_column(Integer, nullable=False)
+    n_moves: Mapped[int] = mapped_column(Integer, nullable=False)
+    mean_cp_loss: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    p25_cp_loss: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    p50_cp_loss: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    p75_cp_loss: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    p90_cp_loss: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    source: Mapped[str] = mapped_column(Text, nullable=False)  # e.g. 'lichess-2025-12'
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("rating_band", "phase", "source", name="uq_elo_baselines"),
+        Index("idx_elo_baselines_band", "rating_band"),
     )
 
 
