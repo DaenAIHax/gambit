@@ -14,15 +14,25 @@
         <aside class="sidebar">
             <h1>gambit</h1>
             <div class="controls">
+                <label class="coach-select">
+                    <span>Coach mode</span>
+                    <select id="coach-mode">
+                        <option value="silent">Silent</option>
+                        <option value="reactive">Reactive — hints on mistakes</option>
+                        <option value="socratic" disabled>Socratic — coming soon</option>
+                    </select>
+                </label>
                 <button id="new-white">New game · play White</button>
                 <button id="new-black">New game · play Black</button>
             </div>
             <div id="status" class="status">No game.</div>
             <div class="tools">
+                <button id="btn-hint" class="hidden" disabled>Show hint</button>
                 <button id="btn-analyze" disabled>Analyze game</button>
                 <button id="btn-review" disabled>Get coach review</button>
                 <div id="tools-status" class="tools-status"></div>
             </div>
+            <pre id="hint" class="review hidden"></pre>
             <pre id="pgn" class="pgn"></pre>
             <pre id="review" class="review hidden"></pre>
         </aside>

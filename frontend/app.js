@@ -73,6 +73,7 @@ function applyState(s) {
     state = s;
     cg.set(buildConfig(s, { onMove, lastMove: lastMoveSquares(s) }));
     renderStatus(s);
+    updateHintButton(s);
 }
 
 function resetTools() {
@@ -82,15 +83,35 @@ function resetTools() {
     const review = document.getElementById('review');
     review.textContent = '';
     review.classList.add('hidden');
+    const hint = document.getElementById('hint');
+    hint.textContent = '';
+    hint.classList.add('hidden');
+    const btnHint = document.getElementById('btn-hint');
+    btnHint.classList.add('hidden');
+    btnHint.disabled = true;
+}
+
+function updateHintButton(s) {
+    const btn = document.getElementById('btn-hint');
+    if (s.coach_hint_available) {
+        btn.classList.remove('hidden');
+        btn.disabled = false;
+        const cp = s.last_user_cp_loss;
+        btn.textContent = cp != null ? `Show hint (lost ~${cp}cp)` : 'Show hint';
+    } else {
+        btn.classList.add('hidden');
+        btn.disabled = true;
+    }
 }
 
 async function newGame(userColor /* 'w' | 'b' */) {
     setBusy(true);
+    const coachMode = document.getElementById('coach-mode').value || 'silent';
     try {
         const res = await fetch('/api/games', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_color: userColor }),
+            body: JSON.stringify({ user_color: userColor, coach_mode: coachMode }),
         });
         if (!res.ok) throw new Error(await res.text());
         const s = await res.json();
@@ -99,6 +120,7 @@ async function newGame(userColor /* 'w' | 'b' */) {
         state = s;
         renderStatus(s);
         resetTools();
+        updateHintButton(s);
     } catch (err) {
         alert('Failed to start game: ' + err.message);
     } finally {
@@ -211,7 +233,44 @@ async function getReview() {
     btn.disabled = false;
 }
 
+async function showHint() {
+    if (!state) return;
+    const gameId = state.id;
+    const btn = document.getElementById('btn-hint');
+    const status = document.getElementById('tools-status');
+    btn.disabled = true;
+    status.textContent = 'Asking the coach…';
+    try {
+        const res = await fetch(`/api/games/${gameId}/coach/hint`, { method: 'POST' });
+        if (!res.ok) {
+            status.textContent = 'Hint failed: ' + await res.text();
+            btn.disabled = false;
+            return;
+        }
+        const data = await res.json();
+        status.textContent = `Hint (${data.model})`;
+        const box = document.getElementById('hint');
+        box.textContent = `${data.san_played} (~${data.cp_loss}cp loss):\n\n${data.hint}`;
+        box.classList.remove('hidden');
+    } catch (err) {
+        status.textContent = 'Hint network error: ' + err.message;
+        btn.disabled = false;
+    }
+}
+
+// persist coach mode across reloads
+const coachSelect = document.getElementById('coach-mode');
+const savedMode = localStorage.getItem('gambit.coach_mode');
+if (savedMode) {
+    const opt = coachSelect.querySelector(`option[value="${savedMode}"]`);
+    if (opt && !opt.disabled) coachSelect.value = savedMode;
+}
+coachSelect.addEventListener('change', () => {
+    localStorage.setItem('gambit.coach_mode', coachSelect.value);
+});
+
 document.getElementById('new-white').addEventListener('click', () => newGame('w'));
 document.getElementById('new-black').addEventListener('click', () => newGame('b'));
 document.getElementById('btn-analyze').addEventListener('click', startAnalysis);
 document.getElementById('btn-review').addEventListener('click', getReview);
+document.getElementById('btn-hint').addEventListener('click', showHint);

@@ -37,6 +37,24 @@ body {
 
 .controls { display: flex; flex-direction: column; gap: 0.5rem; }
 
+.coach-select {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+.coach-select select {
+    padding: 0.45rem 0.5rem;
+    background: var(--panel);
+    color: var(--fg);
+    border: 1px solid #2c3036;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 0.85rem;
+}
+.coach-select select:focus { outline: none; border-color: var(--accent); }
+
 .controls button {
     padding: 0.6rem 0.75rem;
     background: var(--panel);
@@ -73,6 +91,8 @@ body {
 }
 .tools button:hover:not(:disabled) { border-color: var(--accent); }
 .tools button:disabled { opacity: 0.4; cursor: not-allowed; }
+.tools button.hidden { display: none; }
+#btn-hint:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .tools-status {
     font-size: 0.78rem;
     color: var(--muted);

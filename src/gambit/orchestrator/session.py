@@ -3,9 +3,13 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from threading import Lock
+from typing import TYPE_CHECKING
 
 import chess
 import chess.engine
+
+if TYPE_CHECKING:
+    from gambit.coach.context import ReactiveHintContext
 
 
 @dataclass
@@ -15,6 +19,11 @@ class GameSession:
     user_color: chess.Color
     opponent: chess.engine.SimpleEngine
     analyzer: chess.engine.SimpleEngine
+    coach_mode: str = "silent"
+    # latest user-move stats — populated by make_move regardless of mode
+    last_user_cp_loss: int | None = None
+    # populated only when coach_mode='reactive' and cp_loss is above threshold
+    last_hint_ctx: "ReactiveHintContext | None" = None
     lock: Lock = field(default_factory=Lock)
 
     def close(self) -> None:

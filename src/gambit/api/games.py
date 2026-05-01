@@ -11,7 +11,14 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session as DbSession
 
 from gambit.analysis import AnalysisProgress, analyze_game
-from gambit.coach import LLMClient, MockLLMClient
+from gambit.coach import (
+    DEFAULT_PERSONA,
+    REACTIVE_CP_LOSS_THRESHOLD,
+    LLMClient,
+    MockLLMClient,
+)
+from gambit.coach.context import build_reactive_hint_context
+from gambit.coach.hint import generate_reactive_hint
 from gambit.coach.review import generate_post_game_review
 from gambit.db import SessionLocal
 from gambit.db.models import Evaluation, Game, GameReview, Position
@@ -51,6 +58,7 @@ def get_db():
 class NewGameRequest(BaseModel):
     user_color: Literal["w", "b"] = "w"
     opponent_strength: int | None = None  # ignored for now (full strength)
+    coach_mode: Literal["silent", "reactive", "socratic"] = "silent"
 
 
 class MoveRequest(BaseModel):
@@ -69,6 +77,9 @@ class GameStateResponse(BaseModel):
     is_game_over: bool
     result: str | None = None
     termination: str | None = None
+    coach_mode: str = "silent"
+    last_user_cp_loss: int | None = None
+    coach_hint_available: bool = False
 
 
 def _persist_position(
@@ -146,6 +157,9 @@ def _state_response(
         user_to_move=user_to_move and not board.is_game_over(claim_draw=True),
         legal_moves_uci=[m.uci() for m in board.legal_moves],
         is_game_over=board.is_game_over(claim_draw=True),
+        coach_mode=sess.coach_mode,
+        last_user_cp_loss=sess.last_user_cp_loss,
+        coach_hint_available=sess.last_hint_ctx is not None,
         result=game.result,
         termination=game.termination,
     )
@@ -174,6 +188,7 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
         user_color=user_color,
         opponent=opponent,
         analyzer=analyzer,
+        coach_mode=req.coach_mode,
     )
 
     # persist starting position with its eval
@@ -212,11 +227,56 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
         if user_move not in sess.board.legal_moves:
             raise HTTPException(400, f"illegal move: {req.uci}")
 
+        # capture state of the position BEFORE the user moves
+        fen_before = sess.board.fen()
+        prev_pos = (
+            db.query(Position)
+            .filter(Position.game_id == game_id)
+            .order_by(Position.id.desc())
+            .first()
+        )
+        prev_eval = db.get(Evaluation, prev_pos.id) if prev_pos else None
+
         # apply user move
         user_san = sess.board.san(user_move)
         sess.board.push(user_move)
         eval_data = analyze_position(sess.analyzer, sess.board, depth=ANALYZER_DEPTH)
+        fen_after = sess.board.fen()
         _persist_position(db, game_id, sess.board, user_move, user_san, eval_data)
+
+        # cp_loss for the user's move (reset hint state every move)
+        sess.last_hint_ctx = None
+        sess.last_user_cp_loss = None
+        if (
+            prev_eval is not None
+            and prev_eval.eval_cp is not None
+            and eval_data["eval_cp"] is not None
+            and prev_eval.eval_mate is None
+            and eval_data["eval_mate"] is None
+        ):
+            sess.last_user_cp_loss = max(
+                prev_eval.eval_cp + eval_data["eval_cp"], 0
+            )
+            if (
+                sess.coach_mode == "reactive"
+                and sess.last_user_cp_loss >= REACTIVE_CP_LOSS_THRESHOLD
+            ):
+                actual_pv_after = []
+                if isinstance(eval_data.get("multipv"), list) and eval_data["multipv"]:
+                    # in-game analyzer doesn't fill multipv, but stay forward-compatible
+                    actual_pv_after = list(eval_data["multipv"][0].get("pv", []))
+                sess.last_hint_ctx = build_reactive_hint_context(
+                    fen_before=fen_before,
+                    san_played=user_san,
+                    fen_after=fen_after,
+                    cp_loss=sess.last_user_cp_loss,
+                    best_move_uci=prev_eval.best_move_uci or "",
+                    best_pv_uci=[],  # depth-18 in-game eval is single-line
+                    user_move_uci=user_move.uci(),
+                    actual_pv_uci_after=actual_pv_after,
+                    persona=DEFAULT_PERSONA,
+                )
+
         last_engine_uci: str | None = None
 
         # engine reply
@@ -368,3 +428,29 @@ def get_latest_review(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
     if review is None:
         raise HTTPException(404, "no review for this game")
     return _review_to_response(review)
+
+
+class HintResponse(BaseModel):
+    model: str
+    cp_loss: int
+    san_played: str
+    hint: str
+
+
+@router.post("/{game_id}/coach/hint", response_model=HintResponse)
+def coach_hint(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
+    sess = session_module.get(game_id)
+    if sess is None:
+        raise HTTPException(404, "no live session for this game")
+    if sess.coach_mode != "reactive":
+        raise HTTPException(409, "coach mode is not 'reactive'")
+    if sess.last_hint_ctx is None:
+        raise HTTPException(409, "no hint pending — last move was not flagged")
+
+    hint_text = generate_reactive_hint(sess.last_hint_ctx, llm)
+    return HintResponse(
+        model=llm.model_name,
+        cp_loss=sess.last_hint_ctx.cp_loss,
+        san_played=sess.last_hint_ctx.san_played,
+        hint=hint_text,
+    )

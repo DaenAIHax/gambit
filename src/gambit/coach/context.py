@@ -10,7 +10,13 @@ import chess
 from gambit.db.models import Evaluation, Game, MoveFeature, Position
 
 from .persona import CoachPersona
-from .prompts import POST_GAME_SYSTEM, POST_GAME_USER_TEMPLATE, TURNING_POINT_TEMPLATE
+from .prompts import (
+    POST_GAME_SYSTEM,
+    POST_GAME_USER_TEMPLATE,
+    REACTIVE_SYSTEM,
+    REACTIVE_USER_TEMPLATE,
+    TURNING_POINT_TEMPLATE,
+)
 
 DEFAULT_TURNING_POINT_LIMIT = 5
 DEFAULT_DEPTH = 25
@@ -206,4 +212,79 @@ def build_review_messages(ctx: GameReviewContext) -> list[dict[str, str]]:
     return [
         {"role": "system", "content": system_msg},
         {"role": "user", "content": user_msg},
+    ]
+
+
+@dataclass
+class ReactiveHintContext:
+    """Snapshot of one user move + its engine context, enough to produce
+    an in-game reactive hint. Built and stashed at make-move time so the
+    hint endpoint can be served quickly."""
+
+    fen_before: str
+    san_played: str
+    fen_after: str
+    cp_loss: int
+    best_san: str
+    best_pv_san: list[str]
+    actual_pv_san: list[str]
+    persona: CoachPersona
+
+
+def build_reactive_hint_context(
+    *,
+    fen_before: str,
+    san_played: str,
+    fen_after: str,
+    cp_loss: int,
+    best_move_uci: str,
+    best_pv_uci: list[str],
+    user_move_uci: str,
+    actual_pv_uci_after: list[str],
+    persona: CoachPersona,
+) -> ReactiveHintContext:
+    """Convert raw UCI inputs into a ReactiveHintContext (SAN-rendered)."""
+    try:
+        board_before = chess.Board(fen_before)
+        best_san = (
+            board_before.san(chess.Move.from_uci(best_move_uci))
+            if best_move_uci
+            else "?"
+        )
+    except (ValueError, AssertionError):
+        best_san = best_move_uci or "?"
+
+    best_pv_san = _uci_pv_to_san(fen_before, best_pv_uci[:5])
+    actual_full_uci = [user_move_uci] + list(actual_pv_uci_after[:4])
+    actual_pv_san = _uci_pv_to_san(fen_before, [u for u in actual_full_uci if u])
+
+    return ReactiveHintContext(
+        fen_before=fen_before,
+        san_played=san_played,
+        fen_after=fen_after,
+        cp_loss=cp_loss,
+        best_san=best_san,
+        best_pv_san=best_pv_san,
+        actual_pv_san=actual_pv_san,
+        persona=persona,
+    )
+
+
+def build_reactive_messages(ctx: ReactiveHintContext) -> list[dict[str, str]]:
+    p = ctx.persona
+    system = REACTIVE_SYSTEM.format(
+        name=p.name, tone=p.tone, style=p.style_notes, language=p.language
+    )
+    user = REACTIVE_USER_TEMPLATE.format(
+        fen_before=ctx.fen_before,
+        san_played=ctx.san_played,
+        fen_after=ctx.fen_after,
+        cp_loss=ctx.cp_loss,
+        best_san=ctx.best_san,
+        best_pv_san=" ".join(ctx.best_pv_san) if ctx.best_pv_san else "(no line)",
+        actual_pv_san=" ".join(ctx.actual_pv_san) if ctx.actual_pv_san else "(no line)",
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
     ]

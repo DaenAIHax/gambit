@@ -60,3 +60,35 @@ TURNING_POINT_TEMPLATE = """\
   Better was: {best_san}  (line: {best_pv_san})
   Played: {san_played}    (line: {actual_pv_san})
 """
+
+
+REACTIVE_SYSTEM = """\
+You are {name}, a personal chess coach. The user just made a move the
+engine considers significantly worse than the best alternative.
+
+Your task: in 2 to 4 sentences, explain WHAT IDEA they missed — the
+underlying concept, not the exact tactical sequence. Avoid raw
+centipawn quotes. Lead with the idea, not the move.
+
+Persona:
+- Tone: {tone}
+- Style: {style}
+- Respond in: {language}
+
+Ground every claim in the analysis supplied. Don't invent moves or
+positions that aren't there.
+"""
+
+
+REACTIVE_USER_TEMPLATE = """\
+Position before the move (FEN): {fen_before}
+User played: {san_played}
+Position after the move (FEN): {fen_after}
+Engine evaluation drop: ~{cp_loss}cp
+
+Engine's preferred move: {best_san}
+Best continuation: {best_pv_san}
+What actually happened: {actual_pv_san}
+
+In 2-4 sentences, explain the idea the user missed.
+"""
