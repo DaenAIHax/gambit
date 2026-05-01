@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 POST_GAME_DEPTH = 25
 POST_GAME_MULTIPV = 3
+POST_GAME_THREADS = 1
+POST_GAME_HASH_MB = 64
 PV_CAP = 8  # store at most N plies of each PV line
 
 
@@ -205,6 +207,11 @@ def compute_move_features(
 def analyze_game(
     game_id: uuid.UUID,
     progress: AnalysisProgress | None = None,
+    *,
+    depth: int = POST_GAME_DEPTH,
+    multipv: int = POST_GAME_MULTIPV,
+    threads: int = POST_GAME_THREADS,
+    hash_mb: int = POST_GAME_HASH_MB,
 ) -> AnalysisProgress:
     """Re-analyze every position of a game at high depth with multipv,
     fill `evaluations.multipv` and compute `move_features`.
@@ -231,12 +238,12 @@ def analyze_game(
             progress.completed_at = datetime.now(timezone.utc)
             return progress
 
-        engine = open_stockfish()
+        engine = open_stockfish(threads=threads, hash_mb=hash_mb)
 
         # Pass 1: re-analyse every position with multipv.
         for pos in positions:
             board = chess.Board(pos.fen)
-            data = _analyse_multipv(engine, board)
+            data = _analyse_multipv(engine, board, depth=depth, multipv=multipv)
             _upsert_evaluation(db, pos.id, data)
             db.flush()
             progress.analyzed_positions += 1

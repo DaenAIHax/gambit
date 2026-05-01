@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as DbSession
 
-from gambit.analysis import AnalysisProgress, analyze_game
+from gambit.analysis import AnalysisProgress, BatchProgress, analyze_game, run_batch_analysis
 from gambit.coach import (
     DEFAULT_PERSONA,
     REACTIVE_CP_LOSS_THRESHOLD,
@@ -32,6 +32,9 @@ OPPONENT_DEPTH = 18
 
 # in-memory progress tracking for post-game analysis
 _analysis_progress: dict[uuid.UUID, AnalysisProgress] = {}
+
+# only one batch may run at a time (CPU-bound, single shared resource)
+_batch_progress: BatchProgress | None = None
 
 # default LLM client — the Ollama agent will swap this for a real backend
 _llm_client: LLMClient = MockLLMClient()
@@ -382,6 +385,83 @@ def analysis_status(game_id: uuid.UUID):
         error=p.error,
         started_at=p.started_at.isoformat() if p.started_at else None,
         completed_at=p.completed_at.isoformat() if p.completed_at else None,
+    )
+
+
+class BatchAnalyzeRequest(BaseModel):
+    workers: int = 12
+    depth: int = 25
+    multipv: int = 3
+    threads_per_worker: int = 1
+    hash_mb_per_worker: int = 192
+    only_missing: bool = True
+    source: str | None = None  # e.g. 'chesscom-import' to limit
+    limit: int | None = None  # cap how many games to analyze (smoke testing)
+
+
+class BatchAnalyzeStatusResponse(BaseModel):
+    status: str
+    total_games: int
+    completed_games: int
+    failed_games: int
+    started_at: str | None
+    completed_at: str | None
+    error: str | None
+    failures: list[dict]
+    params: dict
+
+
+@router.post("/batch-analyze")
+def trigger_batch_analyze(req: BatchAnalyzeRequest, background_tasks: BackgroundTasks):
+    global _batch_progress
+    if _batch_progress is not None and _batch_progress.status == "running":
+        raise HTTPException(409, "a batch is already running")
+
+    progress = BatchProgress()
+    _batch_progress = progress
+
+    def _run() -> None:
+        run_batch_analysis(
+            progress,
+            workers=req.workers,
+            depth=req.depth,
+            multipv=req.multipv,
+            threads_per_worker=req.threads_per_worker,
+            hash_mb_per_worker=req.hash_mb_per_worker,
+            only_missing=req.only_missing,
+            source=req.source,
+            limit=req.limit,
+        )
+
+    background_tasks.add_task(_run)
+    return {"status": "started"}
+
+
+@router.get("/batch-analyze/status", response_model=BatchAnalyzeStatusResponse)
+def batch_analyze_status():
+    p = _batch_progress
+    if p is None:
+        return BatchAnalyzeStatusResponse(
+            status="none",
+            total_games=0,
+            completed_games=0,
+            failed_games=0,
+            started_at=None,
+            completed_at=None,
+            error=None,
+            failures=[],
+            params={},
+        )
+    return BatchAnalyzeStatusResponse(
+        status=p.status,
+        total_games=p.total_games,
+        completed_games=p.completed_games,
+        failed_games=p.failed_games,
+        started_at=p.started_at.isoformat() if p.started_at else None,
+        completed_at=p.completed_at.isoformat() if p.completed_at else None,
+        error=p.error,
+        failures=p.failures[-10:],
+        params=p.params,
     )
 
 

@@ -8,9 +8,27 @@ import chess.engine
 DEFAULT_BIN = os.environ.get("STOCKFISH_PATH", "stockfish")
 
 
-def open_stockfish(path: str = DEFAULT_BIN) -> chess.engine.SimpleEngine:
-    """Spawn a Stockfish UCI subprocess. Caller owns the lifecycle."""
-    return chess.engine.SimpleEngine.popen_uci(path)
+def open_stockfish(
+    path: str = DEFAULT_BIN,
+    *,
+    threads: int = 1,
+    hash_mb: int = 64,
+) -> chess.engine.SimpleEngine:
+    """Spawn a Stockfish UCI subprocess. Caller owns the lifecycle.
+
+    `threads` and `hash_mb` are applied via UCI `Threads`/`Hash` so a single
+    engine handle can be tuned for in-game (1/64) or batch post-game
+    analysis (1 thread × N workers, or N threads × 1 worker).
+    """
+    eng = chess.engine.SimpleEngine.popen_uci(path)
+    config: dict[str, int] = {}
+    if threads != 1:
+        config["Threads"] = threads
+    if hash_mb != 64:
+        config["Hash"] = hash_mb
+    if config:
+        eng.configure(config)
+    return eng
 
 
 def analyze_position(
