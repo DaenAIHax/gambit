@@ -60,4 +60,9 @@ def index() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "index.html")
 
 
+@app.get("/profile", include_in_schema=False)
+def profile_page() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "profile.html")
+
+
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

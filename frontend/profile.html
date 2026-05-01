@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>gambit · profile</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="profile-page">
+        <header class="profile-header">
+            <a href="/" class="back-link">← back to play</a>
+            <h1>Profile</h1>
+            <button id="btn-refresh" class="refresh-btn">Refresh aggregates</button>
+        </header>
+
+        <section class="elo-card" id="elo-card">
+            <div class="elo-label">Estimated rating</div>
+            <div class="elo-value" id="elo-value">—</div>
+            <div class="elo-detail" id="elo-detail">Loading…</div>
+        </section>
+
+        <section class="table-card">
+            <div class="table-card-header">
+                <h2>By opening</h2>
+                <div class="table-card-meta" id="opening-meta"></div>
+            </div>
+            <div class="table-wrap">
+                <table id="opening-table">
+                    <thead>
+                        <tr>
+                            <th>ECO</th>
+                            <th>Opening</th>
+                            <th>Color</th>
+                            <th>Games</th>
+                            <th>W</th>
+                            <th>D</th>
+                            <th>L</th>
+                            <th>Win %</th>
+                            <th>Mean cp_loss</th>
+                        </tr>
+                    </thead>
+                    <tbody id="opening-tbody">
+                        <tr><td colspan="9" class="muted">Loading…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+    <script type="module" src="/static/profile.js"></script>
+</body>
+</html>
