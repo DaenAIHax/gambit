@@ -6,10 +6,11 @@ from typing import Literal
 import chess
 import chess.engine
 import chess.pgn
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as DbSession
 
+from gambit.analysis import AnalysisProgress, analyze_game
 from gambit.db import SessionLocal
 from gambit.db.models import Evaluation, Game, Position
 from gambit.engines.stockfish import analyze_position, open_stockfish, play_move
@@ -19,6 +20,9 @@ router = APIRouter()
 
 ANALYZER_DEPTH = 18
 OPPONENT_DEPTH = 18
+
+# in-memory progress tracking for post-game analysis
+_analysis_progress: dict[uuid.UUID, AnalysisProgress] = {}
 
 
 def get_db():
@@ -256,4 +260,51 @@ def get_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
         is_game_over=game.result is not None or board.is_game_over(claim_draw=True),
         result=game.result,
         termination=game.termination,
+    )
+
+
+class AnalyzeStatusResponse(BaseModel):
+    status: str  # 'none' | 'pending' | 'running' | 'completed' | 'failed'
+    total_positions: int = 0
+    analyzed_positions: int = 0
+    error: str | None = None
+    started_at: str | None = None
+    completed_at: str | None = None
+
+
+@router.post("/{game_id}/analyze")
+def trigger_analysis(
+    game_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: DbSession = Depends(get_db),
+):
+    if db.get(Game, game_id) is None:
+        raise HTTPException(404, "game not found")
+
+    existing = _analysis_progress.get(game_id)
+    if existing is not None and existing.status == "running":
+        raise HTTPException(409, "analysis already in progress")
+
+    progress = AnalysisProgress(game_id=game_id)
+    _analysis_progress[game_id] = progress
+
+    def _run() -> None:
+        analyze_game(game_id, progress)
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "game_id": str(game_id)}
+
+
+@router.get("/{game_id}/analyze/status", response_model=AnalyzeStatusResponse)
+def analysis_status(game_id: uuid.UUID):
+    p = _analysis_progress.get(game_id)
+    if p is None:
+        return AnalyzeStatusResponse(status="none")
+    return AnalyzeStatusResponse(
+        status=p.status,
+        total_positions=p.total_positions,
+        analyzed_positions=p.analyzed_positions,
+        error=p.error,
+        started_at=p.started_at.isoformat() if p.started_at else None,
+        completed_at=p.completed_at.isoformat() if p.completed_at else None,
     )

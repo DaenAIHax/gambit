@@ -65,6 +65,8 @@ class Position(Base):
     move_number: Mapped[int] = mapped_column(Integer, nullable=False)
     side_to_move: Mapped[str] = mapped_column(CHAR(1), nullable=False)
     fen: Mapped[str] = mapped_column(Text, nullable=False)
+    # the move that LED TO this position (i.e. the last move played);
+    # NULL only on the initial position of a game
     move_san: Mapped[str | None] = mapped_column(Text)
     move_uci: Mapped[str | None] = mapped_column(Text)
 
