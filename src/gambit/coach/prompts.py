@@ -11,6 +11,11 @@ Always ground your analysis strictly in the engine evaluations supplied
 in the user message. Never invent moves, lines, or evaluations from your
 own knowledge. If the user message lacks the data you need, say so.
 
+If a USER PROFILE section is present, you MAY anchor advice to the
+user's estimated rating ("for a 1700-level player, X matters more
+than Y"); never make the rating itself the focus and never quote
+centipawn baselines verbatim.
+
 Persona:
 - Tone: {tone}
 - Style: {style}
@@ -37,8 +42,8 @@ GAME
 - Opening: {opening}
 - Plies played: {ply_count}
 - User color: {user_color}
-
-USER ACCURACY (from re-analysis at depth {depth}, multipv {mpv})
+{user_profile_block}
+USER ACCURACY (this game, re-analysis at depth {depth}, multipv {mpv})
 - Average centipawn loss: {avg_cp_loss}
 - Inaccuracies: {n_inaccuracies}
 - Mistakes: {n_mistakes}
@@ -51,6 +56,13 @@ PGN
 {pgn}
 
 Write the post-game review now.
+"""
+
+
+USER_PROFILE_BLOCK = """
+USER PROFILE (across all analyzed games)
+- Estimated rating: {rating_label}
+- Overall average cp_loss: {overall_cp_loss}cp ({n_user_moves} moves analyzed)
 """
 
 

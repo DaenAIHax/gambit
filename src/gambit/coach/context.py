@@ -16,6 +16,7 @@ from .prompts import (
     REACTIVE_SYSTEM,
     REACTIVE_USER_TEMPLATE,
     TURNING_POINT_TEMPLATE,
+    USER_PROFILE_BLOCK,
 )
 
 DEFAULT_TURNING_POINT_LIMIT = 5
@@ -158,6 +159,34 @@ def find_turning_points(
     return candidates[:limit]
 
 
+def _user_profile_block() -> str:
+    """Best-effort ELO estimate from the global profile. Returns empty string
+    if the data isn't there yet (no analyzed user moves, or no baselines)."""
+    try:
+        from gambit.profile import estimate_user_elo  # local to avoid cycles
+
+        est = estimate_user_elo(phase="all")
+    except Exception:
+        return ""
+    if est.user_n_moves == 0 or est.estimated_rating is None:
+        return ""
+
+    rating_label = f"~{est.estimated_rating}"
+    if est.bracket_lower and est.bracket_upper:
+        rating_label += (
+            f" (between {est.bracket_lower.rating_band} and "
+            f"{est.bracket_upper.rating_band} bands)"
+        )
+    elif est.estimated_band:
+        rating_label += f" ({est.estimated_band} band, clamped)"
+
+    return USER_PROFILE_BLOCK.format(
+        rating_label=rating_label,
+        overall_cp_loss=est.user_mean_cp_loss,
+        n_user_moves=est.user_n_moves,
+    )
+
+
 def build_review_messages(ctx: GameReviewContext) -> list[dict[str, str]]:
     p = ctx.persona
     system_msg = POST_GAME_SYSTEM.format(
@@ -170,6 +199,7 @@ def build_review_messages(ctx: GameReviewContext) -> list[dict[str, str]]:
 
     stats = aggregate_user_stats(ctx)
     tps = find_turning_points(ctx)
+    user_profile_block = _user_profile_block()
 
     if not tps:
         tp_block = "(no inaccuracy/mistake/blunder by the user in this game)"
@@ -198,6 +228,7 @@ def build_review_messages(ctx: GameReviewContext) -> list[dict[str, str]]:
         opening=ctx.game.opening_name or "(unknown)",
         ply_count=ply_count,
         user_color="White" if ctx.game.user_color == "w" else "Black",
+        user_profile_block=user_profile_block,
         depth=DEFAULT_DEPTH,
         mpv=DEFAULT_MULTIPV,
         avg_cp_loss=stats["avg_cp_loss"],
