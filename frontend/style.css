@@ -59,7 +59,28 @@ body {
 .status.active { color: var(--fg); }
 .status.over { color: var(--accent); }
 
-.pgn {
+.tools { display: flex; flex-direction: column; gap: 0.4rem; }
+.tools button {
+    padding: 0.5rem 0.6rem;
+    background: var(--panel);
+    color: var(--fg);
+    border: 1px solid #2c3036;
+    border-radius: 6px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.85rem;
+    text-align: left;
+}
+.tools button:hover:not(:disabled) { border-color: var(--accent); }
+.tools button:disabled { opacity: 0.4; cursor: not-allowed; }
+.tools-status {
+    font-size: 0.78rem;
+    color: var(--muted);
+    padding: 0.2rem 0.5rem;
+    min-height: 1.2em;
+}
+
+.pgn, .review {
     margin: 0;
     padding: 0.6rem 0.75rem;
     background: var(--panel);
@@ -67,9 +88,11 @@ body {
     font-size: 0.78rem;
     white-space: pre-wrap;
     overflow: auto;
-    flex: 1;
     min-height: 0;
 }
+.pgn { flex: 1; }
+.review { max-height: 320px; flex: 0 0 auto; line-height: 1.4; }
+.review.hidden { display: none; }
 
 .board-wrap {
     flex: 1;

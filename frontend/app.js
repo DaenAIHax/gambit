@@ -75,6 +75,15 @@ function applyState(s) {
     renderStatus(s);
 }
 
+function resetTools() {
+    document.getElementById('btn-analyze').disabled = false;
+    document.getElementById('btn-review').disabled = true;
+    document.getElementById('tools-status').textContent = '';
+    const review = document.getElementById('review');
+    review.textContent = '';
+    review.classList.add('hidden');
+}
+
 async function newGame(userColor /* 'w' | 'b' */) {
     setBusy(true);
     try {
@@ -89,6 +98,7 @@ async function newGame(userColor /* 'w' | 'b' */) {
         cg = Chessground(document.getElementById('board'), buildConfig(s, { onMove, lastMove: lastMoveSquares(s) }));
         state = s;
         renderStatus(s);
+        resetTools();
     } catch (err) {
         alert('Failed to start game: ' + err.message);
     } finally {
@@ -133,5 +143,75 @@ async function onMove(orig, dest) {
     }
 }
 
+async function startAnalysis() {
+    if (!state) return;
+    const gameId = state.id;
+    const btn = document.getElementById('btn-analyze');
+    const status = document.getElementById('tools-status');
+    btn.disabled = true;
+    status.textContent = 'Starting analysis…';
+
+    const res = await fetch(`/api/games/${gameId}/analyze`, { method: 'POST' });
+    if (!res.ok) {
+        status.textContent = 'Analyze failed: ' + await res.text();
+        btn.disabled = false;
+        return;
+    }
+    pollAnalysisStatus(gameId);
+}
+
+async function pollAnalysisStatus(gameId) {
+    if (!state || state.id !== gameId) return; // user moved on
+    const status = document.getElementById('tools-status');
+    try {
+        const res = await fetch(`/api/games/${gameId}/analyze/status`);
+        const data = await res.json();
+        if (data.status === 'running' || data.status === 'pending') {
+            status.textContent = `Analyzing… ${data.analyzed_positions}/${data.total_positions} positions`;
+            setTimeout(() => pollAnalysisStatus(gameId), 2000);
+        } else if (data.status === 'completed') {
+            status.textContent = `Analyzed ${data.total_positions} positions ✓`;
+            document.getElementById('btn-review').disabled = false;
+            document.getElementById('btn-analyze').disabled = false;
+        } else if (data.status === 'failed') {
+            status.textContent = 'Analyze failed: ' + (data.error || 'unknown error');
+            document.getElementById('btn-analyze').disabled = false;
+        } else {
+            status.textContent = `Analyze status: ${data.status}`;
+            document.getElementById('btn-analyze').disabled = false;
+        }
+    } catch (err) {
+        status.textContent = 'Polling error: ' + err.message;
+        document.getElementById('btn-analyze').disabled = false;
+    }
+}
+
+async function getReview() {
+    if (!state) return;
+    const gameId = state.id;
+    const btn = document.getElementById('btn-review');
+    const status = document.getElementById('tools-status');
+    btn.disabled = true;
+    status.textContent = 'Generating review…';
+
+    let res = await fetch(`/api/games/${gameId}/review`);
+    if (res.status === 404) {
+        res = await fetch(`/api/games/${gameId}/review`, { method: 'POST' });
+    }
+    if (!res.ok) {
+        status.textContent = 'Review failed: ' + await res.text();
+        btn.disabled = false;
+        return;
+    }
+    const data = await res.json();
+    status.textContent = `Review ready (${data.model})`;
+    const box = document.getElementById('review');
+    box.textContent = data.review;
+    box.classList.remove('hidden');
+    btn.disabled = false;
+}
+
 document.getElementById('new-white').addEventListener('click', () => newGame('w'));
 document.getElementById('new-black').addEventListener('click', () => newGame('b'));
+document.getElementById('btn-analyze').addEventListener('click', startAnalysis);
+document.getElementById('btn-review').addEventListener('click', getReview);
