@@ -22,6 +22,184 @@ function fmtEval(cp, mate) {
     return (v >= 0 ? '+' : '') + v.toFixed(2);
 }
 
+// Convert (cp, mate) at a position with given side-to-move into a
+// white-POV cp value. The post-game eval_cp/eval_mate are stored from
+// side-to-move POV; here `side` is who JUST played (so the new
+// side-to-move is the opposite).
+function evalToWhiteCp(eval_cp, eval_mate, sidePlayed) {
+    if (eval_mate != null) {
+        // Mate count is from the new side-to-move's POV.
+        // sidePlayed === 'w' means black is to move now; mate>0 → black mates → white loses
+        const mateForBlackMover = sidePlayed === 'w';
+        const sign = mateForBlackMover ? -1 : 1;
+        return sign * eval_mate * 100000; // huge magnitude, sign indicates winning side
+    }
+    if (eval_cp == null) return 0;
+    // sidePlayed === 'w' means new side to move is black, eval_cp from black POV → invert for white POV
+    return sidePlayed === 'w' ? -eval_cp : eval_cp;
+}
+
+// Sigmoid mapping cp → win-chance fraction in [0..1] (Lichess-style)
+function winChance(cpWhite) {
+    if (cpWhite >= 99000) return 1;
+    if (cpWhite <= -99000) return 0;
+    return 1 / (1 + Math.exp(-cpWhite / 250));
+}
+
+const CLS_COLORS = {
+    best: '#5fb46b',
+    good: '#aac06f',
+    inaccuracy: '#d4a44b',
+    mistake: '#e08840',
+    blunder: '#d96c6c',
+};
+
+function classificationCounts(moves) {
+    const counts = { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0, scored: 0, total: moves.length };
+    for (const m of moves) {
+        if (m.centipawn_loss != null) counts.scored++;
+        if (m.classification && counts[m.classification] != null) counts[m.classification]++;
+    }
+    return counts;
+}
+
+function meanCpLoss(moves) {
+    const cs = moves.filter(m => m.centipawn_loss != null).map(m => m.centipawn_loss);
+    if (!cs.length) return null;
+    return cs.reduce((a, b) => a + b, 0) / cs.length;
+}
+
+function accuracyPct(mean) {
+    if (mean == null) return null;
+    // simple inverse scale: 0 cp → 100%, 50 cp → 90%, 100 → 80%, 500 → 0%
+    return Math.max(0, Math.min(100, 100 - mean * 0.2));
+}
+
+function renderStats() {
+    if (!game) return;
+    const userMoves = game.moves.filter(m => m.by_user);
+    const oppMoves = game.moves.filter(m => !m.by_user);
+    const u = classificationCounts(userMoves);
+    const o = classificationCounts(oppMoves);
+    const uAcc = accuracyPct(meanCpLoss(userMoves));
+    const oAcc = accuracyPct(meanCpLoss(oppMoves));
+
+    const userColor = game.user_color === 'w' ? 'White' : 'Black';
+    const oppColor = game.user_color === 'w' ? 'Black' : 'White';
+    const oppLabel = (game.opponent_type || 'Opponent');
+
+    const row = (label, cls, uVal, oVal) =>
+        `<div class="stats-row ${cls}"><span class="stats-label">${label}</span><span class="stats-val">${uVal}</span><span class="stats-val">${oVal}</span></div>`;
+
+    document.getElementById('stats-summary').innerHTML = `
+        <div class="stats-header">
+            <span></span>
+            <span class="stats-name">You<br><span class="muted small">${userColor}</span></span>
+            <span class="stats-name">${oppLabel}<br><span class="muted small">${oppColor}</span></span>
+        </div>
+        ${row('Accuracy', 'stats-accuracy', uAcc != null ? uAcc.toFixed(1) + '%' : '—', oAcc != null ? oAcc.toFixed(1) + '%' : '—')}
+        ${row('Best', 'cls-best', u.best, o.best)}
+        ${row('Good', 'cls-good', u.good, o.good)}
+        ${row('Inaccuracy', 'cls-inaccuracy', u.inaccuracy, o.inaccuracy)}
+        ${row('Mistake', 'cls-mistake', u.mistake, o.mistake)}
+        ${row('Blunder', 'cls-blunder', u.blunder, o.blunder)}
+        ${u.scored < u.total
+            ? `<div class="muted small stats-note">${u.total - u.scored} user moves not yet analyzed</div>`
+            : ''}
+    `;
+}
+
+const GRAPH_W = 600;
+const GRAPH_H = 80;
+const GRAPH_PAD_Y = 4;
+const CP_CLAMP = 1000;
+
+function renderEvalGraph() {
+    if (!game) return;
+    const svg = document.getElementById('eval-graph');
+    svg.setAttribute('viewBox', `0 0 ${GRAPH_W} ${GRAPH_H}`);
+    const moves = game.moves;
+    if (!moves.length) {
+        svg.innerHTML = '';
+        return;
+    }
+    const xs = moves.map((_, i) => ((i + 0.5) / moves.length) * GRAPH_W);
+    const ys = moves.map(m => {
+        const w = evalToWhiteCp(m.eval_cp, m.eval_mate, m.side);
+        const clamped = Math.max(-CP_CLAMP, Math.min(CP_CLAMP, w));
+        // Map: + (white better) → top; - (black better) → bottom
+        const usable = GRAPH_H - 2 * GRAPH_PAD_Y;
+        return GRAPH_PAD_Y + (usable / 2) - (clamped / CP_CLAMP) * (usable / 2);
+    });
+
+    const polyPoints = `0,${GRAPH_H / 2} ${xs.map((x, i) => `${x},${ys[i]}`).join(' ')} ${GRAPH_W},${ys[ys.length - 1]}`;
+    const fillPoints = `0,${GRAPH_H} ${xs.map((x, i) => `${x},${ys[i]}`).join(' ')} ${GRAPH_W},${GRAPH_H}`;
+
+    const dots = moves.map((m, i) => {
+        const color = CLS_COLORS[m.classification] || '#666';
+        const r = m.classification === 'blunder' || m.classification === 'mistake' ? 4 : 2.5;
+        return `<circle class="eval-point" data-ply="${m.ply}" cx="${xs[i]}" cy="${ys[i]}" r="${r}" fill="${color}"><title>${m.move_number}${m.side === 'w' ? '.' : '...'} ${m.san} ${m.classification ? '· ' + m.classification : ''} ${m.centipawn_loss != null ? '· −' + m.centipawn_loss : ''}</title></circle>`;
+    }).join('');
+
+    svg.innerHTML = `
+        <rect x="0" y="0" width="${GRAPH_W}" height="${GRAPH_H / 2}" fill="rgba(255,255,255,0.025)" />
+        <rect x="0" y="${GRAPH_H / 2}" width="${GRAPH_W}" height="${GRAPH_H / 2}" fill="rgba(0,0,0,0.2)" />
+        <polygon points="${fillPoints}" fill="rgba(108, 158, 224, 0.08)" />
+        <polyline points="${polyPoints}" fill="none" stroke="rgba(232, 232, 232, 0.7)" stroke-width="1.4" stroke-linejoin="round" />
+        <line x1="0" y1="${GRAPH_H / 2}" x2="${GRAPH_W}" y2="${GRAPH_H / 2}" stroke="rgba(255,255,255,0.18)" stroke-dasharray="3 3" />
+        ${dots}
+        <line id="eval-cursor" x1="0" y1="0" x2="0" y2="${GRAPH_H}" stroke="#6c9ee0" stroke-width="1.5" opacity="0" />
+    `;
+
+    svg.querySelectorAll('.eval-point').forEach(el => {
+        el.addEventListener('click', () => goTo(parseInt(el.dataset.ply, 10)));
+    });
+}
+
+function updateEvalCursor() {
+    if (!game || !game.moves.length) return;
+    const cursor = document.getElementById('eval-cursor');
+    if (!cursor) return;
+    if (currentPly === 0) {
+        cursor.setAttribute('opacity', '0');
+        return;
+    }
+    const x = ((currentPly - 0.5) / game.moves.length) * GRAPH_W;
+    cursor.setAttribute('x1', x);
+    cursor.setAttribute('x2', x);
+    cursor.setAttribute('opacity', '1');
+}
+
+function updateEvalBar() {
+    const fill = document.getElementById('eval-bar-fill');
+    const label = document.getElementById('eval-label');
+    if (!fill || !game) return;
+
+    let cpWhite = 0;
+    let labelText = '0.00';
+    if (currentPly === 0) {
+        // unknown until first eval
+        labelText = '—';
+    } else {
+        const m = game.moves[currentPly - 1];
+        if (m.eval_mate != null) {
+            cpWhite = evalToWhiteCp(m.eval_cp, m.eval_mate, m.side);
+            labelText = `${cpWhite > 0 ? '+' : '-'}M${Math.abs(m.eval_mate)}`;
+        } else if (m.eval_cp != null) {
+            cpWhite = evalToWhiteCp(m.eval_cp, m.eval_mate, m.side);
+            const v = cpWhite / 100;
+            labelText = (v >= 0 ? '+' : '') + v.toFixed(2);
+        } else {
+            labelText = '—';
+        }
+    }
+
+    const wc = winChance(cpWhite);
+    // bar fill height is the white share, anchored bottom (white is at the bottom)
+    fill.style.height = (wc * 100) + '%';
+    label.textContent = labelText;
+}
+
 function squaresFromUci(uci) {
     if (!uci || uci.length < 4) return undefined;
     return [uci.slice(0, 2), uci.slice(2, 4)];
@@ -121,6 +299,8 @@ function goTo(ply) {
     if (cur) cur.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 
     document.getElementById('ply-indicator').textContent = `${ply} / ${game.moves.length}`;
+    updateEvalBar();
+    updateEvalCursor();
     renderDetail();
 }
 
@@ -325,6 +505,8 @@ async function load() {
             animation: { enabled: true, duration: 200 },
         });
         renderMoves();
+        renderStats();
+        renderEvalGraph();
         goTo(0);
         document.addEventListener('keydown', onKey);
         loadExistingReview();
