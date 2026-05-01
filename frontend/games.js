@@ -89,6 +89,9 @@ function renderRows() {
             <td class="num">${r.time_control || '—'}</td>
             <td class="num">${cpl}</td>
         `;
+        tr.addEventListener('click', () => {
+            window.location.href = `/games/${r.id}`;
+        });
         tbody.appendChild(tr);
     }
     updateSortIndicators();

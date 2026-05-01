@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>gambit · review</title>
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.base.css">
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.brown.css">
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.cburnett.css">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="review-page">
+        <header class="profile-header review-header">
+            <a href="/games" class="back-link">← all games</a>
+            <h1 id="review-title">Game</h1>
+            <div class="review-meta" id="review-meta"></div>
+        </header>
+
+        <div class="review-layout">
+            <aside class="moves-pane">
+                <div class="moves-pane-header">
+                    <span id="moves-summary" class="muted">Loading…</span>
+                </div>
+                <ol id="moves-list" class="review-moves"></ol>
+            </aside>
+            <main class="board-pane">
+                <div id="board" class="cg-wrap"></div>
+                <div class="board-controls">
+                    <button id="btn-start" title="Start (Home)">⏮</button>
+                    <button id="btn-prev" title="Previous (←)">◀</button>
+                    <span id="ply-indicator" class="ply-indicator">0 / 0</span>
+                    <button id="btn-next" title="Next (→)">▶</button>
+                    <button id="btn-end" title="End (End)">⏭</button>
+                    <button id="btn-flip" title="Flip board">↻</button>
+                </div>
+            </main>
+            <aside class="detail-pane" id="detail-pane">
+                <div class="muted">Loading game…</div>
+            </aside>
+        </div>
+    </div>
+    <script type="module" src="/static/review.js"></script>
+</body>
+</html>

@@ -70,4 +70,9 @@ def games_page() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "games.html")
 
 
+@app.get("/games/{game_id}", include_in_schema=False)
+def game_review_page(game_id: str) -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "review.html")
+
+
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

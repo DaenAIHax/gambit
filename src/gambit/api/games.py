@@ -647,6 +647,114 @@ def list_moves(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
     )
 
 
+class FullMove(BaseModel):
+    ply: int
+    move_number: int
+    side: str  # 'w' | 'b' — who played
+    san: str | None
+    uci: str | None
+    by_user: bool
+    fen_before: str
+    fen_after: str
+    eval_cp: int | None
+    eval_mate: int | None
+    eval_depth: int | None
+    best_move_uci: str | None
+    engine: str | None
+    multipv: list | None
+    classification: str | None
+    centipawn_loss: int | None
+    phase: str | None
+
+
+class FullGameResponse(BaseModel):
+    id: str
+    user_color: str
+    source: str
+    opponent_type: str
+    opponent_strength: int | None
+    time_control: str | None
+    played_at: str
+    opening_name: str | None
+    eco_code: str | None
+    result: str | None
+    termination: str | None
+    pgn: str
+    starting_fen: str
+    moves: list[FullMove]
+
+
+@router.get("/{game_id}/full", response_model=FullGameResponse)
+def get_full_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+
+    positions = (
+        db.query(Position)
+        .filter(Position.game_id == game_id)
+        .order_by(Position.id.asc())
+        .all()
+    )
+    pids = [p.id for p in positions]
+    evals = {
+        ev.position_id: ev
+        for ev in db.query(Evaluation).filter(Evaluation.position_id.in_(pids)).all()
+    }
+    mfs = {
+        mf.position_id: mf
+        for mf in db.query(MoveFeature).filter(MoveFeature.position_id.in_(pids)).all()
+    }
+
+    starting_fen = positions[0].fen if positions else chess.STARTING_FEN
+    moves: list[FullMove] = []
+    for i, pos in enumerate(positions):
+        if i == 0 or not pos.move_uci:
+            continue
+        prev = positions[i - 1]
+        ev = evals.get(pos.id)
+        mf = mfs.get(pos.id)
+        mover = "w" if pos.side_to_move == "b" else "b"
+        moves.append(
+            FullMove(
+                ply=i,
+                move_number=prev.move_number,
+                side=mover,
+                san=pos.move_san,
+                uci=pos.move_uci,
+                by_user=mover == game.user_color,
+                fen_before=prev.fen,
+                fen_after=pos.fen,
+                eval_cp=ev.eval_cp if ev else None,
+                eval_mate=ev.eval_mate if ev else None,
+                eval_depth=ev.depth if ev else None,
+                best_move_uci=ev.best_move_uci if ev else None,
+                engine=ev.engine if ev else None,
+                multipv=ev.multipv if ev and ev.multipv else None,
+                classification=mf.classification if mf else None,
+                centipawn_loss=mf.centipawn_loss if mf else None,
+                phase=mf.phase if mf else None,
+            )
+        )
+
+    return FullGameResponse(
+        id=str(game.id),
+        user_color=game.user_color,
+        source=game.source,
+        opponent_type=game.opponent_type,
+        opponent_strength=game.opponent_strength,
+        time_control=game.time_control,
+        played_at=game.played_at.isoformat(),
+        opening_name=game.opening_name,
+        eco_code=game.eco_code,
+        result=game.result,
+        termination=game.termination,
+        pgn=game.pgn,
+        starting_fen=starting_fen,
+        moves=moves,
+    )
+
+
 class HintResponse(BaseModel):
     model: str
     cp_loss: int

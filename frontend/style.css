@@ -269,6 +269,155 @@ body {
 
 .result.win { color: #5fb46b; font-weight: 600; }
 .result.loss { color: #d96c6c; font-weight: 600; }
+
+#games-table tbody tr { cursor: pointer; }
+#games-table tbody tr:hover { background: rgba(108, 158, 224, 0.08); }
+
+/* review page */
+.review-page {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 1rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    height: 100vh;
+    box-sizing: border-box;
+}
+.review-header { gap: 1rem; align-items: center; }
+.review-meta { color: var(--muted); font-size: 0.82rem; }
+
+.review-layout {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr) 320px;
+    gap: 1rem;
+    min-height: 0;
+}
+
+.moves-pane, .detail-pane {
+    background: var(--panel);
+    border-radius: 8px;
+    padding: 0.7rem 0.85rem;
+    overflow: auto;
+    min-height: 0;
+}
+.moves-pane-header { font-size: 0.78rem; padding-bottom: 0.4rem; border-bottom: 1px solid #2a2d32; margin-bottom: 0.4rem; }
+.review-moves {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.82rem;
+}
+.review-moves li {
+    display: grid;
+    grid-template-columns: 2.5rem 1fr auto;
+    gap: 0.4rem;
+    padding: 0.2rem 0.35rem;
+    cursor: pointer;
+    border-left: 2px solid transparent;
+    border-radius: 3px;
+}
+.review-moves li:hover { background: rgba(255, 255, 255, 0.03); }
+.review-moves li.user-move { border-left-color: rgba(108, 158, 224, 0.6); }
+.review-moves li.current {
+    background: rgba(108, 158, 224, 0.18);
+    border-left-color: var(--accent);
+}
+.review-moves .ply-num { color: var(--muted); }
+.review-moves .move-label { color: var(--fg); }
+.review-moves .cpl { color: var(--muted); font-size: 0.72rem; align-self: center; }
+
+.board-pane {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.8rem;
+    min-width: 0;
+}
+.board-pane #board {
+    width: min(72vh, 100%);
+    height: min(72vh, calc(100vw - 700px));
+    aspect-ratio: 1 / 1;
+}
+.board-controls {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+}
+.board-controls button {
+    padding: 0.35rem 0.7rem;
+    background: var(--panel);
+    color: var(--fg);
+    border: 1px solid #2c3036;
+    border-radius: 5px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.95rem;
+}
+.board-controls button:hover { border-color: var(--accent); }
+.ply-indicator {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    font-size: 0.85rem;
+    padding: 0 0.5rem;
+    min-width: 4rem;
+    text-align: center;
+}
+
+.detail-pane { font-size: 0.85rem; }
+.detail-pane .muted { font-style: italic; }
+.detail-move-line {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    font-size: 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid #2a2d32;
+    margin-bottom: 0.5rem;
+}
+.detail-move-line .ply-num { color: var(--muted); }
+.detail-move-line .move-played { font-weight: 600; }
+.detail-move-line .user-tag {
+    font-size: 0.7rem;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    padding: 0 0.3rem;
+    margin-left: auto;
+}
+.badge {
+    font-size: 0.7rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 3px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: rgba(255,255,255,0.05);
+}
+.detail-eval, .detail-pane > div { margin-bottom: 0.4rem; }
+.detail-pane .small { font-size: 0.72rem; }
+.phase { color: var(--muted); font-size: 0.78rem; text-transform: capitalize; }
+
+.mpv-block {
+    margin-top: 0.6rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid #2a2d32;
+}
+.mpv-title { font-size: 0.78rem; color: var(--muted); margin-bottom: 0.3rem; }
+.mpv-line {
+    display: grid;
+    grid-template-columns: 1.5rem 4rem 3rem 1fr;
+    gap: 0.4rem;
+    padding: 0.15rem 0;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+}
+.mpv-rank { color: var(--muted); }
+.mpv-move { font-weight: 600; }
+.mpv-eval { color: var(--muted); }
+.mpv-pv { color: var(--muted); font-size: 0.74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .back-link {
     color: var(--muted);
     text-decoration: none;
