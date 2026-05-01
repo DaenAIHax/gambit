@@ -11,6 +11,10 @@
         <header class="profile-header">
             <a href="/" class="back-link">← back to play</a>
             <h1>Profile</h1>
+            <nav class="page-tabs">
+                <a href="/profile" class="active">By opening</a>
+                <a href="/games">All games</a>
+            </nav>
             <button id="btn-refresh" class="refresh-btn">Refresh aggregates</button>
         </header>
 
@@ -25,6 +29,7 @@
                 <h2>By opening</h2>
                 <div class="table-card-meta" id="opening-meta"></div>
             </div>
+            <p class="hint-line">Each row groups multiple games sharing the same ECO/opening. To see individual games chronologically, switch to <a href="/games">All games</a>.</p>
             <div class="table-wrap">
                 <table id="opening-table">
                     <thead>

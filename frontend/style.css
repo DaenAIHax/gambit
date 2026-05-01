@@ -217,11 +217,58 @@ body {
     gap: 1rem;
 }
 .profile-header h1 {
-    flex: 1;
     margin: 0;
     font-size: 1.5rem;
     letter-spacing: 0.02em;
 }
+.profile-header .page-tabs {
+    flex: 1;
+    display: flex;
+    gap: 0.4rem;
+    margin-left: 1rem;
+}
+.profile-header .page-tabs a {
+    color: var(--muted);
+    text-decoration: none;
+    padding: 0.3rem 0.7rem;
+    border-radius: 5px;
+    font-size: 0.85rem;
+    border: 1px solid transparent;
+}
+.profile-header .page-tabs a:hover { color: var(--fg); border-color: #2c3036; }
+.profile-header .page-tabs a.active {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+.filters {
+    display: flex;
+    gap: 1rem;
+    margin: 0.4rem 0 0.8rem;
+    align-items: center;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+.filters select {
+    padding: 0.3rem 0.5rem;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid #2c3036;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 0.82rem;
+    margin-left: 0.4rem;
+}
+.hint-line {
+    margin: 0 0 0.5rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+.hint-line a { color: var(--accent); text-decoration: none; }
+.hint-line a:hover { text-decoration: underline; }
+
+.result.win { color: #5fb46b; font-weight: 600; }
+.result.loss { color: #d96c6c; font-weight: 600; }
 .back-link {
     color: var(--muted);
     text-decoration: none;

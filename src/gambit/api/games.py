@@ -8,6 +8,7 @@ import chess.engine
 import chess.pgn
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.orm import Session as DbSession
 
 from gambit.analysis import AnalysisProgress, BatchProgress, analyze_game, run_batch_analysis
@@ -166,6 +167,77 @@ def _state_response(
         result=game.result,
         termination=game.termination,
     )
+
+
+class GameListItem(BaseModel):
+    id: str
+    played_at: str
+    source: str
+    user_color: str
+    opponent_type: str
+    opponent_strength: int | None
+    time_control: str | None
+    result: str | None
+    termination: str | None
+    eco_code: str | None
+    opening_name: str | None
+    mean_user_cp_loss: float | None
+    n_user_moves_with_cpl: int
+
+
+@router.get("", response_model=list[GameListItem])
+def list_games(
+    db: DbSession = Depends(get_db),
+    limit: int = 200,
+    offset: int = 0,
+    source: str | None = None,
+):
+    sql = """
+        WITH per_game AS (
+            SELECT p.game_id,
+                   AVG(mf.centipawn_loss::numeric)::numeric(10, 2) AS avg_user_cp_loss,
+                   COUNT(*) AS n_user_moves_with_cpl
+            FROM positions p
+            JOIN move_features mf ON mf.position_id = p.id
+            JOIN games gg ON gg.id = p.game_id
+            WHERE p.move_uci IS NOT NULL
+              AND p.side_to_move <> gg.user_color
+              AND mf.centipawn_loss IS NOT NULL
+            GROUP BY p.game_id
+        )
+        SELECT g.id, g.played_at, g.source, g.user_color, g.opponent_type,
+               g.opponent_strength, g.time_control, g.result, g.termination,
+               g.eco_code, g.opening_name,
+               per_game.avg_user_cp_loss,
+               COALESCE(per_game.n_user_moves_with_cpl, 0)
+        FROM games g
+        LEFT JOIN per_game ON per_game.game_id = g.id
+        WHERE 1 = 1
+    """
+    params: dict[str, object] = {"limit": limit, "offset": offset}
+    if source is not None:
+        sql += " AND g.source = :source"
+        params["source"] = source
+    sql += " ORDER BY g.played_at DESC LIMIT :limit OFFSET :offset"
+    rows = db.execute(text(sql), params).all()
+    return [
+        GameListItem(
+            id=str(r[0]),
+            played_at=r[1].isoformat(),
+            source=r[2],
+            user_color=r[3],
+            opponent_type=r[4],
+            opponent_strength=r[5],
+            time_control=r[6],
+            result=r[7],
+            termination=r[8],
+            eco_code=r[9],
+            opening_name=r[10],
+            mean_user_cp_loss=float(r[11]) if r[11] is not None else None,
+            n_user_moves_with_cpl=int(r[12]),
+        )
+        for r in rows
+    ]
 
 
 @router.post("", response_model=GameStateResponse)
