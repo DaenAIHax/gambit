@@ -183,7 +183,8 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
     board = chess.Board()
     user_color = chess.WHITE if req.user_color == "w" else chess.BLACK
 
-    opponent = open_stockfish()
+    # opponent gets the rating cap (if any); analyzer always plays full strength
+    opponent = open_stockfish(uci_elo=req.opponent_strength)
     analyzer = open_stockfish()
     sess = session_module.GameSession(
         game_id=game.id,

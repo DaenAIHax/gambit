@@ -22,6 +22,14 @@
                         <option value="socratic" disabled>Socratic — coming soon</option>
                     </select>
                 </label>
+                <label class="strength-row">
+                    <span>Engine strength: <strong id="strength-value">1500</strong></span>
+                    <input id="strength-slider" type="range" min="1320" max="3190" step="50" value="1500">
+                    <label class="strength-full">
+                        <input id="strength-full" type="checkbox">
+                        full strength (no cap)
+                    </label>
+                </label>
                 <button id="new-white">New game · play White</button>
                 <button id="new-black">New game · play Black</button>
             </div>

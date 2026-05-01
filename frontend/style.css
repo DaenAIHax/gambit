@@ -55,6 +55,29 @@ body {
 }
 .coach-select select:focus { outline: none; border-color: var(--accent); }
 
+.strength-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+.strength-row strong { color: var(--fg); font-weight: 600; }
+.strength-row input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+}
+.strength-row.disabled strong { color: var(--muted); text-decoration: line-through; }
+.strength-row.disabled input[type="range"] { opacity: 0.4; }
+.strength-full {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+    cursor: pointer;
+}
+
 .controls button {
     padding: 0.6rem 0.75rem;
     background: var(--panel);

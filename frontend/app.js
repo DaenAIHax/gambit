@@ -107,11 +107,19 @@ function updateHintButton(s) {
 async function newGame(userColor /* 'w' | 'b' */) {
     setBusy(true);
     const coachMode = document.getElementById('coach-mode').value || 'silent';
+    const fullStrength = document.getElementById('strength-full').checked;
+    const strength = fullStrength
+        ? null
+        : parseInt(document.getElementById('strength-slider').value, 10);
     try {
         const res = await fetch('/api/games', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_color: userColor, coach_mode: coachMode }),
+            body: JSON.stringify({
+                user_color: userColor,
+                coach_mode: coachMode,
+                opponent_strength: strength,
+            }),
         });
         if (!res.ok) throw new Error(await res.text());
         const s = await res.json();
@@ -267,6 +275,33 @@ if (savedMode) {
 }
 coachSelect.addEventListener('change', () => {
     localStorage.setItem('gambit.coach_mode', coachSelect.value);
+});
+
+// strength slider + full-strength toggle, persisted in localStorage
+const strengthSlider = document.getElementById('strength-slider');
+const strengthValue = document.getElementById('strength-value');
+const strengthFull = document.getElementById('strength-full');
+const strengthRow = strengthSlider.closest('.strength-row');
+
+function refreshStrengthUI() {
+    strengthValue.textContent = strengthFull.checked ? '∞' : strengthSlider.value;
+    strengthRow.classList.toggle('disabled', strengthFull.checked);
+    strengthSlider.disabled = strengthFull.checked;
+}
+
+const savedStrength = localStorage.getItem('gambit.strength');
+if (savedStrength) strengthSlider.value = savedStrength;
+const savedFull = localStorage.getItem('gambit.strength_full') === '1';
+strengthFull.checked = savedFull;
+refreshStrengthUI();
+
+strengthSlider.addEventListener('input', () => {
+    localStorage.setItem('gambit.strength', strengthSlider.value);
+    refreshStrengthUI();
+});
+strengthFull.addEventListener('change', () => {
+    localStorage.setItem('gambit.strength_full', strengthFull.checked ? '1' : '0');
+    refreshStrengthUI();
 });
 
 document.getElementById('new-white').addEventListener('click', () => newGame('w'));
