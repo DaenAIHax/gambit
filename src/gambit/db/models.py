@@ -130,3 +130,27 @@ class MoveFeature(Base):
         Index("idx_move_features_classification", "classification"),
         Index("idx_move_features_motifs", "motifs", postgresql_using="gin"),
     )
+
+
+class GameReview(Base):
+    __tablename__ = "game_reviews"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    game_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("games.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    persona: Mapped[str | None] = mapped_column(Text)
+    # the full messages list sent to the LLM (system + user)
+    prompt: Mapped[list | None] = mapped_column(JSONB)
+    review: Mapped[str] = mapped_column(Text, nullable=False)
+    extra: Mapped[dict | None] = mapped_column("metadata", JSONB)
+
+    game: Mapped[Game] = relationship()
+
+    __table_args__ = (Index("idx_game_reviews_game", "game_id"),)

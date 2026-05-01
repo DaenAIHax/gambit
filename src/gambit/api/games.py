@@ -11,8 +11,10 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session as DbSession
 
 from gambit.analysis import AnalysisProgress, analyze_game
+from gambit.coach import LLMClient, MockLLMClient
+from gambit.coach.review import generate_post_game_review
 from gambit.db import SessionLocal
-from gambit.db.models import Evaluation, Game, Position
+from gambit.db.models import Evaluation, Game, GameReview, Position
 from gambit.engines.stockfish import analyze_position, open_stockfish, play_move
 from gambit.orchestrator import session as session_module
 
@@ -23,6 +25,19 @@ OPPONENT_DEPTH = 18
 
 # in-memory progress tracking for post-game analysis
 _analysis_progress: dict[uuid.UUID, AnalysisProgress] = {}
+
+# default LLM client — the Ollama agent will swap this for a real backend
+_llm_client: LLMClient = MockLLMClient()
+
+
+def get_llm() -> LLMClient:
+    return _llm_client
+
+
+def set_llm(client: LLMClient) -> None:
+    """Hook for the Ollama agent (or tests) to inject a real LLM backend."""
+    global _llm_client
+    _llm_client = client
 
 
 def get_db():
@@ -308,3 +323,48 @@ def analysis_status(game_id: uuid.UUID):
         started_at=p.started_at.isoformat() if p.started_at else None,
         completed_at=p.completed_at.isoformat() if p.completed_at else None,
     )
+
+
+class ReviewResponse(BaseModel):
+    id: int
+    game_id: str
+    generated_at: str
+    model: str
+    persona: str | None
+    review: str
+
+
+def _review_to_response(review: GameReview) -> ReviewResponse:
+    return ReviewResponse(
+        id=review.id,
+        game_id=str(review.game_id),
+        generated_at=review.generated_at.isoformat(),
+        model=review.model,
+        persona=review.persona,
+        review=review.review,
+    )
+
+
+@router.post("/{game_id}/review", response_model=ReviewResponse)
+def create_review(
+    game_id: uuid.UUID,
+    db: DbSession = Depends(get_db),
+    llm: LLMClient = Depends(get_llm),
+):
+    if db.get(Game, game_id) is None:
+        raise HTTPException(404, "game not found")
+    review = generate_post_game_review(game_id, llm)
+    return _review_to_response(review)
+
+
+@router.get("/{game_id}/review", response_model=ReviewResponse)
+def get_latest_review(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    review = (
+        db.query(GameReview)
+        .filter(GameReview.game_id == game_id)
+        .order_by(GameReview.id.desc())
+        .first()
+    )
+    if review is None:
+        raise HTTPException(404, "no review for this game")
+    return _review_to_response(review)

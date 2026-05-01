@@ -1,0 +1,209 @@
+"""Builds the prompt context for the coach from a game's persisted state."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable
+
+import chess
+
+from gambit.db.models import Evaluation, Game, MoveFeature, Position
+
+from .persona import CoachPersona
+from .prompts import POST_GAME_SYSTEM, POST_GAME_USER_TEMPLATE, TURNING_POINT_TEMPLATE
+
+DEFAULT_TURNING_POINT_LIMIT = 5
+DEFAULT_DEPTH = 25
+DEFAULT_MULTIPV = 3
+
+
+@dataclass
+class TurningPoint:
+    move_number: int
+    side: str  # 'w' or 'b' — the side that played the move
+    san_played: str
+    cp_loss: int
+    classification: str
+    fen_before: str
+    best_san: str
+    best_pv_san: list[str]
+    actual_pv_san: list[str]
+
+
+@dataclass
+class GameReviewContext:
+    game: Game
+    positions: list[Position]
+    evaluations: dict[int, Evaluation]
+    move_features: dict[int, MoveFeature]
+    persona: CoachPersona
+
+
+def _uci_pv_to_san(starting_fen: str, uci_pv: Iterable[str]) -> list[str]:
+    board = chess.Board(starting_fen)
+    out: list[str] = []
+    for uci in uci_pv:
+        try:
+            move = chess.Move.from_uci(uci)
+            out.append(board.san(move))
+            board.push(move)
+        except (ValueError, AssertionError):
+            break
+    return out
+
+
+def _move_label(move_number: int, side: str) -> str:
+    return f"{move_number}." if side == "w" else f"{move_number}..."
+
+
+def _user_played_at(pos: Position, user_color: str) -> bool:
+    """The mover at `pos.move_uci` is the side opposite to pos.side_to_move."""
+    if not pos.move_uci:
+        return False
+    mover = "w" if pos.side_to_move == "b" else "b"
+    return mover == user_color
+
+
+def aggregate_user_stats(ctx: GameReviewContext) -> dict[str, float | int]:
+    losses: list[int] = []
+    n_inacc = n_mist = n_blund = 0
+    for pos in ctx.positions:
+        if not _user_played_at(pos, ctx.game.user_color):
+            continue
+        mf = ctx.move_features.get(pos.id)
+        if mf is None or mf.centipawn_loss is None:
+            continue
+        losses.append(mf.centipawn_loss)
+        if mf.classification == "inaccuracy":
+            n_inacc += 1
+        elif mf.classification == "mistake":
+            n_mist += 1
+        elif mf.classification == "blunder":
+            n_blund += 1
+    avg = round(sum(losses) / len(losses), 1) if losses else 0
+    return {
+        "avg_cp_loss": avg,
+        "n_inaccuracies": n_inacc,
+        "n_mistakes": n_mist,
+        "n_blunders": n_blund,
+        "n_user_moves_scored": len(losses),
+    }
+
+
+def find_turning_points(
+    ctx: GameReviewContext,
+    limit: int = DEFAULT_TURNING_POINT_LIMIT,
+) -> list[TurningPoint]:
+    candidates: list[TurningPoint] = []
+    for i, pos in enumerate(ctx.positions):
+        if i == 0 or not _user_played_at(pos, ctx.game.user_color):
+            continue
+        mf = ctx.move_features.get(pos.id)
+        if mf is None or mf.centipawn_loss is None:
+            continue
+        if mf.classification not in ("inaccuracy", "mistake", "blunder"):
+            continue
+
+        prev_pos = ctx.positions[i - 1]
+        prev_ev = ctx.evaluations.get(prev_pos.id)
+        this_ev = ctx.evaluations.get(pos.id)
+        if prev_ev is None:
+            continue
+
+        # SAN of the engine's best move (from the position BEFORE the user's move)
+        try:
+            board_before = chess.Board(prev_pos.fen)
+            best_san = (
+                board_before.san(chess.Move.from_uci(prev_ev.best_move_uci))
+                if prev_ev.best_move_uci
+                else "?"
+            )
+        except (ValueError, AssertionError):
+            best_san = prev_ev.best_move_uci or "?"
+
+        # Best PV in SAN, starting from prev_pos
+        best_pv_uci: list[str] = []
+        if prev_ev.multipv:
+            best_pv_uci = list(prev_ev.multipv[0].get("pv", []))[:5]
+        best_pv_san = _uci_pv_to_san(prev_pos.fen, best_pv_uci)
+
+        # Actual line: the user's move + the top continuation from that resulting position
+        actual_pv_uci: list[str] = [pos.move_uci or ""]
+        if this_ev and this_ev.multipv:
+            actual_pv_uci.extend(list(this_ev.multipv[0].get("pv", []))[:4])
+        actual_pv_san = _uci_pv_to_san(prev_pos.fen, [u for u in actual_pv_uci if u])
+
+        mover = "w" if pos.side_to_move == "b" else "b"
+        candidates.append(
+            TurningPoint(
+                move_number=prev_pos.move_number,
+                side=mover,
+                san_played=pos.move_san or "?",
+                cp_loss=mf.centipawn_loss,
+                classification=mf.classification,
+                fen_before=prev_pos.fen,
+                best_san=best_san,
+                best_pv_san=best_pv_san,
+                actual_pv_san=actual_pv_san,
+            )
+        )
+
+    candidates.sort(key=lambda t: t.cp_loss, reverse=True)
+    return candidates[:limit]
+
+
+def build_review_messages(ctx: GameReviewContext) -> list[dict[str, str]]:
+    p = ctx.persona
+    system_msg = POST_GAME_SYSTEM.format(
+        name=p.name,
+        tone=p.tone,
+        style=p.style_notes,
+        focus=", ".join(p.focus_areas),
+        language=p.language,
+    )
+
+    stats = aggregate_user_stats(ctx)
+    tps = find_turning_points(ctx)
+
+    if not tps:
+        tp_block = "(no inaccuracy/mistake/blunder by the user in this game)"
+    else:
+        tp_block = "\n".join(
+            TURNING_POINT_TEMPLATE.format(
+                move_label=_move_label(t.move_number, t.side),
+                san_played=t.san_played,
+                classification=t.classification,
+                cp_loss=t.cp_loss,
+                fen_before=t.fen_before,
+                best_san=t.best_san,
+                best_pv_san=" ".join(t.best_pv_san) if t.best_pv_san else "(no line)",
+                actual_pv_san=" ".join(t.actual_pv_san) if t.actual_pv_san else "(no line)",
+            )
+            for t in tps
+        )
+
+    ply_count = sum(1 for pos in ctx.positions if pos.move_uci)
+
+    user_msg = POST_GAME_USER_TEMPLATE.format(
+        white="User" if ctx.game.user_color == "w" else (ctx.game.opponent_type or "Engine"),
+        black=(ctx.game.opponent_type or "Engine") if ctx.game.user_color == "w" else "User",
+        result=ctx.game.result or "*",
+        termination=ctx.game.termination or "ongoing",
+        opening=ctx.game.opening_name or "(unknown)",
+        ply_count=ply_count,
+        user_color="White" if ctx.game.user_color == "w" else "Black",
+        depth=DEFAULT_DEPTH,
+        mpv=DEFAULT_MULTIPV,
+        avg_cp_loss=stats["avg_cp_loss"],
+        n_inaccuracies=stats["n_inaccuracies"],
+        n_mistakes=stats["n_mistakes"],
+        n_blunders=stats["n_blunders"],
+        n_tp=len(tps),
+        turning_points=tp_block,
+        pgn=ctx.game.pgn or "(no pgn)",
+    )
+
+    return [
+        {"role": "system", "content": system_msg},
+        {"role": "user", "content": user_msg},
+    ]
