@@ -294,7 +294,18 @@ table th, table td {
     border-bottom: 1px solid #2a2d32;
     vertical-align: top;
 }
-table th { color: var(--muted); font-weight: 500; font-size: 0.78rem; }
+table th {
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 0.78rem;
+    cursor: pointer;
+    user-select: none;
+    position: relative;
+    padding-right: 1.2rem;
+}
+table th:hover { color: var(--fg); }
+table th.sort-asc::after { content: ' ↑'; color: var(--accent); position: absolute; right: 0.4rem; }
+table th.sort-desc::after { content: ' ↓'; color: var(--accent); position: absolute; right: 0.4rem; }
 table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 table td.win { color: #5fb46b; }
 table td.loss { color: #d96c6c; }

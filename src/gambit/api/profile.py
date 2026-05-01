@@ -18,6 +18,8 @@ class OpeningProfile(BaseModel):
     losses: int
     mean_user_cp_loss: float | None
     games_with_cp_loss: int
+    first_played_at: str | None
+    last_played_at: str | None
 
 
 @router.post("/refresh")

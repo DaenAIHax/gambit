@@ -29,19 +29,20 @@
                 <table id="opening-table">
                     <thead>
                         <tr>
-                            <th>ECO</th>
-                            <th>Opening</th>
-                            <th>Color</th>
-                            <th>Games</th>
-                            <th>W</th>
-                            <th>D</th>
-                            <th>L</th>
-                            <th>Win %</th>
-                            <th>Mean cp_loss</th>
+                            <th data-sort="eco_code">ECO</th>
+                            <th data-sort="opening_name">Opening</th>
+                            <th data-sort="user_color">Color</th>
+                            <th data-sort="games_played" data-default-dir="desc">Games</th>
+                            <th data-sort="wins" data-default-dir="desc">W</th>
+                            <th data-sort="draws" data-default-dir="desc">D</th>
+                            <th data-sort="losses" data-default-dir="desc">L</th>
+                            <th data-sort="win_pct" data-default-dir="desc">Win %</th>
+                            <th data-sort="mean_user_cp_loss" data-default-dir="asc">Mean cp_loss</th>
+                            <th data-sort="last_played_at" data-default-dir="desc">Last played</th>
                         </tr>
                     </thead>
                     <tbody id="opening-tbody">
-                        <tr><td colspan="9" class="muted">Loading…</td></tr>
+                        <tr><td colspan="10" class="muted">Loading…</td></tr>
                     </tbody>
                 </table>
             </div>
