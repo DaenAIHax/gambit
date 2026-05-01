@@ -290,9 +290,10 @@ body {
 .review-layout {
     flex: 1;
     display: grid;
-    grid-template-columns: 280px minmax(0, 1fr) 320px;
+    grid-template-columns: 260px auto minmax(320px, 1fr);
     gap: 1rem;
     min-height: 0;
+    justify-content: start;
 }
 
 .moves-pane, .detail-pane {
@@ -363,7 +364,7 @@ body {
     max-width: 100%;
 }
 .board-and-bar #board {
-    width: min(72vh, calc(100vw - 720px));
+    width: min(80vh, calc(100vw - 700px));
     aspect-ratio: 1 / 1;
     flex-shrink: 0;
     flex-grow: 0;
