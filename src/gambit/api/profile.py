@@ -15,6 +15,7 @@ class OpeningProfile(BaseModel):
     draws: int
     losses: int
     mean_user_cp_loss: float | None
+    games_with_cp_loss: int
 
 
 @router.post("/refresh")

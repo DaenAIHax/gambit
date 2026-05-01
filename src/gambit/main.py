@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from gambit.api.games import router as games_router
 from gambit.api.games import set_llm
+from gambit.api.ingest import router as ingest_router
 from gambit.api.profile import router as profile_router
 from gambit.coach import OllamaClient
 from gambit.config import settings
@@ -51,6 +52,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="gambit", version="0.1.0", lifespan=lifespan)
 app.include_router(games_router, prefix="/api/games", tags=["games"])
 app.include_router(profile_router, prefix="/api/profile", tags=["profile"])
+app.include_router(ingest_router, prefix="/api/ingest", tags=["ingest"])
 
 
 @app.get("/", include_in_schema=False)

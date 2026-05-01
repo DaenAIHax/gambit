@@ -157,6 +157,51 @@ def _upsert_move_feature(
         mf.phase = phase
 
 
+def compute_move_features(
+    game_id: uuid.UUID,
+    db: DbSession,
+    *,
+    commit: bool = True,
+) -> int:
+    """Pass-2 only: derive `move_features` rows from already-persisted
+    `evaluations`. Used both by analyze_game (after re-analysis) and by
+    ingest pipelines (chess.com PGN inline evals are good enough for cp_loss).
+
+    Returns the number of move_features upserted.
+    """
+    game = db.get(Game, game_id)
+    if game is None:
+        return 0
+    positions = (
+        db.query(Position)
+        .filter(Position.game_id == game_id)
+        .order_by(Position.id.asc())
+        .all()
+    )
+    has_eco = bool(game.eco_code)
+    count = 0
+    for i, pos in enumerate(positions):
+        if not pos.move_uci or i == 0:
+            continue
+        prev_pos = positions[i - 1]
+        prev_ev = db.get(Evaluation, prev_pos.id)
+        this_ev = db.get(Evaluation, pos.id)
+        if prev_ev is None or this_ev is None:
+            continue
+        loss = _cp_loss(
+            prev_ev.eval_cp, prev_ev.eval_mate,
+            this_ev.eval_cp, this_ev.eval_mate,
+        )
+        classification = classify_cp_loss(loss) if loss is not None else None
+        board_before = chess.Board(prev_pos.fen)
+        phase = classify_phase(board_before, has_eco=has_eco)
+        _upsert_move_feature(db, pos.id, loss, classification, phase)
+        count += 1
+    if commit:
+        db.commit()
+    return count
+
+
 def analyze_game(
     game_id: uuid.UUID,
     progress: AnalysisProgress | None = None,
@@ -187,7 +232,6 @@ def analyze_game(
             return progress
 
         engine = open_stockfish()
-        has_eco = bool(game.eco_code)
 
         # Pass 1: re-analyse every position with multipv.
         for pos in positions:
@@ -198,30 +242,8 @@ def analyze_game(
             progress.analyzed_positions += 1
         db.commit()
 
-        # Pass 2: compute move_features for every position whose `move_uci`
-        # records the move that led there. The cp_loss is computed against the
-        # PREVIOUS position (where the mover decided), and the resulting feature
-        # row lives on the same position that owns the move.
-        for i, pos in enumerate(positions):
-            if not pos.move_uci or i == 0:
-                continue
-            prev_pos = positions[i - 1]
-            prev_ev = db.get(Evaluation, prev_pos.id)
-            this_ev = db.get(Evaluation, pos.id)
-            if prev_ev is None or this_ev is None:
-                continue
-
-            loss = _cp_loss(
-                prev_ev.eval_cp, prev_ev.eval_mate,
-                this_ev.eval_cp, this_ev.eval_mate,
-            )
-            classification = classify_cp_loss(loss) if loss is not None else None
-            # phase reflects where the move was made (board before the move)
-            board_before = chess.Board(prev_pos.fen)
-            phase = classify_phase(board_before, has_eco=has_eco)
-
-            _upsert_move_feature(db, pos.id, loss, classification, phase)
-        db.commit()
+        # Pass 2: compute move_features (shared helper).
+        compute_move_features(game_id, db)
 
         progress.completed_at = datetime.now(timezone.utc)
         return progress
