@@ -265,6 +265,52 @@ function onKey(e) {
     else if (e.key === 'End') goTo(game.moves.length);
 }
 
+async function loadExistingReview() {
+    const id = window.location.pathname.split('/').filter(Boolean).pop();
+    const text = document.getElementById('coach-review-text');
+    const meta = document.getElementById('coach-review-meta');
+    const btn = document.getElementById('btn-coach-review');
+    try {
+        const res = await fetch(`/api/games/${id}/review`);
+        if (res.status === 404) return; // no review yet — leave button as "Get review"
+        if (!res.ok) return;
+        const data = await res.json();
+        text.textContent = data.review;
+        text.classList.remove('hidden');
+        const when = new Date(data.generated_at).toLocaleString();
+        meta.textContent = `${data.model || ''} · ${data.persona || ''} · ${when}`;
+        btn.textContent = 'Regenerate';
+    } catch (err) {
+        // ignore — review block stays empty
+    }
+}
+
+async function generateReview() {
+    const id = window.location.pathname.split('/').filter(Boolean).pop();
+    const btn = document.getElementById('btn-coach-review');
+    const text = document.getElementById('coach-review-text');
+    const meta = document.getElementById('coach-review-meta');
+    btn.disabled = true;
+    const originalLabel = btn.textContent;
+    btn.textContent = 'Generating…';
+    text.classList.remove('hidden');
+    text.textContent = 'The coach is thinking… (~25-40s on first call after idle, then ~10-15s)';
+    try {
+        const res = await fetch(`/api/games/${id}/review`, { method: 'POST' });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        text.textContent = data.review;
+        const when = new Date(data.generated_at).toLocaleString();
+        meta.textContent = `${data.model || ''} · ${data.persona || ''} · ${when}`;
+        btn.textContent = 'Regenerate';
+    } catch (err) {
+        text.textContent = 'Error: ' + err.message;
+        btn.textContent = originalLabel;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
 async function load() {
     const id = window.location.pathname.split('/').filter(Boolean).pop();
     try {
@@ -281,6 +327,7 @@ async function load() {
         renderMoves();
         goTo(0);
         document.addEventListener('keydown', onKey);
+        loadExistingReview();
     } catch (err) {
         document.getElementById('detail-pane').innerHTML = `<div class="muted">Error: ${err.message}</div>`;
     }
@@ -291,5 +338,6 @@ document.getElementById('btn-next').addEventListener('click', () => goTo(current
 document.getElementById('btn-start').addEventListener('click', () => goTo(0));
 document.getElementById('btn-end').addEventListener('click', () => goTo(game ? game.moves.length : 0));
 document.getElementById('btn-flip').addEventListener('click', () => cg && cg.toggleOrientation());
+document.getElementById('btn-coach-review').addEventListener('click', generateReview);
 
 load();

@@ -494,6 +494,50 @@ body {
 
 .nav-links { display: inline-flex; gap: 0.6rem; margin-left: 0.5rem; }
 
+.coach-review-block {
+    margin-bottom: 0.7rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid #2a2d32;
+}
+.coach-review-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.4rem;
+}
+.coach-review-title {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+}
+.coach-review-btn {
+    padding: 0.3rem 0.6rem;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+.coach-review-btn:hover { filter: brightness(1.1); }
+.coach-review-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.coach-review-text {
+    white-space: pre-wrap;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    max-height: 320px;
+    overflow: auto;
+    background: rgba(255, 255, 255, 0.02);
+    padding: 0.55rem 0.65rem;
+    border-radius: 4px;
+}
+.coach-review-text.hidden { display: none; }
+.coach-review-meta { margin-top: 0.3rem; font-size: 0.7rem; }
+
 .mpv-line.clickable-line { cursor: pointer; padding: 0.25rem 0.3rem; border-radius: 4px; }
 .mpv-line.clickable-line:hover { background: rgba(108, 158, 224, 0.12); }
 

@@ -36,8 +36,18 @@
                     <button id="btn-flip" title="Flip board">↻</button>
                 </div>
             </main>
-            <aside class="detail-pane" id="detail-pane">
-                <div class="muted">Loading game…</div>
+            <aside class="detail-pane" id="detail-pane-wrap">
+                <div class="coach-review-block" id="coach-review-block">
+                    <div class="coach-review-header">
+                        <span class="coach-review-title">Coach review</span>
+                        <button id="btn-coach-review" class="coach-review-btn">Get review</button>
+                    </div>
+                    <div id="coach-review-text" class="coach-review-text hidden"></div>
+                    <div id="coach-review-meta" class="coach-review-meta muted small"></div>
+                </div>
+                <div id="detail-pane" class="detail-content">
+                    <div class="muted">Loading game…</div>
+                </div>
             </aside>
         </div>
     </div>
