@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -6,14 +7,43 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from gambit.api.games import router as games_router
+from gambit.api.games import set_llm
 from gambit.api.profile import router as profile_router
+from gambit.coach import OllamaClient
+from gambit.config import settings
 from gambit.orchestrator import session as session_module
+
+logger = logging.getLogger(__name__)
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
+def _wire_llm() -> None:
+    """Try to attach an OllamaClient. Fall back silently to MockLLMClient
+    (already wired by default) if Ollama is unreachable at startup, so the
+    rest of the app stays usable."""
+    try:
+        client = OllamaClient(
+            base_url=settings.ollama_url, model=settings.ollama_model
+        )
+        client.health_check()
+        set_llm(client)
+        logger.info(
+            "coach LLM ready: model=%s base_url=%s",
+            client.model_name,
+            client.base_url,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Ollama unreachable (%s) — keeping MockLLMClient. "
+            "Reviews will still work but produce stub output.",
+            exc,
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _wire_llm()
     yield
     session_module.shutdown_all()
 
