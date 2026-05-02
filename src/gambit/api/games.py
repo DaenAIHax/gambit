@@ -40,6 +40,7 @@ from gambit.coach.review import generate_post_game_review
 from gambit.db import SessionLocal
 from gambit.db.models import Evaluation, Game, GameReview, MoveFeature, Position
 from gambit.engines.stockfish import analyze_position, open_stockfish, play_move
+from gambit.openings import classify_pgn
 from gambit.orchestrator import session as session_module
 
 router = APIRouter()
@@ -444,6 +445,14 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
             except Exception:
                 # never let a feature-computation failure mask the move response
                 logger.exception("auto compute_move_features failed for %s", game_id)
+            if game.eco_code is None:
+                try:
+                    match = classify_pgn(game.pgn, db)
+                    if match is not None:
+                        game.eco_code, game.opening_name = match
+                        db.commit()
+                except Exception:
+                    logger.exception("opening classification failed for %s", game_id)
             session_module.remove(game_id)
 
         return response

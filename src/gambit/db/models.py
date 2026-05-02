@@ -157,6 +157,22 @@ class EloBaseline(Base):
     )
 
 
+class Opening(Base):
+    """Reference table of openings keyed by EPD (board+side+castling+ep).
+
+    Loaded once from the lichess-org/chess-openings TSVs. Used to classify
+    games (especially in-app games that have no PGN headers) by replaying
+    moves and looking up each position's EPD; the deepest match wins.
+    """
+
+    __tablename__ = "openings"
+
+    epd: Mapped[str] = mapped_column(Text, primary_key=True)
+    eco: Mapped[str] = mapped_column(CHAR(3), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    ply: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class GameReview(Base):
     __tablename__ = "game_reviews"
 
