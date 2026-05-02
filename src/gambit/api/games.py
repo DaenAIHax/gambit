@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Literal
+
+logger = logging.getLogger(__name__)
 
 import chess
 import chess.engine
@@ -11,7 +14,13 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session as DbSession
 
-from gambit.analysis import AnalysisProgress, BatchProgress, analyze_game, run_batch_analysis
+from gambit.analysis import (
+    AnalysisProgress,
+    BatchProgress,
+    analyze_game,
+    compute_move_features,
+    run_batch_analysis,
+)
 from gambit.coach import (
     DEFAULT_PERSONA,
     REACTIVE_CP_LOSS_THRESHOLD,
@@ -377,6 +386,15 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
         response = _state_response(sess, game, last_user=user_move.uci(), last_engine=last_engine_uci)
 
         if response.is_game_over:
+            # Populate move_features from the depth-18 evals already
+            # persisted during play, so cp_loss / classification show up
+            # in the profile and replay immediately. The user can still
+            # click "Analyze game" later for the depth-25 multipv pass.
+            try:
+                compute_move_features(game_id, db)
+            except Exception:
+                # never let a feature-computation failure mask the move response
+                logger.exception("auto compute_move_features failed for %s", game_id)
             session_module.remove(game_id)
 
         return response
