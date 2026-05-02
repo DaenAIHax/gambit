@@ -19,11 +19,22 @@ class GameSession:
     user_color: chess.Color
     opponent: chess.engine.SimpleEngine
     analyzer: chess.engine.SimpleEngine
+    opponent_strength: int | None = None
     coach_mode: str = "silent"
     # latest user-move stats — populated by make_move regardless of mode
     last_user_cp_loss: int | None = None
     # populated only when coach_mode='reactive' and cp_loss is above threshold
     last_hint_ctx: "ReactiveHintContext | None" = None
+    # When False, the Game/Positions/Evaluations rows haven't been written
+    # yet — we defer persistence until the user actually makes their first
+    # move so that "open new game then close tab" doesn't litter the DB.
+    # `pending_positions` holds the rows to flush on first persistence.
+    persisted: bool = False
+    pending_positions: list[dict] = field(default_factory=list)
+    # White-POV current eval for the in-memory state, surfaced to the UI
+    # before persistence (when there's no DB row to read from).
+    pending_eval_white_cp: int | None = None
+    pending_eval_white_mate: int | None = None
     lock: Lock = field(default_factory=Lock)
 
     def close(self) -> None:

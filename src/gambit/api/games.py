@@ -137,6 +137,74 @@ def _persist_position(
     )
 
 
+def _stage_position(
+    sess: session_module.GameSession,
+    board: chess.Board,
+    move_played: chess.Move | None,
+    move_san: str | None,
+    eval_data: dict,
+) -> None:
+    """Buffer a position+eval on the session, to be flushed on first persist."""
+    sess.pending_positions.append(
+        {
+            "move_number": board.fullmove_number,
+            "side_to_move": "w" if board.turn == chess.WHITE else "b",
+            "fen": board.fen(),
+            "move_uci": move_played.uci() if move_played else None,
+            "move_san": move_san,
+            "eval": eval_data,
+        }
+    )
+    # Update white-POV eval for the live UI.
+    cp, mate = eval_data["eval_cp"], eval_data["eval_mate"]
+    sign = 1 if board.turn == chess.WHITE else -1
+    sess.pending_eval_white_cp = cp * sign if cp is not None else None
+    sess.pending_eval_white_mate = mate * sign if mate is not None else None
+
+
+def _persist_session(
+    sess: session_module.GameSession,
+    db: DbSession,
+) -> Game:
+    """Flush a session's deferred Game + initial positions to the DB."""
+    user_color_str = "w" if sess.user_color == chess.WHITE else "b"
+    game = Game(
+        id=sess.game_id,
+        user_color=user_color_str,
+        opponent_type="stockfish",
+        opponent_strength=sess.opponent_strength,
+        source="in-app",
+        pgn=_build_pgn(sess.board, sess.user_color),
+    )
+    db.add(game)
+    db.flush()
+    for p in sess.pending_positions:
+        pos = Position(
+            game_id=game.id,
+            move_number=p["move_number"],
+            side_to_move=p["side_to_move"],
+            fen=p["fen"],
+            move_san=p["move_san"],
+            move_uci=p["move_uci"],
+        )
+        db.add(pos)
+        db.flush()
+        ev = p["eval"]
+        db.add(
+            Evaluation(
+                position_id=pos.id,
+                depth=ev["depth"],
+                eval_cp=ev["eval_cp"],
+                eval_mate=ev["eval_mate"],
+                best_move_uci=ev["best_move_uci"],
+                engine="stockfish",
+            )
+        )
+    sess.persisted = True
+    sess.pending_positions = []
+    return game
+
+
 def _termination(board: chess.Board) -> tuple[str, str] | None:
     outcome = board.outcome(claim_draw=True)
     if outcome is None:
@@ -192,19 +260,32 @@ def _latest_eval(db: DbSession, game_id: uuid.UUID) -> tuple[int | None, int | N
 
 def _state_response(
     sess: session_module.GameSession,
-    game: Game,
+    game: Game | None,
     db: DbSession,
     last_user: str | None = None,
     last_engine: str | None = None,
 ) -> GameStateResponse:
     board = sess.board
     user_to_move = board.turn == sess.user_color
-    eval_cp, eval_mate = _latest_eval(db, game.id)
+    if game is not None:
+        eval_cp, eval_mate = _latest_eval(db, game.id)
+        result = game.result
+        termination = game.termination
+        pgn = game.pgn
+        user_color_str = game.user_color
+    else:
+        # session not persisted yet: read live state from session
+        eval_cp = sess.pending_eval_white_cp
+        eval_mate = sess.pending_eval_white_mate
+        result = None
+        termination = None
+        pgn = _build_pgn(board, sess.user_color)
+        user_color_str = "w" if sess.user_color == chess.WHITE else "b"
     return GameStateResponse(
-        id=str(game.id),
+        id=str(sess.game_id),
         fen=board.fen(),
-        user_color=game.user_color,
-        pgn=game.pgn,
+        user_color=user_color_str,
+        pgn=pgn,
         last_user_move=last_user,
         last_engine_move=last_engine,
         user_to_move=user_to_move and not board.is_game_over(claim_draw=True),
@@ -213,8 +294,8 @@ def _state_response(
         coach_mode=sess.coach_mode,
         last_user_cp_loss=sess.last_user_cp_loss,
         coach_hint_available=sess.last_hint_ctx is not None,
-        result=game.result,
-        termination=game.termination,
+        result=result,
+        termination=termination,
         current_eval_cp=eval_cp,
         current_eval_mate=eval_mate,
     )
@@ -301,16 +382,9 @@ def list_games(
 
 @router.post("", response_model=GameStateResponse)
 def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
-    game = Game(
-        user_color=req.user_color,
-        opponent_type="stockfish",
-        opponent_strength=req.opponent_strength,
-        source="in-app",
-        pgn="",
-    )
-    db.add(game)
-    db.flush()
-
+    """Start a new game in memory only; the DB row is materialized lazily on
+    the first user move (see `_persist_session` in `make_move`). This avoids
+    leaving 'opened then closed' empty games in the DB."""
     board = chess.Board()
     user_color = chess.WHITE if req.user_color == "w" else chess.BLACK
 
@@ -318,17 +392,18 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
     opponent = open_stockfish(uci_elo=req.opponent_strength)
     analyzer = open_stockfish()
     sess = session_module.GameSession(
-        game_id=game.id,
+        game_id=uuid.uuid4(),
         board=board,
         user_color=user_color,
         opponent=opponent,
         analyzer=analyzer,
+        opponent_strength=req.opponent_strength,
         coach_mode=req.coach_mode,
     )
 
-    # persist starting position with its eval
+    # stage starting position with its eval
     eval_data = analyze_position(analyzer, board, depth=ANALYZER_DEPTH)
-    _persist_position(db, game.id, board, None, None, eval_data)
+    _stage_position(sess, board, None, None, eval_data)
 
     last_engine_uci: str | None = None
 
@@ -337,15 +412,12 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
         san = board.san(engine_move)
         board.push(engine_move)
         eval_data = analyze_position(analyzer, board, depth=ANALYZER_DEPTH)
-        _persist_position(db, game.id, board, engine_move, san, eval_data)
+        _stage_position(sess, board, engine_move, san, eval_data)
         last_engine_uci = engine_move.uci()
-
-    game.pgn = _build_pgn(board, user_color)
-    db.commit()
 
     session_module.add(sess)
 
-    return _state_response(sess, game, db, last_engine=last_engine_uci)
+    return _state_response(sess, None, db, last_engine=last_engine_uci)
 
 
 @router.post("/{game_id}/move", response_model=GameStateResponse)
@@ -361,6 +433,12 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
             raise HTTPException(400, f"invalid uci: {req.uci}")
         if user_move not in sess.board.legal_moves:
             raise HTTPException(400, f"illegal move: {req.uci}")
+
+        # First user move: flush the deferred Game + initial positions so
+        # subsequent code paths (cp_loss, persistence, features) can read
+        # from the DB as usual.
+        if not sess.persisted:
+            _persist_session(sess, db)
 
         # capture state of the position BEFORE the user moves
         fen_before = sess.board.fen()
@@ -460,13 +538,15 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
 
 @router.get("/{game_id}", response_model=GameStateResponse)
 def get_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    sess = session_module.get(game_id)
     game = db.get(Game, game_id)
+
+    if sess is not None:
+        # session alive: serve from session, with DB row if it's been persisted
+        return _state_response(sess, game, db)
+
     if game is None:
         raise HTTPException(404, "game not found")
-
-    sess = session_module.get(game_id)
-    if sess is not None:
-        return _state_response(sess, game, db)
 
     # no live session: synthesize a read-only view from the last persisted position
     last_pos = (
