@@ -3,7 +3,12 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from gambit.profile import estimate_user_elo, profile_by_opening, refresh_profile_views
+from gambit.profile import (
+    compute_performance_elo,
+    estimate_user_elo,
+    profile_by_opening,
+    refresh_profile_views,
+)
 
 router = APIRouter()
 
@@ -59,8 +64,14 @@ def elo_estimate(
     phase: Literal["all", "opening", "middlegame", "endgame"] = "all",
     source: str | None = None,
     baseline_source: str | None = None,
+    half_life_days: float | None = 180.0,
 ):
-    est = estimate_user_elo(phase=phase, source=source, baseline_source=baseline_source)
+    est = estimate_user_elo(
+        phase=phase,
+        source=source,
+        baseline_source=baseline_source,
+        half_life_days=half_life_days,
+    )
     return EloEstimateResponse(
         user_mean_cp_loss=est.user_mean_cp_loss,
         user_n_moves=est.user_n_moves,
@@ -72,4 +83,57 @@ def elo_estimate(
         bracket_lower=BandStatModel(**est.bracket_lower.__dict__) if est.bracket_lower else None,
         bracket_upper=BandStatModel(**est.bracket_upper.__dict__) if est.bracket_upper else None,
         all_bands=[BandStatModel(**b.__dict__) for b in est.all_bands],
+    )
+
+
+class PerformanceEloPointModel(BaseModel):
+    played_at: str
+    game_id: str
+    opponent_type: str
+    opponent_strength: int
+    user_color: str
+    result: str
+    score: float
+    expected: float
+    rating_before: float
+    rating_after: float
+
+
+class PerformanceEloResponse(BaseModel):
+    initial_rating: float
+    k_factor: float
+    final_rating: int | None
+    n_games: int
+    n_wins: int
+    n_draws: int
+    n_losses: int
+    history: list[PerformanceEloPointModel]
+
+
+@router.get("/performance-elo", response_model=PerformanceEloResponse)
+def performance_elo(initial_rating: float = 1100.0, k_factor: float = 32.0):
+    res = compute_performance_elo(initial_rating=initial_rating, k_factor=k_factor)
+    return PerformanceEloResponse(
+        initial_rating=res.initial_rating,
+        k_factor=res.k_factor,
+        final_rating=res.final_rating,
+        n_games=res.n_games,
+        n_wins=res.n_wins,
+        n_draws=res.n_draws,
+        n_losses=res.n_losses,
+        history=[
+            PerformanceEloPointModel(
+                played_at=p.played_at.isoformat(),
+                game_id=p.game_id,
+                opponent_type=p.opponent_type,
+                opponent_strength=p.opponent_strength,
+                user_color=p.user_color,
+                result=p.result,
+                score=p.score,
+                expected=p.expected,
+                rating_before=p.rating_before,
+                rating_after=p.rating_after,
+            )
+            for p in res.history
+        ],
     )

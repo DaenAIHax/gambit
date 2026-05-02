@@ -20,14 +20,6 @@
                 </span>
             </h1>
             <div class="controls">
-                <label class="coach-select">
-                    <span>Coach mode</span>
-                    <select id="coach-mode">
-                        <option value="silent">Silent</option>
-                        <option value="reactive">Reactive — hints on mistakes</option>
-                        <option value="socratic" disabled>Socratic — coming soon</option>
-                    </select>
-                </label>
                 <label class="strength-row">
                     <span>Engine strength: <strong id="strength-value">1500</strong></span>
                     <input id="strength-slider" type="range" min="1320" max="3190" step="50" value="1500">
@@ -41,11 +33,18 @@
             </div>
             <div id="status" class="status">No game.</div>
             <div class="tools">
+                <button id="btn-eval-toggle" disabled>Show eval bar</button>
+                <div class="coach-buttons">
+                    <button id="btn-idea" disabled title="An idea or motif to look for, no move spoiler">Suggerimento</button>
+                    <button id="btn-help" disabled title="The engine's preferred move plus why">Aiuto</button>
+                    <button id="btn-analyze-pos" disabled title="Deep multi-paragraph analysis of the current position">Analyze position</button>
+                </div>
                 <button id="btn-hint" class="hidden" disabled>Show hint</button>
                 <button id="btn-analyze" disabled>Analyze game</button>
                 <button id="btn-review" disabled>Get coach review</button>
                 <div id="tools-status" class="tools-status"></div>
             </div>
+            <pre id="coach-output" class="review hidden"></pre>
             <pre id="hint" class="review hidden"></pre>
             <details id="moves-detail" class="moves-detail hidden">
                 <summary>Move list <span id="moves-summary" class="muted"></span></summary>
@@ -55,6 +54,12 @@
             <pre id="review" class="review hidden"></pre>
         </aside>
         <main class="board-wrap">
+            <svg id="eval-bar" class="eval-bar hidden" viewBox="0 0 12 100" preserveAspectRatio="none">
+                <rect x="0" y="0" width="12" height="100" class="eval-bar-bg-black"/>
+                <rect id="eval-bar-white" x="0" y="50" width="12" height="50" class="eval-bar-bg-white"/>
+                <line x1="0" x2="12" y1="50" y2="50" class="eval-bar-mid"/>
+                <text id="eval-bar-label" x="6" y="50" text-anchor="middle" class="eval-bar-label">0.0</text>
+            </svg>
             <div id="board" class="cg-wrap"></div>
         </main>
     </div>

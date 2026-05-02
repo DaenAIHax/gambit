@@ -79,9 +79,15 @@ def _user_mean_cp_loss(
     *,
     phase: Phase = "all",
     source: str | None = None,
+    half_life_days: float | None = 180.0,
 ) -> tuple[float | None, int]:
     """Average cp_loss across the user's own moves, optionally filtered by
-    phase or game source. Returns (mean_or_None, n_moves)."""
+    phase or game source. Returns (mean_or_None, n_moves).
+
+    If `half_life_days` is set, each move is weighted by
+    `exp(-Δt / half_life)` where Δt is days since the game was played, so
+    recent games dominate the average. Pass `None` for an unweighted mean.
+    """
     where = ["p.move_uci IS NOT NULL", "p.side_to_move <> g.user_color", "mf.centipawn_loss IS NOT NULL"]
     params: dict[str, object] = {}
     if phase != "all":
@@ -91,8 +97,19 @@ def _user_mean_cp_loss(
         where.append("g.source = :source")
         params["source"] = source
 
+    if half_life_days is None:
+        avg_expr = "AVG(mf.centipawn_loss::numeric)"
+    else:
+        # exp(-ln(2) * age_days / half_life)  → weight halves every half_life
+        avg_expr = (
+            "SUM(EXP(-LN(2) * EXTRACT(EPOCH FROM (NOW() - g.played_at)) / 86400 / :hl) "
+            "    * mf.centipawn_loss::numeric) "
+            "/ NULLIF(SUM(EXP(-LN(2) * EXTRACT(EPOCH FROM (NOW() - g.played_at)) / 86400 / :hl)), 0)"
+        )
+        params["hl"] = half_life_days
+
     sql = f"""
-        SELECT AVG(mf.centipawn_loss::numeric) AS m, COUNT(*) AS n
+        SELECT {avg_expr} AS m, COUNT(*) AS n
         FROM positions p
         JOIN move_features mf ON mf.position_id = p.id
         JOIN games g ON g.id = p.game_id
@@ -170,16 +187,21 @@ def estimate_user_elo(
     phase: Phase = "all",
     source: str | None = None,
     baseline_source: str | None = None,
+    half_life_days: float | None = 180.0,
 ) -> EloEstimate:
     """Compute one ELO estimate.
 
     `source`: filter user games (e.g. 'chesscom-import'); None = all.
     `baseline_source`: pin a specific elo_baselines source label (e.g.
         'lichess_db_standard_rated_2025-12'); None = use any (will mix).
+    `half_life_days`: time-decay half-life applied to per-move weights.
+        Default 180 days; pass `None` for an unweighted mean.
     """
     db = SessionLocal()
     try:
-        user_mean, n_moves = _user_mean_cp_loss(db, phase=phase, source=source)
+        user_mean, n_moves = _user_mean_cp_loss(
+            db, phase=phase, source=source, half_life_days=half_life_days
+        )
         bands = _load_baselines(db, phase=phase, source=baseline_source)
 
         if user_mean is None or not bands:

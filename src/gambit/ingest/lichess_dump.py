@@ -212,15 +212,13 @@ def build_elo_baseline(
                         and prev_eval_mate is None
                         and cur_eval_mate is None
                     ):
-                        # both prev and cur are white-POV centipawns
-                        # mover-POV: prev_for_mover = prev * (1 if white else -1)
-                        # cur is from white POV after the move (side has flipped)
-                        # cp_loss = prev_mover_pov - (-cur_mover_pov)
-                        #        = prev_mover_pov + cur_mover_pov where cur in white POV
+                        # Both prev and cur are white-POV centipawns. The mover's
+                        # CP loss is how much THEIR advantage shrank between prev
+                        # and cur. White's advantage = +eval_white; black's = -eval_white.
+                        # So mover's loss = sign * (prev_eval_white - cur_eval_white)
+                        # where sign = +1 if white moved, -1 if black moved.
                         sign = 1 if mover_white else -1
-                        prev_mover = sign * prev_eval_white
-                        cur_mover = sign * cur_eval_white
-                        cp_loss = max(prev_mover - (-cur_mover), 0)
+                        cp_loss = max(sign * (prev_eval_white - cur_eval_white), 0)
                         # phase based on board BEFORE the move
                         phase = classify_phase(
                             board, has_eco=bool(game.headers.get("ECO"))

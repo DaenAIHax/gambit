@@ -21,6 +21,7 @@ from gambit.analysis import (
     compute_move_features,
     run_batch_analysis,
 )
+from gambit.analysis.post_game import _analyse_multipv
 from gambit.coach import (
     DEFAULT_PERSONA,
     REACTIVE_CP_LOSS_THRESHOLD,
@@ -29,6 +30,12 @@ from gambit.coach import (
 )
 from gambit.coach.context import build_reactive_hint_context
 from gambit.coach.hint import generate_reactive_hint
+from gambit.coach.inplay import (
+    build_inplay_context,
+    generate_idea,
+    generate_move_help,
+    generate_position_analysis,
+)
 from gambit.coach.review import generate_post_game_review
 from gambit.db import SessionLocal
 from gambit.db.models import Evaluation, Game, GameReview, MoveFeature, Position
@@ -93,6 +100,10 @@ class GameStateResponse(BaseModel):
     coach_mode: str = "silent"
     last_user_cp_loss: int | None = None
     coach_hint_available: bool = False
+    # Live eval of the current position, white-POV (positive = white better).
+    # Populated from the latest Evaluation row; null if not yet evaluated.
+    current_eval_cp: int | None = None
+    current_eval_mate: int | None = None
 
 
 def _persist_position(
@@ -152,14 +163,42 @@ def _build_pgn(board: chess.Board, user_color: chess.Color) -> str:
     return str(g)
 
 
+def _latest_eval(db: DbSession, game_id: uuid.UUID) -> tuple[int | None, int | None]:
+    """Read the side-to-move-POV eval of the latest persisted position and
+    return it converted to WHITE POV (positive = white better)."""
+    row = db.execute(
+        text(
+            """
+            SELECT e.eval_cp, e.eval_mate, p.side_to_move
+            FROM positions p
+            JOIN evaluations e ON e.position_id = p.id
+            WHERE p.game_id = :gid
+            ORDER BY p.id DESC
+            LIMIT 1
+            """
+        ),
+        {"gid": str(game_id)},
+    ).first()
+    if row is None:
+        return None, None
+    cp, mate, stm = row.eval_cp, row.eval_mate, row.side_to_move
+    sign = 1 if stm == "w" else -1
+    return (
+        cp * sign if cp is not None else None,
+        mate * sign if mate is not None else None,
+    )
+
+
 def _state_response(
     sess: session_module.GameSession,
     game: Game,
+    db: DbSession,
     last_user: str | None = None,
     last_engine: str | None = None,
 ) -> GameStateResponse:
     board = sess.board
     user_to_move = board.turn == sess.user_color
+    eval_cp, eval_mate = _latest_eval(db, game.id)
     return GameStateResponse(
         id=str(game.id),
         fen=board.fen(),
@@ -175,6 +214,8 @@ def _state_response(
         coach_hint_available=sess.last_hint_ctx is not None,
         result=game.result,
         termination=game.termination,
+        current_eval_cp=eval_cp,
+        current_eval_mate=eval_mate,
     )
 
 
@@ -303,7 +344,7 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
 
     session_module.add(sess)
 
-    return _state_response(sess, game, last_engine=last_engine_uci)
+    return _state_response(sess, game, db, last_engine=last_engine_uci)
 
 
 @router.post("/{game_id}/move", response_model=GameStateResponse)
@@ -391,7 +432,7 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
 
         db.commit()
 
-        response = _state_response(sess, game, last_user=user_move.uci(), last_engine=last_engine_uci)
+        response = _state_response(sess, game, db, last_user=user_move.uci(), last_engine=last_engine_uci)
 
         if response.is_game_over:
             # Populate move_features from the depth-18 evals already
@@ -416,7 +457,7 @@ def get_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
 
     sess = session_module.get(game_id)
     if sess is not None:
-        return _state_response(sess, game)
+        return _state_response(sess, game, db)
 
     # no live session: synthesize a read-only view from the last persisted position
     last_pos = (
@@ -804,4 +845,76 @@ def coach_hint(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
         cp_loss=sess.last_hint_ctx.cp_loss,
         san_played=sess.last_hint_ctx.san_played,
         hint=hint_text,
+    )
+
+
+# --- on-demand in-game coach: idea / help / deep position analysis ----------
+
+# Defaults for the 3 buttons. Idea & help share the same engine pass; deep
+# analysis spends more depth in exchange for a richer prompt.
+COACH_INPLAY_DEPTH = 18
+COACH_DEEP_DEPTH = 22
+COACH_INPLAY_MULTIPV = 3
+
+
+class CoachInplayResponse(BaseModel):
+    model: str
+    fen: str
+    side_to_move: str
+    eval_text: str
+    depth: int
+    n_pv: int
+    text: str
+
+
+def _run_inplay_coach(
+    game_id: uuid.UUID,
+    llm: LLMClient,
+    *,
+    depth: int,
+    generator,
+) -> CoachInplayResponse:
+    sess = session_module.get(game_id)
+    if sess is None:
+        raise HTTPException(404, "no live session for this game")
+    with sess.lock:
+        if sess.board.is_game_over(claim_draw=True):
+            raise HTTPException(409, "game is over")
+        multipv_data = _analyse_multipv(
+            sess.analyzer, sess.board, depth=depth, multipv=COACH_INPLAY_MULTIPV
+        )
+        ctx = build_inplay_context(sess.board, multipv_data, persona=DEFAULT_PERSONA)
+        text_out = generator(ctx, llm)
+    return CoachInplayResponse(
+        model=llm.model_name,
+        fen=ctx.fen,
+        side_to_move=ctx.side_to_move,
+        eval_text=ctx.eval_text,
+        depth=ctx.depth,
+        n_pv=ctx.n_pv,
+        text=text_out,
+    )
+
+
+@router.post("/{game_id}/coach/idea", response_model=CoachInplayResponse)
+def coach_idea(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
+    """Idea-level hint: names a theme/motif, NOT a specific move."""
+    return _run_inplay_coach(
+        game_id, llm, depth=COACH_INPLAY_DEPTH, generator=generate_idea
+    )
+
+
+@router.post("/{game_id}/coach/help", response_model=CoachInplayResponse)
+def coach_help(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
+    """Concrete move + reasoning."""
+    return _run_inplay_coach(
+        game_id, llm, depth=COACH_INPLAY_DEPTH, generator=generate_move_help
+    )
+
+
+@router.post("/{game_id}/coach/analyze-position", response_model=CoachInplayResponse)
+def coach_analyze_position(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
+    """Deeper analysis: structured multi-paragraph commentary."""
+    return _run_inplay_coach(
+        game_id, llm, depth=COACH_DEEP_DEPTH, generator=generate_position_analysis
     )

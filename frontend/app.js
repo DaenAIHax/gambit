@@ -74,11 +74,66 @@ function applyState(s) {
     cg.set(buildConfig(s, { onMove, lastMove: lastMoveSquares(s) }));
     renderStatus(s);
     updateHintButton(s);
+    renderEvalBar(s);
+}
+
+// Eval bar: shown only when the user toggled it on. Reads the white-POV
+// eval from the latest state and paints a vertical bar (white at bottom,
+// black at top), with a numeric label.
+function renderEvalBar(s) {
+    const bar = document.getElementById('eval-bar');
+    const whiteRect = document.getElementById('eval-bar-white');
+    const label = document.getElementById('eval-bar-label');
+    if (!bar || bar.classList.contains('hidden')) return;
+
+    let whitePct;     // 0 = full black, 100 = full white
+    let labelText;
+    if (s.current_eval_mate != null) {
+        whitePct = s.current_eval_mate > 0 ? 100 : 0;
+        labelText = `M${Math.abs(s.current_eval_mate)}`;
+    } else if (s.current_eval_cp != null) {
+        // squash with tanh-ish for visual stability; clamp at ±1000cp
+        const cp = Math.max(-1000, Math.min(1000, s.current_eval_cp));
+        const t = Math.tanh(cp / 400);  // -1..1
+        whitePct = 50 + 50 * t;
+        labelText = (cp / 100).toFixed(1);
+    } else {
+        whitePct = 50;
+        labelText = '—';
+    }
+    const y = 100 - whitePct;
+    whiteRect.setAttribute('y', y.toFixed(2));
+    whiteRect.setAttribute('height', whitePct.toFixed(2));
+    // keep label on the side opposite the dominant color, so it stays readable
+    label.setAttribute('y', whitePct > 50 ? '8' : '92');
+    label.setAttribute('fill', whitePct > 50 ? '#222' : '#ccc');
+    label.textContent = labelText;
+}
+
+function toggleEvalBar() {
+    const bar = document.getElementById('eval-bar');
+    const btn = document.getElementById('btn-eval-toggle');
+    const showing = !bar.classList.contains('hidden');
+    if (showing) {
+        bar.classList.add('hidden');
+        btn.textContent = 'Show eval bar';
+    } else {
+        bar.classList.remove('hidden');
+        btn.textContent = 'Hide eval bar';
+        if (state) renderEvalBar(state);
+    }
 }
 
 function resetTools() {
     document.getElementById('btn-analyze').disabled = false;
     document.getElementById('btn-review').disabled = true;
+    document.getElementById('btn-eval-toggle').disabled = false;
+    document.getElementById('btn-idea').disabled = false;
+    document.getElementById('btn-help').disabled = false;
+    document.getElementById('btn-analyze-pos').disabled = false;
+    const coachOut = document.getElementById('coach-output');
+    coachOut.textContent = '';
+    coachOut.classList.add('hidden');
     document.getElementById('tools-status').textContent = '';
     const review = document.getElementById('review');
     review.textContent = '';
@@ -145,7 +200,7 @@ function updateHintButton(s) {
 
 async function newGame(userColor /* 'w' | 'b' */) {
     setBusy(true);
-    const coachMode = document.getElementById('coach-mode').value || 'silent';
+    const coachMode = 'silent';  // dropdown removed; on-demand coach buttons replace mode-based hints
     const fullStrength = document.getElementById('strength-full').checked;
     const strength = fullStrength
         ? null
@@ -168,6 +223,7 @@ async function newGame(userColor /* 'w' | 'b' */) {
         renderStatus(s);
         resetTools();
         updateHintButton(s);
+        renderEvalBar(s);
     } catch (err) {
         alert('Failed to start game: ' + err.message);
     } finally {
@@ -306,17 +362,6 @@ async function showHint() {
     }
 }
 
-// persist coach mode across reloads
-const coachSelect = document.getElementById('coach-mode');
-const savedMode = localStorage.getItem('gambit.coach_mode');
-if (savedMode) {
-    const opt = coachSelect.querySelector(`option[value="${savedMode}"]`);
-    if (opt && !opt.disabled) coachSelect.value = savedMode;
-}
-coachSelect.addEventListener('change', () => {
-    localStorage.setItem('gambit.coach_mode', coachSelect.value);
-});
-
 // strength slider + full-strength toggle, persisted in localStorage
 const strengthSlider = document.getElementById('strength-slider');
 const strengthValue = document.getElementById('strength-value');
@@ -349,3 +394,33 @@ document.getElementById('new-black').addEventListener('click', () => newGame('b'
 document.getElementById('btn-analyze').addEventListener('click', startAnalysis);
 document.getElementById('btn-review').addEventListener('click', getReview);
 document.getElementById('btn-hint').addEventListener('click', showHint);
+document.getElementById('btn-eval-toggle').addEventListener('click', toggleEvalBar);
+document.getElementById('btn-idea').addEventListener('click', () => askCoach('idea', 'btn-idea', 'Suggerimento'));
+document.getElementById('btn-help').addEventListener('click', () => askCoach('help', 'btn-help', 'Aiuto'));
+document.getElementById('btn-analyze-pos').addEventListener('click', () => askCoach('analyze-position', 'btn-analyze-pos', 'Analyze position'));
+
+// Generic on-demand coach call. `kind` is the route segment after `/coach/`.
+async function askCoach(kind, btnId, label) {
+    if (!state) return;
+    const gameId = state.id;
+    const btn = document.getElementById(btnId);
+    const status = document.getElementById('tools-status');
+    const out = document.getElementById('coach-output');
+    btn.disabled = true;
+    status.textContent = `${label}: thinking…`;
+    try {
+        const res = await fetch(`/api/games/${gameId}/coach/${kind}`, { method: 'POST' });
+        if (!res.ok) {
+            status.textContent = `${label} failed: ${await res.text()}`;
+            return;
+        }
+        const data = await res.json();
+        status.textContent = `${label} (${data.model}, eval ${data.eval_text} @ d${data.depth})`;
+        out.textContent = `${label.toUpperCase()} — ${data.side_to_move} to move (eval ${data.eval_text})\n\n${data.text}`;
+        out.classList.remove('hidden');
+    } catch (err) {
+        status.textContent = `${label} network error: ${err.message}`;
+    } finally {
+        btn.disabled = false;
+    }
+}

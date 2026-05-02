@@ -19,10 +19,25 @@
             <button id="btn-refresh" class="refresh-btn">Refresh aggregates</button>
         </header>
 
-        <section class="elo-card" id="elo-card">
-            <div class="elo-label">Estimated rating</div>
-            <div class="elo-value" id="elo-value">—</div>
-            <div class="elo-detail" id="elo-detail">Loading…</div>
+        <section class="elo-row">
+            <div class="elo-card" id="quality-card">
+                <div class="elo-label">Quality Elo <span class="elo-sublabel">(time-weighted, half-life 6 mo)</span></div>
+                <div class="elo-value" id="quality-value">—</div>
+                <div class="elo-detail" id="quality-detail">Loading…</div>
+            </div>
+            <div class="elo-card" id="performance-card">
+                <div class="elo-label">Performance Elo <span class="elo-sublabel">(K=32, base 1100)</span></div>
+                <div class="elo-value" id="performance-value">—</div>
+                <div class="elo-detail" id="performance-detail">Loading…</div>
+            </div>
+        </section>
+
+        <section class="chart-card">
+            <div class="chart-card-header">
+                <h2>Performance Elo over time</h2>
+                <div class="chart-card-meta" id="chart-meta"></div>
+            </div>
+            <svg id="elo-chart" class="elo-chart" preserveAspectRatio="none"></svg>
         </section>
 
         <section class="table-card">
