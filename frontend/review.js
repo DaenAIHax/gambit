@@ -142,11 +142,13 @@ function renderEvalGraph() {
     }).join('');
 
     svg.innerHTML = `
-        <rect x="0" y="0" width="${GRAPH_W}" height="${GRAPH_H / 2}" fill="rgba(255,255,255,0.025)" />
-        <rect x="0" y="${GRAPH_H / 2}" width="${GRAPH_W}" height="${GRAPH_H / 2}" fill="rgba(0,0,0,0.2)" />
+        <rect x="0" y="0" width="${GRAPH_W}" height="${GRAPH_H / 2}" fill="rgba(232, 232, 232, 0.10)" />
+        <rect x="0" y="${GRAPH_H / 2}" width="${GRAPH_W}" height="${GRAPH_H / 2}" fill="rgba(0, 0, 0, 0.45)" />
         <polygon points="${fillPoints}" fill="rgba(108, 158, 224, 0.08)" />
         <polyline points="${polyPoints}" fill="none" stroke="rgba(232, 232, 232, 0.7)" stroke-width="1.4" stroke-linejoin="round" />
-        <line x1="0" y1="${GRAPH_H / 2}" x2="${GRAPH_W}" y2="${GRAPH_H / 2}" stroke="rgba(255,255,255,0.18)" stroke-dasharray="3 3" />
+        <line x1="0" y1="${GRAPH_H / 2}" x2="${GRAPH_W}" y2="${GRAPH_H / 2}" stroke="rgba(255,255,255,0.25)" stroke-dasharray="3 3" />
+        <text x="6" y="11" fill="rgba(232, 232, 232, 0.9)" font-size="9" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="600">W</text>
+        <text x="6" y="${GRAPH_H - 4}" fill="rgba(232, 232, 232, 0.9)" font-size="9" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="600">B</text>
         ${dots}
         <line id="eval-cursor" x1="0" y1="0" x2="0" y2="${GRAPH_H}" stroke="#6c9ee0" stroke-width="1.5" opacity="0" />
     `;
