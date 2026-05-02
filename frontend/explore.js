@@ -239,6 +239,24 @@ cg = Chessground(document.getElementById('board'), {
     animation: { enabled: true, duration: 200 },
 });
 
+function fitBoard() {
+    const wrap = document.getElementById('board');
+    if (!wrap || !cg) return;
+    wrap.style.width = '';
+    wrap.style.height = '';
+    requestAnimationFrame(() => {
+        const rect = wrap.getBoundingClientRect();
+        const size = Math.min(rect.width || 0, rect.height || 0);
+        if (size <= 0) return;
+        const total = Math.floor(size / 8) * 8;
+        wrap.style.width = total + 'px';
+        wrap.style.height = total + 'px';
+        if (cg.redrawAll) cg.redrawAll();
+    });
+}
+fitBoard();
+window.addEventListener('resize', fitBoard);
+
 // optional ?fen= on URL
 const url = new URL(window.location.href);
 const initialFen = url.searchParams.get('fen');

@@ -491,6 +491,25 @@ async function generateReview() {
     }
 }
 
+// Snap the board to a multiple-of-8 pixel size so chessground's 8 columns
+// all render with the same width — otherwise pieces and square boundaries
+// can drift by a pixel or two on non-divisible widths.
+function fitBoard() {
+    const wrap = document.getElementById('board');
+    if (!wrap || !cg) return;
+    wrap.style.width = '';
+    wrap.style.height = '';
+    requestAnimationFrame(() => {
+        const rect = wrap.getBoundingClientRect();
+        const size = Math.min(rect.width || 0, rect.height || 0);
+        if (size <= 0) return;
+        const total = Math.floor(size / 8) * 8;
+        wrap.style.width = total + 'px';
+        wrap.style.height = total + 'px';
+        if (cg.redrawAll) cg.redrawAll();
+    });
+}
+
 async function load() {
     const id = window.location.pathname.split('/').filter(Boolean).pop();
     try {
@@ -508,6 +527,8 @@ async function load() {
         renderStats();
         renderEvalGraph();
         goTo(0);
+        fitBoard();
+        window.addEventListener('resize', fitBoard);
         document.addEventListener('keydown', onKey);
         loadExistingReview();
     } catch (err) {
