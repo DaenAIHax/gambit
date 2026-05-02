@@ -200,6 +200,7 @@ def list_games(
     limit: int = 200,
     offset: int = 0,
     source: str | None = None,
+    min_moves: int = 5,
 ):
     sql = """
         WITH per_game AS (
@@ -213,6 +214,12 @@ def list_games(
               AND p.side_to_move <> gg.user_color
               AND mf.centipawn_loss IS NOT NULL
             GROUP BY p.game_id
+        ),
+        ply_counts AS (
+            SELECT p.game_id, COUNT(*) AS plies
+            FROM positions p
+            WHERE p.move_uci IS NOT NULL
+            GROUP BY p.game_id
         )
         SELECT g.id, g.played_at, g.source, g.user_color, g.opponent_type,
                g.opponent_strength, g.time_control, g.result, g.termination,
@@ -221,9 +228,10 @@ def list_games(
                COALESCE(per_game.n_user_moves_with_cpl, 0)
         FROM games g
         LEFT JOIN per_game ON per_game.game_id = g.id
-        WHERE 1 = 1
+        LEFT JOIN ply_counts ON ply_counts.game_id = g.id
+        WHERE COALESCE(ply_counts.plies, 0) >= :min_moves
     """
-    params: dict[str, object] = {"limit": limit, "offset": offset}
+    params: dict[str, object] = {"limit": limit, "offset": offset, "min_moves": min_moves}
     if source is not None:
         sql += " AND g.source = :source"
         params["source"] = source
