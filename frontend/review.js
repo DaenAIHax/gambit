@@ -133,7 +133,8 @@ function renderEvalGraph() {
     });
 
     const polyPoints = `0,${GRAPH_H / 2} ${xs.map((x, i) => `${x},${ys[i]}`).join(' ')} ${GRAPH_W},${ys[ys.length - 1]}`;
-    const fillPoints = `0,${GRAPH_H} ${xs.map((x, i) => `${x},${ys[i]}`).join(' ')} ${GRAPH_W},${GRAPH_H}`;
+    // White-share polygon: from the curve down to the bottom edge of the graph.
+    const whiteShare = `0,${GRAPH_H} 0,${GRAPH_H / 2} ${xs.map((x, i) => `${x},${ys[i]}`).join(' ')} ${GRAPH_W},${ys[ys.length - 1]} ${GRAPH_W},${GRAPH_H}`;
 
     const dots = moves.map((m, i) => {
         const color = CLS_COLORS[m.classification] || '#666';
@@ -142,14 +143,13 @@ function renderEvalGraph() {
     }).join('');
 
     svg.innerHTML = `
-        <rect x="0" y="0" width="${GRAPH_W}" height="${GRAPH_H / 2}" fill="#e8e8e8" />
-        <rect x="0" y="${GRAPH_H / 2}" width="${GRAPH_W}" height="${GRAPH_H / 2}" fill="#1a1a1a" />
-        <line x1="0" y1="${GRAPH_H / 2}" x2="${GRAPH_W}" y2="${GRAPH_H / 2}" stroke="#777" stroke-dasharray="3 3" />
-        <polyline points="${polyPoints}" fill="none" stroke="#6c9ee0" stroke-width="1.6" stroke-linejoin="round" />
-        <text x="6" y="11" fill="#1a1a1a" font-size="9" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700">W</text>
-        <text x="6" y="${GRAPH_H - 4}" fill="#e8e8e8" font-size="9" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700">B</text>
+        <rect x="0" y="0" width="${GRAPH_W}" height="${GRAPH_H}" fill="#1a1a1a" />
+        <polygon points="${whiteShare}" fill="#e8e8e8" />
+        <line x1="0" y1="${GRAPH_H / 2}" x2="${GRAPH_W}" y2="${GRAPH_H / 2}" stroke="rgba(255, 255, 255, 0.18)" stroke-dasharray="3 3" />
+        <text x="6" y="11" fill="#e8e8e8" font-size="9" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700">B</text>
+        <text x="6" y="${GRAPH_H - 4}" fill="#1a1a1a" font-size="9" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="700">W</text>
         ${dots}
-        <line id="eval-cursor" x1="0" y1="0" x2="0" y2="${GRAPH_H}" stroke="#6c9ee0" stroke-width="1.5" opacity="0" />
+        <line id="eval-cursor" x1="0" y1="0" x2="0" y2="${GRAPH_H}" stroke="#6c9ee0" stroke-width="1.6" opacity="0" />
     `;
 
     svg.querySelectorAll('.eval-point').forEach(el => {
