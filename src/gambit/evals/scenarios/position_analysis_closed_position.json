@@ -1,0 +1,24 @@
+{
+  "id": "position_analysis_closed_position",
+  "family": "position_analysis",
+  "description": "Closed French-Advance pawn chain. Long-term planning matters more than tactics; analysis should reflect that.",
+  "source": "synthetic",
+  "inputs": {
+    "fen": "r1bqkbnr/pp3ppp/2n1p3/2ppP3/3P4/2P2N2/PP3PPP/RNBQKB1R w KQkq - 0 6",
+    "side_to_move": "white",
+    "eval_text": "+0.30",
+    "depth": 20,
+    "candidates": [
+      {"rank": 1, "san": "a3", "eval": "+0.30", "pv_san": ["a3", "Nh6", "b4"]},
+      {"rank": 2, "san": "Bd3", "eval": "+0.25", "pv_san": ["Bd3", "Bd7", "O-O"]},
+      {"rank": 3, "san": "Be2", "eval": "+0.20", "pv_san": ["Be2", "cxd4", "cxd4"]}
+    ],
+    "motifs": []
+  },
+  "checks": [
+    {"check": "sentence_count_between", "min": 4, "max": 16},
+    {"check": "max_words", "limit": 320},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response should treat this as a CLOSED position where strategic concepts dominate: the d4-e5 pawn chain, queenside vs kingside play, the bad light-squared bishop for black, where each side should aim to break. Pure tactical lines or move-by-move listings fail the rubric."}
+  ]
+}

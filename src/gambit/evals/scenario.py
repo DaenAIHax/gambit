@@ -19,7 +19,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-Family = Literal["reactive", "opponent"]
+Family = Literal[
+    "reactive", "opponent", "idea", "move_help", "position_analysis"
+]
 
 SCENARIOS_DIR = Path(__file__).parent / "scenarios"
 

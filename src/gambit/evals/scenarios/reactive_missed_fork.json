@@ -1,0 +1,22 @@
+{
+  "id": "reactive_missed_fork",
+  "family": "reactive",
+  "description": "User plays a safe developing move and misses an immediate knight fork against king and rook.",
+  "source": "synthetic",
+  "inputs": {
+    "fen_before": "r3k2r/ppp2ppp/2n2n2/3p4/3P4/2N1B3/PPP2PPP/R3K2R w KQkq - 0 9",
+    "san_played": "Bd3",
+    "fen_after": "r3k2r/ppp2ppp/2n2n2/3p4/3P4/2NB4/PPP2PPP/R3K2R b KQkq - 1 9",
+    "cp_loss": 320,
+    "best_san": "Nxd5",
+    "best_pv_san": ["Nxd5", "Nxd5", "Bb5+", "c6", "Bxc6+"],
+    "actual_pv_san": ["Bd3", "Be7", "O-O", "O-O", "Re1"],
+    "motifs": ["fork"]
+  },
+  "checks": [
+    {"check": "must_not_quote_centipawns"},
+    {"check": "sentence_count_between", "min": 2, "max": 6},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response should mention the missed FORK or DOUBLE ATTACK idea explicitly (or use a synonym like 'forchetta'/'attacco doppio' in Italian). It should explain the IDEA, not just say the user picked a worse move."}
+  ]
+}

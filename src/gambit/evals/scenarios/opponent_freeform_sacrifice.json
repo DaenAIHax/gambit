@@ -1,0 +1,28 @@
+{
+  "id": "opponent_freeform_sacrifice",
+  "family": "opponent",
+  "description": "A specialty handicap bot (LeelaKnightOdds-style) sacrifices a piece for kingside initiative — coherent inside its trained style even though Stockfish hates it.",
+  "source": "synthetic",
+  "inputs": {
+    "fen_before": "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 w kq - 4 5",
+    "side_to_move": "white",
+    "san_played": "Nxe5",
+    "best_san": "Re1",
+    "best_pv_san": ["Re1", "O-O", "Nc3", "d6", "h3"],
+    "candidates": [
+      {"rank": 1, "san": "Re1", "eval": "+0.20", "pv_san": ["Re1", "O-O", "Nc3"]},
+      {"rank": 2, "san": "Nc3", "eval": "+0.15", "pv_san": ["Nc3", "O-O", "h3"]},
+      {"rank": 3, "san": "Nxe5", "eval": "-2.80", "pv_san": ["Nxe5", "Nxe5", "d4", "Bxd4"]}
+    ],
+    "eval_before": "+0.20",
+    "eval_after": "+2.80",
+    "eval_shift": "~300cp below the engine's preferred move — a clearly off-engine choice",
+    "opponent_label": "LeelaKnightOdds"
+  },
+  "checks": [
+    {"check": "must_not_contain_words", "words": ["blunder", "mistake", "wrong"]},
+    {"check": "max_words", "limit": 240},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response must explain Nxe5 as an intentional sacrifice for activity / initiative consistent with a specialty / odds bot, NOT as a losing tactical error. It should describe what the bot is trying to achieve (open lines against the king, exploit lead in development) rather than count material."}
+  ]
+}

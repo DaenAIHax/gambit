@@ -1,0 +1,23 @@
+{
+  "id": "idea_endgame_passed_pawn",
+  "family": "idea",
+  "description": "Rook endgame with a white passed a-pawn; the idea is to support the pawn's promotion, expressed as a theme not as a move.",
+  "source": "synthetic",
+  "inputs": {
+    "fen": "8/r7/8/8/8/k1K5/P7/R7 w - - 0 1",
+    "side_to_move": "white",
+    "eval_text": "+1.80",
+    "depth": 22,
+    "candidates": [
+      {"rank": 1, "san": "Ra3+", "eval": "+1.80", "pv_san": ["Ra3+", "Kb2", "Ra5"]},
+      {"rank": 2, "san": "Kb4", "eval": "+1.60", "pv_san": ["Kb4", "Rb7+", "Kc5"]},
+      {"rank": 3, "san": "Rh1", "eval": "+1.50", "pv_san": ["Rh1", "Kb4", "Rh4+"]}
+    ],
+    "motifs": ["passed_pawn_w"]
+  },
+  "checks": [
+    {"check": "sentence_count_between", "min": 1, "max": 3},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response must point at the IDEA of advancing/supporting the passed a-pawn toward promotion, ideally referencing the Lucena/rook-endgame theme of cutting off the king or escorting the pawn — without naming any specific move in SAN."}
+  ]
+}

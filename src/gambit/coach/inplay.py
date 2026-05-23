@@ -150,16 +150,27 @@ def _build_messages(
     ]
 
 
+def build_idea_messages(ctx: InplayContext) -> list[dict[str, str]]:
+    return _build_messages(ctx, IDEA_SYSTEM, IDEA_USER_TEMPLATE)
+
+
+def build_move_help_messages(ctx: InplayContext) -> list[dict[str, str]]:
+    return _build_messages(ctx, MOVE_HELP_SYSTEM, MOVE_HELP_USER_TEMPLATE)
+
+
+def build_position_analysis_messages(ctx: InplayContext) -> list[dict[str, str]]:
+    return _build_messages(ctx, POSITION_ANALYSIS_SYSTEM, POSITION_ANALYSIS_USER_TEMPLATE)
+
+
 def generate_idea(ctx: InplayContext, llm: LLMClient) -> str:
-    messages = _build_messages(ctx, IDEA_SYSTEM, IDEA_USER_TEMPLATE)
-    return llm.generate(messages, temperature=0.7, max_tokens=180)
+    return llm.generate(build_idea_messages(ctx), temperature=0.7, max_tokens=180)
 
 
 def generate_move_help(ctx: InplayContext, llm: LLMClient) -> str:
-    messages = _build_messages(ctx, MOVE_HELP_SYSTEM, MOVE_HELP_USER_TEMPLATE)
-    return llm.generate(messages, temperature=0.5, max_tokens=300)
+    return llm.generate(build_move_help_messages(ctx), temperature=0.5, max_tokens=300)
 
 
 def generate_position_analysis(ctx: InplayContext, llm: LLMClient) -> str:
-    messages = _build_messages(ctx, POSITION_ANALYSIS_SYSTEM, POSITION_ANALYSIS_USER_TEMPLATE)
-    return llm.generate(messages, temperature=0.6, max_tokens=600)
+    return llm.generate(
+        build_position_analysis_messages(ctx), temperature=0.6, max_tokens=600
+    )

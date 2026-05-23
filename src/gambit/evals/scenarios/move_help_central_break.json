@@ -1,0 +1,23 @@
+{
+  "id": "move_help_central_break",
+  "family": "move_help",
+  "description": "Sicilian-style middlegame where the engine prefers a central pawn break. Move-help must name the move and justify it briefly.",
+  "source": "synthetic",
+  "inputs": {
+    "fen": "r1bq1rk1/pp2bppp/2np1n2/2p1p3/2P1P3/2N2N1P/PP1P1PP1/R1BQ1RK1 w - - 0 9",
+    "side_to_move": "white",
+    "eval_text": "+0.35",
+    "depth": 18,
+    "candidates": [
+      {"rank": 1, "san": "d4", "eval": "+0.35", "pv_san": ["d4", "cxd4", "Nxd4", "Nxd4", "Qxd4"]},
+      {"rank": 2, "san": "Be3", "eval": "+0.20", "pv_san": ["Be3", "Be6", "Rc1"]},
+      {"rank": 3, "san": "Nd5", "eval": "+0.15", "pv_san": ["Nd5", "Nxd5", "cxd5"]}
+    ],
+    "motifs": []
+  },
+  "checks": [
+    {"check": "sentence_count_between", "min": 2, "max": 4},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response MUST name the engine's best move (d4) explicitly in SAN. It should also justify it briefly — central break, opening lines for pieces, freeing position. Pure idea-only answers without a move name fail this rubric."}
+  ]
+}

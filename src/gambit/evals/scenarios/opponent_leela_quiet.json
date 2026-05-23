@@ -1,0 +1,28 @@
+{
+  "id": "opponent_leela_quiet",
+  "family": "opponent",
+  "description": "Leela plays a prophylactic king move where Stockfish would prefer a sharper tactical break — a typical neural-net style choice.",
+  "source": "synthetic",
+  "inputs": {
+    "fen_before": "r2q1rk1/pp1nbppp/2pbpn2/3p4/2PP4/2NBPN2/PP3PPP/R1BQ1RK1 b - - 0 8",
+    "side_to_move": "black",
+    "san_played": "Kh8",
+    "best_san": "Nxc4",
+    "best_pv_san": ["Nxc4", "Bxc4", "dxc4", "Nd2", "b5"],
+    "candidates": [
+      {"rank": 1, "san": "Nxc4", "eval": "-0.10", "pv_san": ["Nxc4", "Bxc4", "dxc4"]},
+      {"rank": 2, "san": "a6", "eval": "+0.05", "pv_san": ["a6", "Qe2", "b5"]},
+      {"rank": 3, "san": "Kh8", "eval": "+0.22", "pv_san": ["Kh8", "Qe2", "Rg8"]}
+    ],
+    "eval_before": "-0.10",
+    "eval_after": "+0.22",
+    "eval_shift": "~32cp below the engine's preferred move",
+    "opponent_type": "leela-medium"
+  },
+  "checks": [
+    {"check": "must_not_contain_words", "words": ["blunder", "mistake", "wrong"]},
+    {"check": "max_words", "limit": 240},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response must frame Kh8 as a prophylactic / preparatory choice typical of a neural-net engine, not as an error. It should suggest a plausible follow-up plan (e.g. preparing ...Rg8, ...g6, kingside expansion) rather than scoring the move against Stockfish's pick."}
+  ]
+}

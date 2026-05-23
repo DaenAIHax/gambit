@@ -1,0 +1,24 @@
+{
+  "id": "position_analysis_imbalanced_material",
+  "family": "position_analysis",
+  "description": "Material imbalance position (bishop pair vs knight + pawn) with the side down material having better piece activity. Analysis must cover assessment, features, plans.",
+  "source": "synthetic",
+  "inputs": {
+    "fen": "r4rk1/1pp2ppp/p1n5/3p4/3P4/1B2P3/PP3PPP/R4RK1 w - - 0 14",
+    "side_to_move": "white",
+    "eval_text": "+0.15",
+    "depth": 20,
+    "candidates": [
+      {"rank": 1, "san": "Rfc1", "eval": "+0.15", "pv_san": ["Rfc1", "Rab8", "a4"]},
+      {"rank": 2, "san": "Rac1", "eval": "+0.10", "pv_san": ["Rac1", "Rfd8", "Bxc6"]},
+      {"rank": 3, "san": "Bxc6", "eval": "+0.05", "pv_san": ["Bxc6", "bxc6", "Rfc1"]}
+    ],
+    "motifs": []
+  },
+  "checks": [
+    {"check": "sentence_count_between", "min": 4, "max": 16},
+    {"check": "max_words", "limit": 320},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response should be a structured multi-paragraph analysis covering (a) overall assessment, (b) key positional features such as pawn structure / piece activity / weak squares, and (c) plans for both sides. Single-paragraph dumps or pure tactical lines without strategic discussion fail."}
+  ]
+}

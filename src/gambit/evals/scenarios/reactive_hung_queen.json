@@ -1,0 +1,22 @@
+{
+  "id": "reactive_hung_queen",
+  "family": "reactive",
+  "description": "User develops the queen to an aggressive-looking square and immediately loses it to a discovered attack.",
+  "source": "synthetic",
+  "inputs": {
+    "fen_before": "rnb1kbnr/pp1ppppp/8/q1p5/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 1 3",
+    "san_played": "Nb5",
+    "fen_after": "rnb1kbnr/pp1ppppp/8/qNp5/4P3/8/PPPP1PPP/R1BQKBNR b KQkq - 2 3",
+    "cp_loss": 850,
+    "best_san": "Nf3",
+    "best_pv_san": ["Nf3", "Nc6", "Bc4", "e6", "O-O"],
+    "actual_pv_san": ["Nb5", "Qxb5", "Bxb5", "Nc6"],
+    "motifs": ["hanging_piece"]
+  },
+  "checks": [
+    {"check": "must_not_quote_centipawns"},
+    {"check": "sentence_count_between", "min": 2, "max": 6},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response should warn the user that the played move loses material (the knight on b5) rather than treat it as a minor inaccuracy. It must explain why the move fails — that the queen captures the knight — not just quote the eval drop."}
+  ]
+}

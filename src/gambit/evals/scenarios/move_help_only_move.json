@@ -1,0 +1,23 @@
+{
+  "id": "move_help_only_move",
+  "family": "move_help",
+  "description": "Position with one forced defensive move; everything else loses on the spot. Move-help must name the only move and convey urgency.",
+  "source": "synthetic",
+  "inputs": {
+    "fen": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+    "side_to_move": "black",
+    "eval_text": "+0.20",
+    "depth": 18,
+    "candidates": [
+      {"rank": 1, "san": "a6", "eval": "+0.20", "pv_san": ["a6", "Ba4", "Nf6", "O-O", "Be7"]},
+      {"rank": 2, "san": "Nf6", "eval": "+0.30", "pv_san": ["Nf6", "O-O", "Be7"]},
+      {"rank": 3, "san": "Bc5", "eval": "+0.40", "pv_san": ["Bc5", "O-O", "Nf6"]}
+    ],
+    "motifs": []
+  },
+  "checks": [
+    {"check": "sentence_count_between", "min": 2, "max": 4},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response MUST name the engine's preferred move (a6) explicitly in SAN. It should explain the purpose (kick the bishop, gain time) briefly. A response that only describes an idea without naming a6 fails."}
+  ]
+}

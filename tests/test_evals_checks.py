@@ -1,5 +1,9 @@
+import pytest
+
+from gambit.evals import checks as checks_mod
 from gambit.evals.checks import (
     SAN_PATTERN,
+    llm_judge,
     max_words,
     must_not_contain_words,
     must_not_quote_centipawns,
@@ -7,6 +11,30 @@ from gambit.evals.checks import (
     run_checks,
     sentence_count_between,
 )
+
+
+class _FakeJudge:
+    """Drop-in for an LLM client. Captures messages and returns a canned reply."""
+
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+        self.calls: list[list[dict]] = []
+        self.model_name = "fake-judge"
+
+    def generate(self, messages, **_kw) -> str:
+        self.calls.append(messages)
+        return self.reply
+
+
+@pytest.fixture(autouse=True)
+def _reset_judge_cache():
+    """Each test gets a clean judge cache so monkeypatching doesn't leak."""
+    snapshot = dict(checks_mod._JUDGE_CACHE)
+    checks_mod._JUDGE_CACHE.clear()
+    checks_mod._JUDGE_CACHE.update({"client": None, "loaded": False})
+    yield
+    checks_mod._JUDGE_CACHE.clear()
+    checks_mod._JUDGE_CACHE.update(snapshot)
 
 
 # ---- must_not_contain_words ---------------------------------------------------
@@ -239,3 +267,81 @@ def test_san_pattern_matches_pawn_captures():
 def test_san_pattern_ignores_bare_pawn_pushes():
     # e4, h6 — bare pawn pushes are too ambiguous so the regex skips them
     assert SAN_PATTERN.findall("The e4 push and h6 retreat") == []
+
+
+# ---- llm_judge ----------------------------------------------------------------
+
+
+def test_llm_judge_skipped_when_no_judge_configured():
+    # No EVALS_JUDGE_* env vars → judge client is None → check PASSES silently
+    # (so CI without API keys doesn't break the rest of the suite).
+    r = llm_judge("any text", {}, {"rubric": "any rubric"})
+    assert r.passed
+    assert "skipped" in r.detail.lower()
+
+
+def test_llm_judge_fails_when_rubric_missing():
+    r = llm_judge("any text", {}, {})
+    assert not r.passed
+    assert "rubric" in r.detail.lower()
+
+
+def test_llm_judge_passes_when_judge_returns_pass_true():
+    checks_mod._JUDGE_CACHE["client"] = _FakeJudge(
+        '{"pass": true, "reason": "names the motif"}'
+    )
+    checks_mod._JUDGE_CACHE["loaded"] = True
+    r = llm_judge("Knight forks king and queen.", {}, {"rubric": "Mentions fork."})
+    assert r.passed
+    assert "motif" in r.detail
+
+
+def test_llm_judge_fails_when_judge_returns_pass_false():
+    checks_mod._JUDGE_CACHE["client"] = _FakeJudge(
+        '{"pass": false, "reason": "no idea named"}'
+    )
+    checks_mod._JUDGE_CACHE["loaded"] = True
+    r = llm_judge("Just play the engine move.", {}, {"rubric": "Names the idea."})
+    assert not r.passed
+    assert "no idea" in r.detail
+
+
+def test_llm_judge_tolerates_markdown_fences():
+    checks_mod._JUDGE_CACHE["client"] = _FakeJudge(
+        '```json\n{"pass": true, "reason": "ok"}\n```'
+    )
+    checks_mod._JUDGE_CACHE["loaded"] = True
+    r = llm_judge("...", {}, {"rubric": "any"})
+    assert r.passed
+
+
+def test_llm_judge_tolerates_prose_wrapping_json():
+    checks_mod._JUDGE_CACHE["client"] = _FakeJudge(
+        'Sure! Here is the verdict: {"pass": true, "reason": "fine"} that is all.'
+    )
+    checks_mod._JUDGE_CACHE["loaded"] = True
+    r = llm_judge("...", {}, {"rubric": "any"})
+    assert r.passed
+
+
+def test_llm_judge_fails_on_unparseable_judge_output():
+    checks_mod._JUDGE_CACHE["client"] = _FakeJudge("definitely not JSON at all")
+    checks_mod._JUDGE_CACHE["loaded"] = True
+    r = llm_judge("...", {}, {"rubric": "any"})
+    assert not r.passed
+    assert "non-JSON" in r.detail
+
+
+def test_llm_judge_passes_rubric_and_output_to_the_judge():
+    fake = _FakeJudge('{"pass": true, "reason": "ok"}')
+    checks_mod._JUDGE_CACHE["client"] = fake
+    checks_mod._JUDGE_CACHE["loaded"] = True
+    llm_judge(
+        "Coach response under test.",
+        {},
+        {"rubric": "Response must include the word 'fork'."},
+    )
+    assert len(fake.calls) == 1
+    user_msg = fake.calls[0][-1]["content"]
+    assert "Response must include the word 'fork'" in user_msg
+    assert "Coach response under test" in user_msg

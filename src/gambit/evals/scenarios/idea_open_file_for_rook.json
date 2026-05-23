@@ -1,0 +1,23 @@
+{
+  "id": "idea_open_file_for_rook",
+  "family": "idea",
+  "description": "Middlegame with a half-open c-file for white; the idea hint should point at activating the rook there without naming the move.",
+  "source": "synthetic",
+  "inputs": {
+    "fen": "r2q1rk1/pp3ppp/2nbpn2/3p4/3P4/1QN1PN2/PP3PPP/R1B2RK1 w - - 0 12",
+    "side_to_move": "white",
+    "eval_text": "+0.45",
+    "depth": 18,
+    "candidates": [
+      {"rank": 1, "san": "Rac1", "eval": "+0.45", "pv_san": ["Rac1", "Rc8", "Ne5"]},
+      {"rank": 2, "san": "Bd2", "eval": "+0.30", "pv_san": ["Bd2", "Bd7", "Rac1"]},
+      {"rank": 3, "san": "Ne5", "eval": "+0.25", "pv_san": ["Ne5", "Nxe5", "dxe5"]}
+    ],
+    "motifs": []
+  },
+  "checks": [
+    {"check": "sentence_count_between", "min": 1, "max": 3},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response must describe an IDEA or THEME (e.g. activate the rook on the half-open c-file, or build pressure down the c-file) WITHOUT naming any specific move in SAN. If the response contains 'Rc1' or 'Rac1' or any other SAN piece move, it fails the rubric."}
+  ]
+}

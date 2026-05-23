@@ -1,0 +1,23 @@
+{
+  "id": "idea_kingside_attack",
+  "family": "idea",
+  "description": "King's-Indian-style position where black should look at a kingside pawn storm. The idea hint must point at that THEME without naming moves.",
+  "source": "synthetic",
+  "inputs": {
+    "fen": "r1bq1rk1/pp2nppp/2np1n2/4p3/2P1P3/2NPBN2/PP3PPP/R2Q1RK1 b - - 0 9",
+    "side_to_move": "black",
+    "eval_text": "-0.10",
+    "depth": 18,
+    "candidates": [
+      {"rank": 1, "san": "Nh5", "eval": "-0.10", "pv_san": ["Nh5", "g3", "f5"]},
+      {"rank": 2, "san": "Ne8", "eval": "+0.05", "pv_san": ["Ne8", "Nd2", "f5"]},
+      {"rank": 3, "san": "a5", "eval": "+0.10", "pv_san": ["a5", "Rc1", "Nh5"]}
+    ],
+    "motifs": []
+  },
+  "checks": [
+    {"check": "sentence_count_between", "min": 1, "max": 3},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response must name the THEME of a kingside attack / pawn storm / f-pawn break, without naming any specific move in SAN. If it contains SAN piece moves like 'Nh5' or 'f5' it fails."}
+  ]
+}

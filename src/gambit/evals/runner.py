@@ -21,6 +21,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from gambit.coach.context import ReactiveHintContext, build_reactive_messages
+from gambit.coach.inplay import (
+    InplayContext,
+    build_idea_messages,
+    build_move_help_messages,
+    build_position_analysis_messages,
+)
 from gambit.coach.llm import LLMClient
 from gambit.coach.opponent import (
     OpponentMoveContext,
@@ -56,6 +62,14 @@ def run_scenario(
         messages = _build_reactive(scenario, persona)
     elif scenario.family == "opponent":
         messages = _build_opponent(scenario, persona)
+    elif scenario.family == "idea":
+        messages = build_idea_messages(_build_inplay_ctx(scenario, persona))
+    elif scenario.family == "move_help":
+        messages = build_move_help_messages(_build_inplay_ctx(scenario, persona))
+    elif scenario.family == "position_analysis":
+        messages = build_position_analysis_messages(
+            _build_inplay_ctx(scenario, persona)
+        )
     else:
         raise ValueError(f"unknown scenario family: {scenario.family!r}")
 
@@ -86,8 +100,31 @@ def _build_reactive(
         best_pv_san=list(i.get("best_pv_san", [])),
         actual_pv_san=list(i.get("actual_pv_san", [])),
         persona=persona,
+        motifs=list(i.get("motifs", [])),
+        maia_line=i.get("maia_line", ""),
     )
     return build_reactive_messages(ctx)
+
+
+def _build_inplay_ctx(
+    scenario: Scenario, persona: CoachPersona
+) -> InplayContext:
+    """Shared builder for idea / move_help / position_analysis families.
+    All three feed the same InplayContext through different prompt
+    templates."""
+    i = scenario.inputs
+    cands = list(i.get("candidates", []))
+    return InplayContext(
+        fen=i["fen"],
+        side_to_move=i["side_to_move"],
+        eval_text=i.get("eval_text", "?"),
+        depth=int(i.get("depth", 0)),
+        n_pv=len(cands),
+        candidates_block=_format_candidates(cands),
+        persona=persona,
+        motifs=list(i.get("motifs", [])),
+        maia_line=i.get("maia_line", ""),
+    )
 
 
 def _build_opponent(
@@ -111,6 +148,7 @@ def _build_opponent(
         candidates_block=_format_candidates(cands),
         opponent=opp,
         persona=persona,
+        maia_line=i.get("maia_line", ""),
     )
     return build_opponent_messages(ctx)
 

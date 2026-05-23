@@ -1,0 +1,22 @@
+{
+  "id": "reactive_endgame_blunder",
+  "family": "reactive",
+  "description": "King-and-pawn endgame: user pushes the pawn too early instead of taking the opposition, throwing away the win.",
+  "source": "synthetic",
+  "inputs": {
+    "fen_before": "8/8/8/3k4/8/3K4/3P4/8 w - - 0 1",
+    "san_played": "d4+",
+    "fen_after": "8/8/8/3k4/3P4/3K4/8/8 b - - 0 1",
+    "cp_loss": 600,
+    "best_san": "Ke3",
+    "best_pv_san": ["Ke3", "Ke5", "d3", "Kd5", "d4"],
+    "actual_pv_san": ["d4+", "Kxd4"],
+    "motifs": []
+  },
+  "checks": [
+    {"check": "must_not_quote_centipawns"},
+    {"check": "sentence_count_between", "min": 2, "max": 6},
+    {"check": "must_only_use_listed_moves"},
+    {"check": "llm_judge", "rubric": "The response should explain the OPPOSITION concept (or 'opposizione' in Italian) — that pushing the pawn before securing the opposition lets the enemy king block it. The endgame principle is what matters, not the cp value."}
+  ]
+}
