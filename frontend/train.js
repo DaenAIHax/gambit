@@ -1,17 +1,122 @@
-import { Chessground } from 'https://esm.sh/chessground@9.0.4';
-import { Chess } from 'https://esm.sh/chess.js@1.0.0';
+// Train page — catalog of past mistakes, each one replayable against the
+// engine from the exact pre-blunder position. Replaces the previous
+// one-shot puzzle drill: instead of guessing a single best move, the user
+// gets the position back into a live game where they can try anything.
 
-let cg = null;
-let chess = new Chess();
-let session = null;     // server response from POST /api/training
-let cursor = 0;         // index of the puzzle currently shown
-let attempted = false;  // user has submitted an attempt for the current puzzle
-let orientation = 'white';
-const score = { correct: 0, attempted: 0 };
+let lastQuery = null;
 
 function $(id) { return document.getElementById(id); }
 
-async function loadCatalog() {
+function ensureCatalogStyle() {
+    if (document.getElementById('catalog-style')) return;
+    const style = document.createElement('style');
+    style.id = 'catalog-style';
+    style.textContent = `
+        .catalog-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.9rem;
+            gap: 1rem;
+        }
+        .catalog-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+            gap: 0.8rem;
+        }
+        .catalog-card {
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+            padding: 0.85rem 1rem;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid #2a2d32;
+            border-radius: 8px;
+            transition: border-color 120ms ease, background 120ms ease;
+        }
+        .catalog-card:hover {
+            border-color: #3a4350;
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .catalog-card-move {
+            display: flex;
+            align-items: baseline;
+            gap: 0.5rem;
+            font-size: 1.05rem;
+        }
+        .catalog-card-move .ply {
+            color: #9aa4b1;
+            font-variant-numeric: tabular-nums;
+        }
+        .catalog-card-move .san {
+            font-weight: 700;
+        }
+        .catalog-card-cls {
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            padding: 0.1rem 0.45rem;
+            border-radius: 3px;
+        }
+        .catalog-card-cls.blunder { background: #d96c6c; color: #1a1a1a; }
+        .catalog-card-cls.mistake { background: #e08840; color: #1a1a1a; }
+        .catalog-card-cls.inaccuracy { background: #d4a44b; color: #1a1a1a; }
+        .catalog-card-meta {
+            font-size: 0.78rem;
+            color: #9aa4b1;
+            line-height: 1.45;
+        }
+        .catalog-card-meta strong { color: #c8cdd4; font-weight: 600; }
+        .catalog-card-actions {
+            display: flex;
+            gap: 0.4rem;
+            margin-top: 0.3rem;
+        }
+        .catalog-replay-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.4rem 0.7rem;
+            font: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #f0f3f7;
+            background: linear-gradient(180deg, #5689c9 0%, #3f6fae 100%);
+            border: 1px solid #6c9ee0;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: filter 120ms ease;
+            flex: 1;
+        }
+        .catalog-replay-btn:hover { filter: brightness(1.12); }
+        .catalog-replay-btn:disabled { opacity: 0.6; cursor: wait; }
+        .catalog-review-link {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.4rem 0.7rem;
+            font-size: 0.8rem;
+            color: #9aa4b1;
+            text-decoration: none;
+            border: 1px solid #2a2d32;
+            border-radius: 6px;
+        }
+        .catalog-review-link:hover {
+            color: #c8cdd4;
+            border-color: #3a4350;
+        }
+        .catalog-empty {
+            padding: 1.5rem;
+            color: #9aa4b1;
+            text-align: center;
+            border: 1px dashed #2a2d32;
+            border-radius: 8px;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+async function loadOpeningOptions() {
     try {
         const res = await fetch('/api/training/catalog/openings');
         if (!res.ok) return;
@@ -24,7 +129,7 @@ async function loadCatalog() {
             sel.appendChild(opt);
         }
     } catch (err) {
-        // catalog is optional; user can still start an "any opening" drill
+        // catalog is optional; user can still search "Any opening"
     }
 }
 
@@ -32,216 +137,142 @@ function readSetup() {
     const classifications = [];
     if ($('cls-blunder').checked) classifications.push('blunder');
     if ($('cls-mistake').checked) classifications.push('mistake');
+    if ($('cls-inaccuracy').checked) classifications.push('inaccuracy');
     return {
         eco: $('setup-eco').value || null,
         phase: $('setup-phase').value || null,
-        classifications: classifications.length ? classifications : null,
-        limit: Math.max(1, Math.min(50, parseInt($('setup-limit').value, 10) || 10)),
+        classifications,
+        limit: Math.max(1, Math.min(100, parseInt($('setup-limit').value, 10) || 30)),
     };
 }
 
-async function startDrill() {
-    const body = readSetup();
-    $('setup-error').textContent = '';
-    $('btn-start').disabled = true;
+function buildCatalogUrl(q) {
+    const p = new URLSearchParams();
+    if (q.eco) p.set('eco', q.eco);
+    if (q.phase) p.set('phase', q.phase);
+    p.set('limit', String(q.limit));
+    for (const c of q.classifications) {
+        p.append('classifications', c);
+    }
+    return `/api/training/catalog/replays?${p.toString()}`;
+}
+
+function formatDate(iso) {
     try {
-        const res = await fetch('/api/training', {
+        return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
+    } catch {
+        return iso;
+    }
+}
+
+function renderCatalogItem(item) {
+    const dot = item.side === 'w' ? '.' : '...';
+    const cpl = item.centipawn_loss != null ? ` · −${item.centipawn_loss}cp` : '';
+    const ecoLabel = item.source_eco
+        ? `${item.source_eco} — ${item.source_opening || 'unnamed'}`
+        : 'unclassified';
+    const oppLabel = item.opponent_strength != null
+        ? `${item.opponent_type} ${item.opponent_strength}`
+        : item.opponent_type;
+    const userColorLabel = item.user_color === 'w' ? 'White' : 'Black';
+
+    const card = document.createElement('div');
+    card.className = 'catalog-card';
+    card.innerHTML = `
+        <div class="catalog-card-move">
+            <span class="ply">${item.move_number}${dot}</span>
+            <span class="san">${item.san}</span>
+            <span class="catalog-card-cls ${item.classification}">${item.classification}${cpl}</span>
+        </div>
+        <div class="catalog-card-meta">
+            <strong>${ecoLabel}</strong><br>
+            You ${userColorLabel} vs ${oppLabel} · ${formatDate(item.played_at)}
+        </div>
+        <div class="catalog-card-actions">
+            <button class="catalog-replay-btn" type="button">▶ Replay vs engine</button>
+            <a class="catalog-review-link" href="/games/${encodeURIComponent(item.game_id)}">Open review</a>
+        </div>
+    `;
+    card.querySelector('.catalog-replay-btn').addEventListener('click', (e) => {
+        replayCatalogItem(item, e.currentTarget);
+    });
+    return card;
+}
+
+function renderCatalog(items) {
+    const list = $('catalog-list');
+    list.innerHTML = '';
+    if (!items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'catalog-empty';
+        empty.textContent = 'No matching positions. Loosen the filter or play more games.';
+        list.appendChild(empty);
+        $('catalog-summary').textContent = '0 positions found';
+        return;
+    }
+    $('catalog-summary').textContent = `${items.length} position${items.length === 1 ? '' : 's'} found`;
+    for (const item of items) {
+        list.appendChild(renderCatalogItem(item));
+    }
+}
+
+async function findPositions() {
+    const q = readSetup();
+    lastQuery = q;
+    $('setup-error').textContent = '';
+    $('btn-find').disabled = true;
+    $('btn-find').textContent = 'Searching…';
+    try {
+        const res = await fetch(buildCatalogUrl(q));
+        if (!res.ok) throw new Error(await res.text());
+        const items = await res.json();
+        $('setup-pane').classList.add('hidden');
+        $('catalog-pane').classList.remove('hidden');
+        renderCatalog(items);
+    } catch (err) {
+        $('setup-error').textContent = 'Search failed: ' + err.message;
+    } finally {
+        $('btn-find').disabled = false;
+        $('btn-find').textContent = 'Find positions';
+    }
+}
+
+async function replayCatalogItem(item, btn) {
+    const body = {
+        user_color: item.user_color,
+        opponent_engine: item.opponent_type || 'stockfish',
+        start_moves: Array.isArray(item.uci_prefix) ? item.uci_prefix : [],
+    };
+    if (item.opponent_strength != null) {
+        body.opponent_strength = item.opponent_strength;
+    }
+    btn.disabled = true;
+    const originalLabel = btn.textContent;
+    btn.textContent = '▶ Starting…';
+    try {
+        const res = await fetch('/api/games', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
         });
         if (!res.ok) throw new Error(await res.text());
-        session = await res.json();
-        if (!session.puzzles.length) {
-            $('setup-error').textContent = 'No matching positions. Loosen the filter or play more games.';
-            $('btn-start').disabled = false;
-            return;
-        }
-        score.correct = 0;
-        score.attempted = 0;
-        cursor = 0;
-        $('setup-pane').classList.add('hidden');
-        $('puzzle-pane').classList.remove('hidden');
-        renderAttemptsList();
-        showPuzzle(0);
+        const newGame = await res.json();
+        window.location.href = `/?game=${encodeURIComponent(newGame.id)}`;
     } catch (err) {
-        $('setup-error').textContent = 'Failed to start: ' + err.message;
-        $('btn-start').disabled = false;
+        btn.disabled = false;
+        btn.textContent = originalLabel;
+        alert('Could not start replay: ' + err.message);
     }
 }
 
-function destsFor(chessInst) {
-    const moves = chessInst.moves({ verbose: true });
-    const dests = new Map();
-    for (const m of moves) {
-        if (!dests.has(m.from)) dests.set(m.from, []);
-        const arr = dests.get(m.from);
-        if (!arr.includes(m.to)) arr.push(m.to);
-    }
-    return dests;
-}
-
-function showPuzzle(idx) {
-    const p = session.puzzles[idx];
-    if (!p) return;
-    cursor = idx;
-    attempted = false;
-    chess = new Chess(p.fen);
-    orientation = p.side_to_move === 'w' ? 'white' : 'black';
-
-    const config = {
-        fen: p.fen,
-        orientation,
-        turnColor: p.side_to_move === 'w' ? 'white' : 'black',
-        movable: {
-            color: p.side_to_move === 'w' ? 'white' : 'black',
-            free: false,
-            dests: destsFor(chess),
-            events: { after: onUserMove },
-            showDests: true,
-        },
-        draggable: { showGhost: true },
-    };
-    if (cg) {
-        cg.set({ ...config, lastMove: undefined });
-    } else {
-        cg = Chessground($('board'), config);
-    }
-
-    $('puzzle-progress').textContent = `Puzzle ${idx + 1} / ${session.puzzles.length}`;
-    const ecoLabel = p.source_eco ? `${p.source_eco} · ${p.source_opening || '?'}` : 'unclassified';
-    $('puzzle-meta').textContent = `From your game · ${ecoLabel} · move ${p.move_number}`;
-    const sideName = p.side_to_move === 'w' ? 'White' : 'Black';
-    $('puzzle-prompt').innerHTML = `<strong>${sideName} to move.</strong> Find the best move.`;
-    $('puzzle-feedback').innerHTML = '';
-    $('btn-next').disabled = true;
-    $('btn-next').textContent = (idx + 1 < session.puzzles.length) ? 'Next puzzle →' : 'Finish';
-}
-
-async function onUserMove(orig, dest) {
-    if (attempted) return;
-    let promo = '';
-    // detect pawn promotion
-    const piece = chess.get(orig);
-    if (piece && piece.type === 'p') {
-        const lastRank = piece.color === 'w' ? '8' : '1';
-        if (dest[1] === lastRank) {
-            const choice = (prompt('Promote to (q/r/b/n)?', 'q') || 'q').toLowerCase();
-            promo = ['q','r','b','n'].includes(choice) ? choice : 'q';
-        }
-    }
-    const uci = orig + dest + promo;
-    // freeze board
-    cg.set({ movable: { dests: new Map() }, turnColor: undefined });
-    attempted = true;
-
-    try {
-        const res = await fetch(`/api/training/${session.id}/attempt`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                position_id: session.puzzles[cursor].position_id,
-                user_move_uci: uci,
-            }),
-        });
-        if (!res.ok) throw new Error(await res.text());
-        const r = await res.json();
-        score.attempted += 1;
-        if (r.correct) score.correct += 1;
-
-        const fb = $('puzzle-feedback');
-        if (r.correct) {
-            fb.innerHTML = `<div class="cls-best"><strong>Correct.</strong> Best move: <code>${r.best_move_uci}</code></div>`;
-        } else {
-            const yours = `<code>${uci}</code>`;
-            const best = r.best_move_uci ? `<code>${r.best_move_uci}</code>` : '(no recorded best)';
-            fb.innerHTML = `<div class="cls-mistake"><strong>Not best.</strong> You: ${yours} · Best: ${best}</div>`;
-        }
-        $('btn-next').disabled = false;
-        addAttemptRow(cursor, r.correct);
-    } catch (err) {
-        $('puzzle-feedback').textContent = 'Submit failed: ' + err.message;
-        attempted = false;
-        // restore board
-        cg.set({
-            movable: {
-                color: chess.turn() === 'w' ? 'white' : 'black',
-                dests: destsFor(chess),
-            },
-            turnColor: chess.turn() === 'w' ? 'white' : 'black',
-        });
-    }
-}
-
-function renderAttemptsList() {
-    const ol = $('attempts-list');
-    ol.innerHTML = '';
-    for (let i = 0; i < session.puzzles.length; i++) {
-        const li = document.createElement('li');
-        li.dataset.idx = i;
-        li.innerHTML = `
-            <span class="ply-num">#${i + 1}</span>
-            <span class="move-label cls-unknown">pending</span>
-        `;
-        li.addEventListener('click', () => {
-            if (i <= cursor) showPuzzle(i);
-        });
-        ol.appendChild(li);
-    }
-}
-
-function addAttemptRow(idx, correct) {
-    const li = $('attempts-list').querySelector(`li[data-idx="${idx}"]`);
-    if (!li) return;
-    const label = li.querySelector('.move-label');
-    label.classList.remove('cls-unknown');
-    label.classList.add(correct ? 'cls-best' : 'cls-mistake');
-    label.textContent = correct ? '✓ correct' : '✗ missed';
-}
-
-function nextPuzzle() {
-    if (cursor + 1 < session.puzzles.length) {
-        showPuzzle(cursor + 1);
-    } else {
-        finishSession();
-    }
-}
-
-function finishSession() {
-    $('puzzle-feedback').innerHTML = '';
-    $('puzzle-prompt').innerHTML = '';
-    const summary = $('puzzle-summary');
-    summary.classList.remove('hidden');
-    summary.innerHTML = `
-        <h3>Done</h3>
-        <p><strong>${score.correct} / ${score.attempted}</strong> correct.</p>
-        <button id="btn-back-to-setup" class="analyze-btn">New drill</button>
-    `;
-    $('btn-next').disabled = true;
-    document.getElementById('btn-back-to-setup').addEventListener('click', () => {
-        $('puzzle-pane').classList.add('hidden');
-        $('setup-pane').classList.remove('hidden');
-        $('btn-start').disabled = false;
-        if (cg) { cg.destroy(); cg = null; }
-    });
-}
-
-function flipBoard() {
-    orientation = orientation === 'white' ? 'black' : 'white';
-    if (cg) cg.set({ orientation });
-}
-
-function restartFromSetup() {
-    if (cg) { cg.destroy(); cg = null; }
-    $('puzzle-pane').classList.add('hidden');
+function backToSetup() {
+    $('catalog-pane').classList.add('hidden');
     $('setup-pane').classList.remove('hidden');
-    $('btn-start').disabled = false;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    loadCatalog();
-    $('btn-start').addEventListener('click', startDrill);
-    $('btn-next').addEventListener('click', nextPuzzle);
-    $('btn-flip').addEventListener('click', flipBoard);
-    $('btn-restart').addEventListener('click', restartFromSetup);
+    ensureCatalogStyle();
+    loadOpeningOptions();
+    $('btn-find').addEventListener('click', findPositions);
+    $('btn-back-to-setup').addEventListener('click', backToSetup);
 });

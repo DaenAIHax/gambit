@@ -24,13 +24,12 @@
                 <a href="/openings">Openings</a>
                 <a href="/settings">Settings</a>
             </nav>
-            <div class="review-meta">drill positions where you previously blundered or made a mistake</div>
+            <div class="review-meta">replay positions where you previously blundered or made a mistake — against the engine, from where you went wrong</div>
         </header>
 
-        <!-- setup form: shown when no session is active -->
         <section id="setup-pane">
             <div class="train-setup">
-                <h2>Pick a drill</h2>
+                <h2>Find positions to replay</h2>
                 <div class="train-row">
                     <label for="setup-eco">Opening</label>
                     <select id="setup-eco">
@@ -50,40 +49,23 @@
                     <label>Severity</label>
                     <label class="train-chip"><input type="checkbox" id="cls-blunder" checked> blunder</label>
                     <label class="train-chip"><input type="checkbox" id="cls-mistake" checked> mistake</label>
+                    <label class="train-chip"><input type="checkbox" id="cls-inaccuracy"> inaccuracy</label>
                 </div>
                 <div class="train-row">
-                    <label for="setup-limit">Puzzles</label>
-                    <input id="setup-limit" type="number" min="1" max="50" value="10">
+                    <label for="setup-limit">Max results</label>
+                    <input id="setup-limit" type="number" min="1" max="100" value="30">
                 </div>
-                <button id="btn-start" class="analyze-btn">Start drill</button>
+                <button id="btn-find" class="analyze-btn">Find positions</button>
                 <div id="setup-error" class="muted"></div>
             </div>
         </section>
 
-        <!-- puzzle UI: shown during a session -->
-        <section id="puzzle-pane" class="hidden">
-            <div class="review-layout">
-                <aside class="moves-pane">
-                    <div class="moves-pane-header">
-                        <span id="puzzle-progress" class="muted">Puzzle 0 / 0</span>
-                    </div>
-                    <ol id="attempts-list" class="review-moves"></ol>
-                </aside>
-                <main class="board-pane">
-                    <div id="board" class="cg-wrap"></div>
-                    <div class="board-controls">
-                        <button id="btn-flip" title="Flip board">↻</button>
-                        <button id="btn-next" disabled>Next puzzle →</button>
-                        <button id="btn-restart">Restart</button>
-                    </div>
-                </main>
-                <aside class="detail-pane" id="detail-pane">
-                    <div id="puzzle-meta" class="muted"></div>
-                    <div id="puzzle-prompt"></div>
-                    <div id="puzzle-feedback"></div>
-                    <div id="puzzle-summary" class="hidden"></div>
-                </aside>
+        <section id="catalog-pane" class="hidden">
+            <div class="catalog-header">
+                <span id="catalog-summary" class="muted"></span>
+                <button id="btn-back-to-setup" class="analyze-btn">New search</button>
             </div>
+            <div id="catalog-list" class="catalog-list"></div>
         </section>
     </div>
     <script type="module" src="/static/train.js"></script>

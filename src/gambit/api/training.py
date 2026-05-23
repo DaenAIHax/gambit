@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session as DbSession
@@ -234,5 +234,114 @@ def opening_catalog(db: DbSession = Depends(get_db)):
     ).all()
     return [
         OpeningChoice(eco=r.eco_code, name=r.name, n_mistakes=int(r.n))
+        for r in rows
+    ]
+
+
+# --- catalog: replay candidates (positions to re-play vs engine) -----------
+
+
+class ReplayCatalogItem(BaseModel):
+    """One past-mistake position the user can re-play against the engine.
+
+    `uci_prefix` is the UCI sequence the user has to ship as `start_moves`
+    on POST /api/games to land on the position *just before* the mistake —
+    the bad move itself is intentionally excluded so the user gets a fresh
+    chance at it.
+    """
+    game_id: str
+    move_number: int
+    side: str  # 'w' | 'b' — who played the bad move
+    san: str
+    classification: str
+    centipawn_loss: int | None
+    source_eco: str | None
+    source_opening: str | None
+    played_at: str
+    opponent_type: str
+    opponent_strength: int | None
+    user_color: str
+    uci_prefix: list[str]
+
+
+CATALOG_DEFAULT_LIMIT = 30
+CATALOG_MAX_LIMIT = 100
+
+
+@router.get("/catalog/replays", response_model=list[ReplayCatalogItem])
+def replay_catalog(
+    eco: str | None = None,
+    phase: str | None = None,
+    classifications: list[str] | None = Query(None),
+    limit: int = CATALOG_DEFAULT_LIMIT,
+    db: DbSession = Depends(get_db),
+):
+    """Positions where the user blundered/mistook, packaged for replay.
+
+    Each row carries the UCI prefix the frontend needs to spawn a fresh
+    game seeded right up to (but not including) the mistake — same
+    opponent and color as the original game.
+    """
+    if limit < 1 or limit > CATALOG_MAX_LIMIT:
+        raise HTTPException(400, f"limit must be 1..{CATALOG_MAX_LIMIT}")
+    classes = classifications or list(DEFAULT_CLASSIFICATIONS)
+
+    sql = """
+        SELECT p_after.game_id::text AS game_id,
+               p_after.move_number AS move_number,
+               CASE WHEN p_after.side_to_move = 'w' THEN 'b' ELSE 'w' END AS side,
+               p_after.move_san AS san,
+               mf.classification AS classification,
+               mf.centipawn_loss AS centipawn_loss,
+               g.eco_code AS source_eco,
+               g.opening_name AS source_opening,
+               g.played_at AS played_at,
+               g.opponent_type AS opponent_type,
+               g.opponent_strength AS opponent_strength,
+               g.user_color AS user_color,
+               (
+                   SELECT COALESCE(array_agg(p.move_uci ORDER BY p.id ASC), ARRAY[]::text[])
+                   FROM positions p
+                   WHERE p.game_id = p_after.game_id
+                     AND p.id < p_after.id
+                     AND p.move_uci IS NOT NULL
+               ) AS uci_prefix
+        FROM move_features mf
+        JOIN positions p_after ON p_after.id = mf.position_id
+        JOIN games g ON g.id = p_after.game_id
+        WHERE p_after.move_uci IS NOT NULL
+          AND p_after.side_to_move <> g.user_color
+          AND mf.classification = ANY(:classes)
+          AND (CAST(:eco AS text) IS NULL OR g.eco_code = :eco)
+          AND (CAST(:phase AS text) IS NULL OR mf.phase = :phase)
+        ORDER BY g.played_at DESC, p_after.id ASC
+        LIMIT :limit
+    """
+    rows = db.execute(
+        text(sql),
+        {
+            "classes": classes,
+            "eco": eco,
+            "phase": phase,
+            "limit": limit,
+        },
+    ).all()
+
+    return [
+        ReplayCatalogItem(
+            game_id=r.game_id,
+            move_number=int(r.move_number),
+            side=r.side,
+            san=r.san or "?",
+            classification=r.classification,
+            centipawn_loss=int(r.centipawn_loss) if r.centipawn_loss is not None else None,
+            source_eco=r.source_eco,
+            source_opening=r.source_opening,
+            played_at=r.played_at.isoformat(),
+            opponent_type=r.opponent_type,
+            opponent_strength=int(r.opponent_strength) if r.opponent_strength is not None else None,
+            user_color=r.user_color,
+            uci_prefix=list(r.uci_prefix or []),
+        )
         for r in rows
     ]
