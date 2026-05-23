@@ -66,12 +66,24 @@ body {
 }
 .coach-select select:focus { outline: none; border-color: var(--accent); }
 
+.engine-row {
+    display: flex; gap: 0.8rem;
+    font-size: 0.78rem; color: var(--muted);
+    padding: 0.3rem 0;
+}
+.engine-row label { display: flex; align-items: center; gap: 0.3rem; cursor: pointer; }
+.strength-row.hidden { display: none; }
+
 .strength-row {
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
     font-size: 0.78rem;
     color: var(--muted);
+}
+.strength-row select {
+    background: #15171b; color: var(--fg); border: 1px solid #2c3036;
+    border-radius: 4px; padding: 0.3rem 0.4rem; font: inherit;
 }
 .strength-row strong { color: var(--fg); font-weight: 600; }
 .strength-row input[type="range"] {
@@ -204,7 +216,7 @@ body {
 }
 
 .eval-bar {
-    width: 18px;
+    width: 14px;
     height: min(82vh, 70vw);
     display: block;
     border-radius: 3px;
@@ -216,10 +228,41 @@ body {
 .eval-bar-mid { stroke: #888; stroke-width: 0.4; }
 .eval-bar-label {
     fill: #888;
-    font-size: 4px;
+    font-size: 2.6px;
     dominant-baseline: middle;
     font-family: ui-monospace, monospace;
+    font-weight: 600;
 }
+
+/* sidebar gating: pre-game shows only setup controls; in-game shows the rest.
+   At boot, neither class is set on body — pre-game is the default state set
+   by mountPreGameBoard(). */
+body.in-game .pre-game-only { display: none; }
+body.pre-game .in-game-only { display: none; }
+
+.pgn-detail {
+    background: var(--panel);
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.78rem;
+}
+.pgn-detail.hidden { display: none; }
+.pgn-detail summary {
+    cursor: pointer;
+    color: var(--muted);
+    user-select: none;
+}
+.pgn-detail .pgn {
+    background: transparent;
+    padding: 0.4rem 0 0 0;
+    margin: 0;
+}
+
+#btn-end-game {
+    margin-top: 0.4rem;
+    color: var(--muted);
+}
+#btn-end-game:hover { color: var(--fg); }
 
 /* profile page */
 
@@ -528,6 +571,18 @@ body {
     box-sizing: border-box;
 }
 .branch-banner.hidden { display: none; }
+
+.analyze-banner {
+    background: rgba(111, 168, 74, 0.12);
+    border: 1px solid rgba(111, 168, 74, 0.5);
+    color: #cfe2c2;
+    border-radius: 6px;
+    padding: 0.5rem 0.7rem;
+    margin: 0.5rem 0;
+    font-size: 0.82rem;
+    text-align: center;
+}
+.analyze-banner.hidden { display: none; }
 .branch-banner .branch-label { color: var(--accent); white-space: nowrap; }
 .branch-banner .branch-moves {
     display: flex;
@@ -816,3 +871,141 @@ table td.win { color: #5fb46b; }
 table td.loss { color: #d96c6c; }
 table td.muted, .muted { color: var(--muted); text-align: center; }
 table tbody tr:hover { background: rgba(255,255,255,0.02); }
+
+/* /train: setup form + puzzle UI ------------------------------------------*/
+#setup-pane.hidden, #puzzle-pane.hidden, #puzzle-summary.hidden { display: none; }
+.train-setup {
+    max-width: 540px;
+    margin: 2rem auto;
+    padding: 1.5rem;
+    border: 1px solid #2c3036;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.02);
+}
+.train-setup h2 { margin: 0 0 1rem; font-size: 1rem; }
+.train-row {
+    display: flex; align-items: center; gap: 0.75rem;
+    margin-bottom: 0.85rem;
+}
+.train-row label:first-child {
+    min-width: 5rem; font-size: 0.8rem; color: var(--muted);
+}
+.train-row select, .train-row input[type="number"] {
+    background: #15171b; color: var(--fg); border: 1px solid #2c3036;
+    border-radius: 4px; padding: 0.35rem 0.5rem; font: inherit;
+}
+.train-chip {
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    font-size: 0.85rem; cursor: pointer;
+}
+#puzzle-meta { font-size: 0.78rem; }
+#puzzle-prompt { margin: 0.6rem 0; font-size: 0.92rem; }
+#puzzle-feedback { margin: 0.6rem 0; min-height: 1.4rem; }
+#puzzle-summary h3 { margin: 0 0 0.4rem; }
+
+/* /puzzles: rating header */
+.puzzle-rating { display: flex; flex-direction: column; gap: 0.1rem; }
+.puzzle-rating strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.puzzle-score { margin-left: auto; align-self: flex-end; font-size: 0.85rem; }
+.moves-pane-header { display: flex; align-items: flex-end; }
+
+/* ---- /settings page: piece-set picker grid ---- */
+.piece-set-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px; padding: 12px 0;
+}
+.piece-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+  padding: 10px; background: #232529; border: 2px solid transparent;
+  border-radius: 8px; cursor: pointer; color: #ddd; font: inherit;
+  text-align: left; transition: border-color 0.12s, background 0.12s;
+}
+.piece-card:hover { background: #2a2d31; }
+.piece-card.is-active { border-color: #6fa84a; background: #2a2d31; }
+.piece-thumb {
+  display: grid; grid-template-columns: 1fr 1fr; height: 70px;
+  border-radius: 4px; overflow: hidden;
+}
+.piece-sq { position: relative; }
+.piece-sq.light { background: #ebecd0; }
+.piece-sq.dark  { background: #779556; }
+.piece-sq img {
+  position: absolute; inset: 4%; width: 92%; height: 92%; object-fit: contain;
+}
+.piece-name { font-size: 12px; opacity: 0.85; text-align: center; }
+
+/* ---- /settings page: analysis preset picker ---- */
+.analysis-preset-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px; padding: 12px 0;
+}
+.preset-card {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 12px 14px; background: #232529; border: 2px solid transparent;
+  border-radius: 8px; cursor: pointer; color: #ddd;
+  transition: border-color 0.12s, background 0.12s;
+}
+.preset-card:hover { background: #2a2d31; }
+.preset-card:has(input:checked) { border-color: #6fa84a; background: #2a2d31; }
+.preset-card input[type="radio"] { display: none; }
+.preset-card .preset-name { font-weight: 600; font-size: 0.95rem; }
+.preset-card .preset-name .muted { color: var(--muted); font-weight: 400; font-size: 0.78rem; }
+.preset-card .preset-meta { color: var(--muted); font-size: 0.78rem; }
+
+/* ---- /settings page: LLM provider config ---- */
+.llm-settings { display: flex; flex-direction: column; gap: 12px; padding: 12px 0; max-width: 560px; }
+.llm-row { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 12px; }
+.llm-row span { color: var(--muted); font-size: 0.85rem; }
+.llm-row span em { font-style: normal; margin-left: 0.4rem; font-size: 0.75rem; }
+.llm-row select, .llm-row input {
+  padding: 0.5rem 0.6rem; background: #15171b; color: var(--fg);
+  border: 1px solid #2c3036; border-radius: 6px; font: inherit; font-size: 0.9rem;
+}
+.llm-row select:focus, .llm-row input:focus { outline: none; border-color: var(--accent); }
+.llm-actions { display: flex; gap: 0.6rem; padding-left: 152px; }
+.llm-actions button {
+  padding: 0.5rem 0.9rem; background: var(--panel); color: var(--fg);
+  border: 1px solid #2c3036; border-radius: 6px; cursor: pointer; font: inherit;
+}
+.llm-actions button:hover:not(:disabled) { border-color: var(--accent); }
+.llm-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+.llm-status { padding-left: 152px; font-size: 0.82rem; min-height: 1.2em; }
+
+/* ---- piece-set settings widget (legacy, no longer rendered) ---- */
+.gambit-settings { position: fixed; right: 16px; top: 16px; z-index: 1000; font-family: inherit; }
+.gambit-settings .gs-toggle {
+  width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(20,22,26,0.85); color: #d8d8d8; cursor: pointer; display: grid; place-items: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.35); backdrop-filter: blur(4px); transition: transform 0.15s, color 0.15s;
+}
+.gambit-settings .gs-toggle:hover { color: #fff; transform: rotate(40deg); }
+.gambit-settings .gs-panel {
+  position: absolute; top: 46px; right: 0; width: 380px; max-height: 70vh; overflow: hidden;
+  background: #1a1c20; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.55); display: flex; flex-direction: column;
+}
+.gambit-settings .gs-panel-head {
+  display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
+  border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 13px; letter-spacing: 0.05em;
+  text-transform: uppercase; opacity: 0.85; color: #ddd;
+}
+.gambit-settings .gs-close {
+  background: none; border: none; color: #aaa; font-size: 22px; line-height: 1; cursor: pointer; padding: 0 4px;
+}
+.gambit-settings .gs-close:hover { color: #fff; }
+.gambit-settings .gs-grid {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 12px; overflow-y: auto;
+}
+.gambit-settings .gs-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px;
+  background: #232529; border: 2px solid transparent; border-radius: 8px; cursor: pointer; color: #ddd;
+  font: inherit; text-align: left; transition: border-color 0.12s, background 0.12s;
+}
+.gambit-settings .gs-card:hover { background: #2a2d31; }
+.gambit-settings .gs-card.is-active { border-color: #6fa84a; background: #2a2d31; }
+.gambit-settings .gs-thumb { display: grid; grid-template-columns: 1fr 1fr; height: 56px; border-radius: 4px; overflow: hidden; }
+.gambit-settings .gs-sq { position: relative; }
+.gambit-settings .gs-sq.light { background: #ebecd0; }
+.gambit-settings .gs-sq.dark  { background: #779556; }
+.gambit-settings .gs-sq img { position: absolute; inset: 4%; width: 92%; height: 92%; object-fit: contain; }
+.gambit-settings .gs-name { font-size: 12px; opacity: 0.85; text-align: center; }

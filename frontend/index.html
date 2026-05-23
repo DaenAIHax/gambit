@@ -5,11 +5,12 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>gambit</title>
     <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.base.css">
-    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.brown.css">
-    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.cburnett.css">
+    <link rel="stylesheet" href="/static/board.css">
+    <link rel="stylesheet" href="/static/pieces.css">
     <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/settings.js" defer></script>
 </head>
-<body>
+<body class="pre-game">
     <div class="app">
         <aside class="sidebar">
             <h1>gambit
@@ -17,41 +18,85 @@
                     <a href="/profile" class="nav-link">profile</a>
                     <a href="/games" class="nav-link">games</a>
                     <a href="/explore" class="nav-link">explore</a>
+                    <a href="/train" class="nav-link">train</a>
+                    <a href="/puzzles" class="nav-link">puzzles</a>
+                    <a href="/settings" class="nav-link">settings</a>
                 </span>
             </h1>
-            <div class="controls">
-                <label class="strength-row">
-                    <span>Engine strength: <strong id="strength-value">1500</strong></span>
+            <div class="controls pre-game-only">
+                <div class="engine-row">
+                    <label><input type="radio" name="engine" value="stockfish" checked> Stockfish</label>
+                    <label><input type="radio" name="engine" value="maia"> Maia (human-like)</label>
+                    <label><input type="radio" name="engine" value="leela"> Leela (strong neural)</label>
+                </div>
+                <label class="strength-row" id="stockfish-strength-row">
+                    <span>Stockfish strength: <strong id="strength-value">1500</strong></span>
                     <input id="strength-slider" type="range" min="1320" max="3190" step="50" value="1500">
                     <label class="strength-full">
                         <input id="strength-full" type="checkbox">
                         full strength (no cap)
                     </label>
                 </label>
+                <label class="strength-row hidden" id="maia-strength-row">
+                    <span>Maia level</span>
+                    <select id="maia-rating">
+                        <option value="1100">1100</option>
+                        <option value="1200">1200</option>
+                        <option value="1300">1300</option>
+                        <option value="1400">1400</option>
+                        <option value="1500" selected>1500</option>
+                        <option value="1600">1600</option>
+                        <option value="1700">1700</option>
+                        <option value="1800">1800</option>
+                        <option value="1900">1900</option>
+                    </select>
+                </label>
+                <label class="strength-row hidden" id="leela-strength-row">
+                    <span>Leela network</span>
+                    <select id="leela-tier">
+                        <option value="small">small (CPU-friendly, ~37 MB)</option>
+                        <option value="medium" selected>medium (~161 MB)</option>
+                        <option value="big">big · BT4 (~365 MB, slow on CPU)</option>
+                    </select>
+                    <span class="strength-full">
+                        Move time:
+                        <select id="leela-move-time">
+                            <option value="0.5">0.5s</option>
+                            <option value="1" selected>1s</option>
+                            <option value="2">2s</option>
+                            <option value="5">5s</option>
+                            <option value="10">10s</option>
+                        </select>
+                    </span>
+                </label>
                 <button id="new-white">New game · play White</button>
                 <button id="new-black">New game · play Black</button>
             </div>
-            <div id="status" class="status">No game.</div>
-            <div class="tools">
-                <button id="btn-eval-toggle" disabled>Show eval bar</button>
+            <div id="status" class="status">Move a piece to start playing</div>
+            <div class="tools in-game-only">
+                <button id="btn-eval-toggle">Show eval bar</button>
                 <div class="coach-buttons">
-                    <button id="btn-idea" disabled title="An idea or motif to look for, no move spoiler">Suggerimento</button>
-                    <button id="btn-help" disabled title="The engine's preferred move plus why">Aiuto</button>
-                    <button id="btn-analyze-pos" disabled title="Deep multi-paragraph analysis of the current position">Analyze position</button>
+                    <button id="btn-idea" title="An idea or motif to look for, no move spoiler">Suggerimento</button>
+                    <button id="btn-help" title="The engine's preferred move plus why">Aiuto</button>
+                    <button id="btn-analyze-pos" title="Deep multi-paragraph analysis of the current position">Analyze position</button>
                 </div>
                 <button id="btn-hint" class="hidden" disabled>Show hint</button>
                 <button id="btn-analyze" disabled>Analyze game</button>
                 <button id="btn-review" disabled>Get coach review</button>
+                <button id="btn-end-game">End game · new game</button>
                 <div id="tools-status" class="tools-status"></div>
             </div>
-            <pre id="coach-output" class="review hidden"></pre>
-            <pre id="hint" class="review hidden"></pre>
-            <details id="moves-detail" class="moves-detail hidden">
+            <pre id="coach-output" class="review hidden in-game-only"></pre>
+            <pre id="hint" class="review hidden in-game-only"></pre>
+            <details id="moves-detail" class="moves-detail hidden in-game-only">
                 <summary>Move list <span id="moves-summary" class="muted"></span></summary>
                 <ol id="moves-list" class="moves-list"></ol>
             </details>
-            <pre id="pgn" class="pgn"></pre>
-            <pre id="review" class="review hidden"></pre>
+            <details id="pgn-detail" class="pgn-detail hidden in-game-only">
+                <summary>PGN</summary>
+                <pre id="pgn" class="pgn"></pre>
+            </details>
+            <pre id="review" class="review hidden in-game-only"></pre>
         </aside>
         <main class="board-wrap">
             <svg id="eval-bar" class="eval-bar hidden" viewBox="0 0 12 100" preserveAspectRatio="none">

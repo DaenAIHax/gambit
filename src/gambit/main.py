@@ -6,14 +6,16 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from gambit.api.explore import router as explore_router
+from gambit.api.app_settings import LLM_SETTING_KEY, router as app_settings_router
 from gambit.api.explore import router as explore_router
 from gambit.api.games import router as games_router
 from gambit.api.games import set_llm
 from gambit.api.ingest import router as ingest_router
 from gambit.api.profile import router as profile_router
-from gambit.coach import OllamaClient
+from gambit.coach import OllamaClient, make_llm_client
 from gambit.config import settings
+from gambit.db import SessionLocal
+from gambit.db.models import AppSetting
 from gambit.orchestrator import session as session_module
 
 logger = logging.getLogger(__name__)
@@ -22,9 +24,43 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
 def _wire_llm() -> None:
-    """Try to attach an OllamaClient. Fall back silently to MockLLMClient
-    (already wired by default) if Ollama is unreachable at startup, so the
-    rest of the app stays usable."""
+    """Pick the coach LLM backend at startup.
+
+    Resolution order:
+      1. app_settings.llm row in Postgres (set by /api/settings/llm) →
+         use that provider/key/model. Most users want this.
+      2. Local Ollama at settings.ollama_url. Default for fresh installs.
+      3. MockLLMClient (already pre-wired) so the app stays usable even
+         offline and unconfigured.
+    """
+    db = SessionLocal()
+    try:
+        row = db.get(AppSetting, LLM_SETTING_KEY)
+    finally:
+        db.close()
+
+    if row is not None:
+        cfg = dict(row.value or {})
+        provider = cfg.get("provider")
+        try:
+            client = make_llm_client(
+                provider,
+                api_key=cfg.get("api_key"),
+                model=cfg.get("model"),
+                ollama_base_url=settings.ollama_url,
+            )
+            set_llm(client)
+            logger.info(
+                "coach LLM ready from app_settings: provider=%s model=%s",
+                provider, client.model_name,
+            )
+            return
+        except Exception as exc:
+            logger.warning(
+                "configured LLM (%s) failed to start (%s) — falling back to Ollama.",
+                provider, exc,
+            )
+
     try:
         client = OllamaClient(
             base_url=settings.ollama_url, model=settings.ollama_model
@@ -56,7 +92,7 @@ app.include_router(games_router, prefix="/api/games", tags=["games"])
 app.include_router(profile_router, prefix="/api/profile", tags=["profile"])
 app.include_router(ingest_router, prefix="/api/ingest", tags=["ingest"])
 app.include_router(explore_router, prefix="/api/explore", tags=["explore"])
-app.include_router(explore_router, prefix="/api/explore", tags=["explore"])
+app.include_router(app_settings_router, prefix="/api/settings", tags=["settings"])
 
 
 @app.get("/", include_in_schema=False)
@@ -84,9 +120,9 @@ def explore_page() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "explore.html")
 
 
-@app.get("/explore", include_in_schema=False)
-def explore_page() -> FileResponse:
-    return FileResponse(FRONTEND_DIR / "explore.html")
+@app.get("/settings", include_in_schema=False)
+def settings_page() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "settings.html")
 
 
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

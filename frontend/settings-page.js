@@ -1,0 +1,162 @@
+// Settings page — builds the piece-set grid using the data exposed by
+// settings.js on `window.gambitPieceSets`. Clicking a card persists the
+// choice and updates the highlight.
+
+function build() {
+  const api = window.gambitPieceSets;
+  if (!api) return; // settings.js still loading; defer will keep order, but guard anyway.
+
+  const grid = document.getElementById('piece-set-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+
+  let current = api.getCurrent();
+
+  for (const s of api.PIECE_SETS) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'piece-card' + (s.id === current ? ' is-active' : '');
+    card.dataset.setId = s.id;
+    card.innerHTML = `
+      <div class="piece-thumb">
+        <div class="piece-sq light"><img src="/static/pieces/${s.id}/wK.${s.ext}" alt=""></div>
+        <div class="piece-sq dark"><img src="/static/pieces/${s.id}/bK.${s.ext}" alt=""></div>
+      </div>
+      <div class="piece-name">${s.label}</div>
+    `;
+    card.addEventListener('click', () => {
+      api.setCurrent(s.id);
+      current = s.id;
+      grid.querySelectorAll('.piece-card').forEach(c =>
+        c.classList.toggle('is-active', c.dataset.setId === s.id)
+      );
+    });
+    grid.appendChild(card);
+  }
+}
+
+function buildPresetPicker() {
+  const api = window.gambitAnalysisPreset;
+  if (!api) return;
+  const grid = document.getElementById('analysis-preset-grid');
+  if (!grid) return;
+
+  const current = api.getAnalysisPreset();
+  grid.querySelectorAll('input[name="analysis-preset"]').forEach(input => {
+    input.checked = input.value === current;
+    input.addEventListener('change', () => {
+      if (input.checked) api.setAnalysisPreset(input.value);
+    });
+  });
+}
+
+async function buildLLMSettings() {
+  const root = document.getElementById('llm-settings');
+  if (!root) return;
+  const providerSel = document.getElementById('llm-provider');
+  const modelInput = document.getElementById('llm-model');
+  const keyInput = document.getElementById('llm-key');
+  const keyHint = document.getElementById('llm-key-hint');
+  const keyRow = document.getElementById('llm-key-row');
+  const status = document.getElementById('llm-status');
+  const btnSave = document.getElementById('llm-save');
+  const btnTest = document.getElementById('llm-test');
+
+  let cfg = null;
+  let defaults = {};
+
+  function refreshKeyHint() {
+    const isOllama = providerSel.value === 'ollama';
+    keyRow.style.display = isOllama ? 'none' : '';
+    if (cfg && providerSel.value === cfg.provider && cfg.api_key_set) {
+      keyHint.textContent = `(saved: ${cfg.api_key_preview})`;
+    } else {
+      keyHint.textContent = isOllama ? '' : '(required)';
+    }
+    if (!modelInput.value) {
+      modelInput.placeholder = defaults[providerSel.value] || '';
+    }
+  }
+
+  async function reload() {
+    status.textContent = 'Loading…';
+    try {
+      const res = await fetch('/api/settings/llm');
+      cfg = await res.json();
+      defaults = cfg.default_models || {};
+      providerSel.value = cfg.provider;
+      modelInput.value = cfg.model || '';
+      modelInput.placeholder = defaults[cfg.provider] || '';
+      keyInput.value = '';
+      refreshKeyHint();
+      status.textContent = `Active: ${cfg.active_model}`;
+    } catch (err) {
+      status.textContent = `Load failed: ${err.message}`;
+    }
+  }
+
+  providerSel.addEventListener('change', () => { modelInput.value = ''; refreshKeyHint(); });
+  modelInput.addEventListener('input', refreshKeyHint);
+
+  btnSave.addEventListener('click', async () => {
+    btnSave.disabled = true;
+    status.textContent = 'Saving…';
+    try {
+      const body = {
+        provider: providerSel.value,
+        model: modelInput.value || null,
+        api_key: keyInput.value || null,
+      };
+      const res = await fetch('/api/settings/llm', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const t = await res.text();
+        status.textContent = `Save failed: ${t}`;
+        return;
+      }
+      cfg = await res.json();
+      keyInput.value = '';
+      refreshKeyHint();
+      status.textContent = `Saved. Active: ${cfg.active_model}`;
+    } catch (err) {
+      status.textContent = `Save error: ${err.message}`;
+    } finally {
+      btnSave.disabled = false;
+    }
+  });
+
+  btnTest.addEventListener('click', async () => {
+    btnTest.disabled = true;
+    status.textContent = 'Testing…';
+    try {
+      const res = await fetch('/api/settings/llm/test', { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        status.textContent = `OK (${data.model}): "${(data.sample || '').replace(/\s+/g, ' ')}"`;
+      } else {
+        status.textContent = `Test failed (${data.model}): ${data.error}`;
+      }
+    } catch (err) {
+      status.textContent = `Test error: ${err.message}`;
+    } finally {
+      btnTest.disabled = false;
+    }
+  });
+
+  await reload();
+}
+
+function buildAll() {
+  build();
+  buildPresetPicker();
+  buildLLMSettings();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', buildAll, { once: true });
+} else {
+  buildAll();
+}

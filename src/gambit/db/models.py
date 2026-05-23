@@ -195,3 +195,16 @@ class GameReview(Base):
     game: Mapped[Game] = relationship()
 
     __table_args__ = (Index("idx_game_reviews_game", "game_id"),)
+
+
+class AppSetting(Base):
+    """Generic key/value config for runtime-tweakable settings (LLM provider,
+    API keys, model overrides, future toggles)."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

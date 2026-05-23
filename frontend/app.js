@@ -5,6 +5,17 @@ let state = null; // last GameStateResponse from server
 
 const PROMO_PIECES = ['q', 'r', 'b', 'n'];
 
+// Pre-game board: shown before any game is started so the user sees
+// pieces in the initial position immediately. Dragging a white piece
+// triggers a `newGame('w')` with whatever settings are currently set
+// in the sidebar, then replays the user's move as the first move.
+const INITIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const INITIAL_WHITE_LEGAL = [
+    'a2a3', 'a2a4', 'b2b3', 'b2b4', 'c2c3', 'c2c4', 'd2d3', 'd2d4',
+    'e2e3', 'e2e4', 'f2f3', 'f2f4', 'g2g3', 'g2g4', 'h2h3', 'h2h4',
+    'b1a3', 'b1c3', 'g1f3', 'g1h3',
+];
+
 function colorWord(c) { return c === 'w' ? 'white' : 'black'; }
 
 function destsFromUci(legal) {
@@ -57,16 +68,20 @@ function setBusy(busy) {
 
 function renderStatus(s) {
     const el = document.getElementById('status');
+    const pgnDetail = document.getElementById('pgn-detail');
     if (s.is_game_over) {
         el.textContent = `Game over · ${s.result} (${s.termination})`;
         el.className = 'status over';
+        document.getElementById('pgn').textContent = s.pgn || '';
+        pgnDetail.classList.remove('hidden');
+        document.getElementById('btn-analyze').disabled = false;
     } else {
         const sideName = turnFromFen(s.fen) === 'white' ? 'White' : 'Black';
         const who = s.user_to_move ? 'Your turn' : 'Engine thinking…';
         el.textContent = `${sideName} to move · ${who}`;
         el.className = 'status active';
+        pgnDetail.classList.add('hidden');
     }
-    document.getElementById('pgn').textContent = s.pgn || '';
 }
 
 function applyState(s) {
@@ -124,13 +139,14 @@ function toggleEvalBar() {
     }
 }
 
+function setGameMode(mode /* 'pre' | 'in' */) {
+    document.body.classList.toggle('in-game', mode === 'in');
+    document.body.classList.toggle('pre-game', mode === 'pre');
+}
+
 function resetTools() {
-    document.getElementById('btn-analyze').disabled = false;
+    document.getElementById('btn-analyze').disabled = true;
     document.getElementById('btn-review').disabled = true;
-    document.getElementById('btn-eval-toggle').disabled = false;
-    document.getElementById('btn-idea').disabled = false;
-    document.getElementById('btn-help').disabled = false;
-    document.getElementById('btn-analyze-pos').disabled = false;
     const coachOut = document.getElementById('coach-output');
     coachOut.textContent = '';
     coachOut.classList.add('hidden');
@@ -148,6 +164,8 @@ function resetTools() {
     movesDetail.classList.add('hidden');
     document.getElementById('moves-list').innerHTML = '';
     document.getElementById('moves-summary').textContent = '';
+    document.getElementById('pgn-detail').classList.add('hidden');
+    document.getElementById('pgn').textContent = '';
 }
 
 async function loadMoves(gameId) {
@@ -198,13 +216,102 @@ function updateHintButton(s) {
     }
 }
 
+function readEngineChoice() {
+    const engine = document.querySelector('input[name="engine"]:checked')?.value || 'stockfish';
+    if (engine === 'maia') {
+        return {
+            opponent_engine: 'maia',
+            opponent_strength: parseInt(document.getElementById('maia-rating').value, 10),
+        };
+    }
+    if (engine === 'leela') {
+        return {
+            opponent_engine: 'leela',
+            opponent_tier: document.getElementById('leela-tier').value,
+            leela_move_time_s: parseFloat(document.getElementById('leela-move-time').value),
+        };
+    }
+    const fullStrength = document.getElementById('strength-full').checked;
+    return {
+        opponent_engine: 'stockfish',
+        opponent_strength: fullStrength
+            ? null
+            : parseInt(document.getElementById('strength-slider').value, 10),
+    };
+}
+
+function mountPreGameBoard() {
+    if (cg) cg.destroy();
+    cg = Chessground(document.getElementById('board'), {
+        fen: INITIAL_FEN,
+        orientation: 'white',
+        turnColor: 'white',
+        movable: {
+            color: 'white',
+            free: false,
+            dests: destsFromUci(INITIAL_WHITE_LEGAL),
+            events: { after: preGameMove },
+            showDests: true,
+        },
+        draggable: { showGhost: true },
+        animation: { enabled: true, duration: 200 },
+    });
+    state = null;
+    resetTools();
+    setGameMode('pre');
+    const el = document.getElementById('status');
+    el.textContent = 'Move a piece to start playing';
+    el.className = 'status';
+    // hide eval bar between games
+    document.getElementById('eval-bar').classList.add('hidden');
+    document.getElementById('btn-eval-toggle').textContent = 'Show eval bar';
+}
+
+async function preGameMove(orig, dest) {
+    // First move on the pre-game board → start a game as White with the
+    // currently selected sidebar settings, then replay this move as the
+    // user's first move.
+    const uci = orig + dest;
+    setBusy(true);
+    document.getElementById('status').textContent = 'Starting game…';
+    try {
+        const choice = readEngineChoice();
+        const res = await fetch('/api/games', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                user_color: 'w',
+                coach_mode: 'silent',
+                ...choice,
+            }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const s = await res.json();
+        if (cg) cg.destroy();
+        cg = Chessground(
+            document.getElementById('board'),
+            buildConfig(s, { onMove, lastMove: lastMoveSquares(s) }),
+        );
+        state = s;
+        resetTools();
+        setGameMode('in');
+        renderStatus(s);
+        updateHintButton(s);
+        renderEvalBar(s);
+        // Now apply the move the user actually dragged.
+        await onMove(orig, dest);
+    } catch (err) {
+        alert('Failed to start game: ' + err.message);
+        mountPreGameBoard();
+    } finally {
+        setBusy(false);
+    }
+}
+
 async function newGame(userColor /* 'w' | 'b' */) {
     setBusy(true);
     const coachMode = 'silent';  // dropdown removed; on-demand coach buttons replace mode-based hints
-    const fullStrength = document.getElementById('strength-full').checked;
-    const strength = fullStrength
-        ? null
-        : parseInt(document.getElementById('strength-slider').value, 10);
+    const choice = readEngineChoice();
     try {
         const res = await fetch('/api/games', {
             method: 'POST',
@@ -212,7 +319,7 @@ async function newGame(userColor /* 'w' | 'b' */) {
             body: JSON.stringify({
                 user_color: userColor,
                 coach_mode: coachMode,
-                opponent_strength: strength,
+                ...choice,
             }),
         });
         if (!res.ok) throw new Error(await res.text());
@@ -220,8 +327,9 @@ async function newGame(userColor /* 'w' | 'b' */) {
         if (cg) cg.destroy();
         cg = Chessground(document.getElementById('board'), buildConfig(s, { onMove, lastMove: lastMoveSquares(s) }));
         state = s;
-        renderStatus(s);
         resetTools();
+        setGameMode('in');
+        renderStatus(s);
         updateHintButton(s);
         renderEvalBar(s);
     } catch (err) {
@@ -274,9 +382,14 @@ async function startAnalysis() {
     const btn = document.getElementById('btn-analyze');
     const status = document.getElementById('tools-status');
     btn.disabled = true;
-    status.textContent = 'Starting analysis…';
+    const preset = window.gambitAnalysisPreset?.getAnalysisPreset() || 'balanced';
+    status.textContent = `Starting analysis (${preset})…`;
 
-    const res = await fetch(`/api/games/${gameId}/analyze`, { method: 'POST' });
+    const res = await fetch(`/api/games/${gameId}/analyze`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preset }),
+    });
     if (!res.ok) {
         status.textContent = 'Analyze failed: ' + await res.text();
         btn.disabled = false;
@@ -362,6 +475,35 @@ async function showHint() {
     }
 }
 
+// engine picker: toggle Stockfish vs Maia vs Leela rows
+const stockfishRow = document.getElementById('stockfish-strength-row');
+const maiaRow = document.getElementById('maia-strength-row');
+const leelaRow = document.getElementById('leela-strength-row');
+const maiaRating = document.getElementById('maia-rating');
+const leelaTier = document.getElementById('leela-tier');
+const leelaMoveTime = document.getElementById('leela-move-time');
+function refreshEngineUI() {
+    const engine = document.querySelector('input[name="engine"]:checked')?.value || 'stockfish';
+    stockfishRow.classList.toggle('hidden', engine !== 'stockfish');
+    maiaRow.classList.toggle('hidden', engine !== 'maia');
+    leelaRow.classList.toggle('hidden', engine !== 'leela');
+    localStorage.setItem('gambit.engine', engine);
+}
+const savedEngine = localStorage.getItem('gambit.engine') || 'stockfish';
+const savedEngineRadio = document.querySelector(`input[name="engine"][value="${savedEngine}"]`);
+if (savedEngineRadio) savedEngineRadio.checked = true;
+const savedMaia = localStorage.getItem('gambit.maia_rating');
+if (savedMaia) maiaRating.value = savedMaia;
+maiaRating.addEventListener('change', () => localStorage.setItem('gambit.maia_rating', maiaRating.value));
+const savedLeelaTier = localStorage.getItem('gambit.leela_tier');
+if (savedLeelaTier) leelaTier.value = savedLeelaTier;
+leelaTier.addEventListener('change', () => localStorage.setItem('gambit.leela_tier', leelaTier.value));
+const savedLeelaTime = localStorage.getItem('gambit.leela_move_time');
+if (savedLeelaTime) leelaMoveTime.value = savedLeelaTime;
+leelaMoveTime.addEventListener('change', () => localStorage.setItem('gambit.leela_move_time', leelaMoveTime.value));
+document.querySelectorAll('input[name="engine"]').forEach(r => r.addEventListener('change', refreshEngineUI));
+refreshEngineUI();
+
 // strength slider + full-strength toggle, persisted in localStorage
 const strengthSlider = document.getElementById('strength-slider');
 const strengthValue = document.getElementById('strength-value');
@@ -391,6 +533,10 @@ strengthFull.addEventListener('change', () => {
 
 document.getElementById('new-white').addEventListener('click', () => newGame('w'));
 document.getElementById('new-black').addEventListener('click', () => newGame('b'));
+
+// Bootstrap: show the board in the initial position right away, ready
+// to accept the first move. The user does not need to press "New game".
+mountPreGameBoard();
 document.getElementById('btn-analyze').addEventListener('click', startAnalysis);
 document.getElementById('btn-review').addEventListener('click', getReview);
 document.getElementById('btn-hint').addEventListener('click', showHint);
@@ -398,6 +544,7 @@ document.getElementById('btn-eval-toggle').addEventListener('click', toggleEvalB
 document.getElementById('btn-idea').addEventListener('click', () => askCoach('idea', 'btn-idea', 'Suggerimento'));
 document.getElementById('btn-help').addEventListener('click', () => askCoach('help', 'btn-help', 'Aiuto'));
 document.getElementById('btn-analyze-pos').addEventListener('click', () => askCoach('analyze-position', 'btn-analyze-pos', 'Analyze position'));
+document.getElementById('btn-end-game').addEventListener('click', mountPreGameBoard);
 
 // Generic on-demand coach call. `kind` is the route segment after `/coach/`.
 async function askCoach(kind, btnId, label) {

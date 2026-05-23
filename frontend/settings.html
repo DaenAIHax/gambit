@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>gambit · settings</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/pieces.css">
+    <script src="/static/settings.js" defer></script>
+    <script src="/static/settings-page.js" defer></script>
+</head>
+<body>
+    <div class="profile-page">
+        <header class="profile-header">
+            <a href="/" class="back-link">← back to play</a>
+            <h1>Settings</h1>
+            <nav class="page-tabs">
+                <a href="/profile">By opening</a>
+                <a href="/games">All games</a>
+                <a href="/explore">Explore</a>
+                <a href="/train">Train</a>
+                <a href="/puzzles">Puzzles</a>
+                <a href="/settings" class="active">Settings</a>
+            </nav>
+        </header>
+
+        <section class="table-card">
+            <div class="table-card-header">
+                <h2>Piece set</h2>
+                <div class="table-card-meta">
+                    Choose how the pieces look. Stored in your browser; applies on every page.
+                </div>
+            </div>
+            <div id="piece-set-grid" class="piece-set-grid"></div>
+        </section>
+
+        <section class="table-card">
+            <div class="table-card-header">
+                <h2>Coach LLM</h2>
+                <div class="table-card-meta">
+                    Which model writes the in-game hints and post-game reviews. Anthropic
+                    Claude Haiku and Gemini 2.5 Flash answer in ~1-3s; Ollama is local but
+                    slower (good for offline play).
+                </div>
+            </div>
+            <div id="llm-settings" class="llm-settings">
+                <label class="llm-row">
+                    <span>Provider</span>
+                    <select id="llm-provider">
+                        <option value="anthropic">Anthropic Claude</option>
+                        <option value="gemini">Google Gemini</option>
+                        <option value="openai">OpenAI</option>
+                        <option value="ollama">Ollama (local)</option>
+                    </select>
+                </label>
+                <label class="llm-row">
+                    <span>Model</span>
+                    <input id="llm-model" type="text" placeholder="default for provider">
+                </label>
+                <label class="llm-row" id="llm-key-row">
+                    <span>API key <em id="llm-key-hint" class="muted"></em></span>
+                    <input id="llm-key" type="password" placeholder="leave empty to keep existing">
+                </label>
+                <div class="llm-actions">
+                    <button id="llm-save" type="button">Save</button>
+                    <button id="llm-test" type="button">Test connection</button>
+                </div>
+                <div id="llm-status" class="llm-status muted"></div>
+            </div>
+        </section>
+
+        <section class="table-card">
+            <div class="table-card-header">
+                <h2>Game analysis quality</h2>
+                <div class="table-card-meta">
+                    Controls Stockfish depth + parallelism for "Analyze game". Higher quality = slower.
+                </div>
+            </div>
+            <div id="analysis-preset-grid" class="analysis-preset-grid">
+                <label class="preset-card" data-preset="quick">
+                    <input type="radio" name="analysis-preset" value="quick">
+                    <div class="preset-name">Quick</div>
+                    <div class="preset-meta">depth 15 · multipv 2 · ~5-10 s per 40-move game</div>
+                </label>
+                <label class="preset-card" data-preset="balanced">
+                    <input type="radio" name="analysis-preset" value="balanced">
+                    <div class="preset-name">Balanced <span class="muted">(default)</span></div>
+                    <div class="preset-meta">depth 18 · multipv 3 · ~15-30 s per 40-move game</div>
+                </label>
+                <label class="preset-card" data-preset="deep">
+                    <input type="radio" name="analysis-preset" value="deep">
+                    <div class="preset-name">Deep</div>
+                    <div class="preset-meta">depth 25 · multipv 3 · several minutes per game</div>
+                </label>
+            </div>
+        </section>
+    </div>
+</body>
+</html>
