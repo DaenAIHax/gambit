@@ -10,6 +10,49 @@
 // modal lets the user override per-launch without losing the convenient
 // default.
 
+// Mirror of backend AVAILABLE_RATINGS / AVAILABLE_TIERS — both Maia and
+// Leela accept only these discrete values, so we surface them as a
+// dropdown instead of letting the user type a free-form number that the
+// API would reject.
+const MAIA_RATINGS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
+const LEELA_TIERS = [
+    { value: 'small', label: 'Small (CPU-friendly)' },
+    { value: 'medium', label: 'Medium' },
+    { value: 'big', label: 'Big · BT4 (slow on CPU)' },
+];
+// Stockfish accepts any UCI_Elo in [1320, 3190] but a curated ladder
+// matches how the user actually thinks about strength.
+const STOCKFISH_LEVELS = [
+    { value: '', label: 'Full strength (no cap)' },
+    { value: '1320', label: '1320 — weakest' },
+    { value: '1500', label: '1500' },
+    { value: '1800', label: '1800' },
+    { value: '2100', label: '2100' },
+    { value: '2400', label: '2400' },
+    { value: '2700', label: '2700' },
+    { value: '3000', label: '3000' },
+];
+
+function snapToNumeric(value, options) {
+    if (value == null) return null;
+    let best = options[0];
+    let bestDiff = Math.abs(value - best);
+    for (const v of options) {
+        const d = Math.abs(value - v);
+        if (d < bestDiff) { best = v; bestDiff = d; }
+    }
+    return best;
+}
+
+function snapToStockfishLevel(value) {
+    if (value == null) return '';
+    const numeric = STOCKFISH_LEVELS
+        .map(l => l.value)
+        .filter(v => v !== '')
+        .map(v => parseInt(v, 10));
+    return String(snapToNumeric(value, numeric));
+}
+
 export function openStartGameDialog(opts = {}) {
     const {
         title = 'Start game',
@@ -25,6 +68,16 @@ export function openStartGameDialog(opts = {}) {
     return new Promise((resolve) => {
         const overlay = document.createElement('div');
         overlay.className = 'sgd-overlay';
+        const stockfishOptions = STOCKFISH_LEVELS
+            .map(l => `<option value="${l.value}">${escapeHtml(l.label)}</option>`)
+            .join('');
+        const maiaOptions = MAIA_RATINGS
+            .map(r => `<option value="${r}">${r}</option>`)
+            .join('');
+        const leelaOptions = LEELA_TIERS
+            .map(t => `<option value="${t.value}">${escapeHtml(t.label)}</option>`)
+            .join('');
+
         overlay.innerHTML = `
             <div class="sgd-card" role="dialog" aria-modal="true">
                 <h3 class="sgd-title">${escapeHtml(title)}</h3>
@@ -43,17 +96,17 @@ export function openStartGameDialog(opts = {}) {
                         <option value="leela">Leela</option>
                     </select>
                 </label>
-                <label class="sgd-row sgd-strength-row">
-                    <span class="sgd-strength-label">UCI elo</span>
-                    <input class="sgd-strength" type="number" min="800" max="3200" placeholder="optional">
+                <label class="sgd-row sgd-stockfish-row">
+                    <span>Stockfish strength</span>
+                    <select class="sgd-stockfish">${stockfishOptions}</select>
                 </label>
-                <label class="sgd-row sgd-tier-row" style="display:none;">
-                    <span>Tier</span>
-                    <select class="sgd-tier">
-                        <option value="small">Small</option>
-                        <option value="medium">Medium</option>
-                        <option value="big">Big</option>
-                    </select>
+                <label class="sgd-row sgd-maia-row" style="display:none;">
+                    <span>Maia level</span>
+                    <select class="sgd-maia">${maiaOptions}</select>
+                </label>
+                <label class="sgd-row sgd-leela-row" style="display:none;">
+                    <span>Leela network</span>
+                    <select class="sgd-leela">${leelaOptions}</select>
                 </label>
                 <div class="sgd-actions">
                     <button type="button" class="sgd-cancel">Cancel</button>
@@ -65,27 +118,36 @@ export function openStartGameDialog(opts = {}) {
 
         const $color = overlay.querySelector('.sgd-color');
         const $engine = overlay.querySelector('.sgd-engine');
-        const $strength = overlay.querySelector('.sgd-strength');
-        const $tier = overlay.querySelector('.sgd-tier');
-        const $strengthRow = overlay.querySelector('.sgd-strength-row');
-        const $tierRow = overlay.querySelector('.sgd-tier-row');
-        const $strengthLabel = overlay.querySelector('.sgd-strength-label');
+        const $stockfish = overlay.querySelector('.sgd-stockfish');
+        const $maia = overlay.querySelector('.sgd-maia');
+        const $leela = overlay.querySelector('.sgd-leela');
+        const $stockfishRow = overlay.querySelector('.sgd-stockfish-row');
+        const $maiaRow = overlay.querySelector('.sgd-maia-row');
+        const $leelaRow = overlay.querySelector('.sgd-leela-row');
 
         $color.value = defaultColor === 'b' ? 'b' : 'w';
         $engine.value = ['stockfish', 'maia', 'leela'].includes(defaultEngine) ? defaultEngine : 'stockfish';
-        if (defaultStrength != null) $strength.value = defaultStrength;
-        if (defaultTier) $tier.value = defaultTier;
+
+        // Snap the inherited strength to the nearest level the engine actually
+        // accepts. The source game may have been played at e.g. maia-1645
+        // (legacy) or stockfish with arbitrary UCI elo — show the closest valid pick.
+        if (defaultEngine === 'maia' && defaultStrength != null) {
+            $maia.value = String(snapToNumeric(defaultStrength, MAIA_RATINGS));
+        } else {
+            $maia.value = '1500';
+        }
+        if (defaultEngine === 'stockfish') {
+            $stockfish.value = snapToStockfishLevel(defaultStrength);
+        } else {
+            $stockfish.value = '';
+        }
+        $leela.value = LEELA_TIERS.some(t => t.value === defaultTier) ? defaultTier : 'medium';
 
         function updateEngineUI() {
             const eng = $engine.value;
-            if (eng === 'leela') {
-                $strengthRow.style.display = 'none';
-                $tierRow.style.display = '';
-            } else {
-                $strengthRow.style.display = '';
-                $tierRow.style.display = 'none';
-                $strengthLabel.textContent = eng === 'maia' ? 'Rating' : 'UCI elo';
-            }
+            $stockfishRow.style.display = eng === 'stockfish' ? '' : 'none';
+            $maiaRow.style.display = eng === 'maia' ? '' : 'none';
+            $leelaRow.style.display = eng === 'leela' ? '' : 'none';
         }
         updateEngineUI();
         $engine.addEventListener('change', updateEngineUI);
@@ -108,11 +170,14 @@ export function openStartGameDialog(opts = {}) {
                 user_color: $color.value,
                 opponent_engine: eng,
             };
-            if (eng === 'leela') {
-                out.opponent_tier = $tier.value;
+            if (eng === 'maia') {
+                out.opponent_strength = parseInt($maia.value, 10);
+            } else if (eng === 'leela') {
+                out.opponent_tier = $leela.value;
             } else {
-                const s = parseInt($strength.value, 10);
-                if (!Number.isNaN(s)) out.opponent_strength = s;
+                // stockfish: empty value = full strength = leave opponent_strength unset
+                const v = $stockfish.value;
+                if (v) out.opponent_strength = parseInt(v, 10);
             }
             finish(out);
         }
@@ -137,10 +202,6 @@ export function normalizeOpponent(opponentType, opponentStrength) {
         return { engine: 'leela', strength: null, tier: parts[1] || 'medium' };
     }
     if (engine === 'maia' || engine === 'stockfish') {
-        // maia labels carry the rating in the suffix; opponent_strength
-        // already holds the numeric value in the API response, so we
-        // prefer that — but fall back to the suffix when the response
-        // didn't include it (older rows).
         const fromSuffix = parseInt(parts[1], 10);
         return {
             engine,
@@ -168,7 +229,7 @@ function ensureDialogStyle() {
             z-index: 1000;
         }
         .sgd-card {
-            min-width: 340px;
+            min-width: 360px;
             max-width: 92vw;
             padding: 1.2rem 1.4rem;
             background: #1c1f24;
@@ -194,13 +255,18 @@ function ensureDialogStyle() {
         }
         .sgd-row select,
         .sgd-row input {
-            min-width: 170px;
+            min-width: 200px;
             padding: 0.4rem 0.55rem;
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid #2a2d32;
+            background-color: #1c1f24;
             color: #f0f3f7;
+            border: 1px solid #2a2d32;
             border-radius: 4px;
             font: inherit;
+        }
+        .sgd-row select option,
+        .sgd-row select optgroup {
+            background-color: #1c1f24;
+            color: #f0f3f7;
         }
         .sgd-row select:focus,
         .sgd-row input:focus {
