@@ -16,11 +16,12 @@ RUN apt-get update \
         stockfish \
         curl \
         ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-# Stockfish binary path varies across Debian/Ubuntu versions; the
-# wrapper code in src/gambit/engines/stockfish.py looks it up via $PATH
-# so as long as `stockfish` is callable we're good.
+    && rm -rf /var/lib/apt/lists/* \
+    # Debian's stockfish package installs to /usr/games/stockfish, which
+    # isn't on the default PATH of non-interactive shells (the uvicorn
+    # process). Symlink into /usr/local/bin so `subprocess.Popen('stockfish')`
+    # — what python-chess.engine does — actually finds it.
+    && ln -sf /usr/games/stockfish /usr/local/bin/stockfish
 
 WORKDIR /app
 
