@@ -215,6 +215,70 @@ class TrainingSession(Base):
     )
 
 
+class Puzzle(Base):
+    """A single tactical puzzle from the Lichess Puzzle Database.
+
+    `moves` is the UCI sequence: moves[0] is the opponent's setup move
+    (replayed from `fen` to reach the user's puzzle position), then it
+    alternates expected user move / forced opponent reply until the
+    sequence runs out (mate, decisive material gain, or trivially
+    winning endgame).
+    """
+
+    __tablename__ = "puzzles"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)  # e.g. "00sHx"
+    fen: Mapped[str] = mapped_column(Text, nullable=False)
+    moves: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    rating: Mapped[int] = mapped_column(Integer, nullable=False)
+    rating_deviation: Mapped[int | None] = mapped_column(Integer)
+    popularity: Mapped[int | None] = mapped_column(Integer)
+    nb_plays: Mapped[int | None] = mapped_column(Integer)
+    themes: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    opening_tags: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+
+    __table_args__ = (
+        Index("idx_puzzles_rating", "rating"),
+        Index("idx_puzzles_themes", "themes", postgresql_using="gin"),
+    )
+
+
+class PuzzleAttempt(Base):
+    __tablename__ = "puzzle_attempts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    puzzle_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("puzzles.id", ondelete="CASCADE"), nullable=False
+    )
+    solved: Mapped[bool] = mapped_column(nullable=False)
+    ms: Mapped[int | None] = mapped_column(Integer)
+    rating_before: Mapped[int] = mapped_column(Integer, nullable=False)
+    rating_after: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("idx_puzzle_attempts_attempted", "attempted_at"),
+    )
+
+
+class PuzzleUserState(Base):
+    """Single-row user state for the puzzle ladder. The local-first design
+    has one user, so we don't bother with a user_id column; id is always 1.
+    """
+
+    __tablename__ = "puzzle_user_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)  # always 1
+    current_rating: Mapped[int] = mapped_column(Integer, nullable=False)
+    n_solved: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    n_attempted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class TrainingAttempt(Base):
     __tablename__ = "training_attempts"
 

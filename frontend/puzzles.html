@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>gambit · puzzles</title>
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.base.css">
+    <link rel="stylesheet" href="/static/board.css">
+    <link rel="stylesheet" href="/static/pieces.css">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/settings.js" defer></script>
+</head>
+<body>
+    <div class="review-page">
+        <header class="profile-header review-header">
+            <a href="/" class="back-link">← back to play</a>
+            <h1>Puzzles</h1>
+            <nav class="page-tabs">
+                <a href="/profile">By opening</a>
+                <a href="/games">All games</a>
+                <a href="/explore">Explore</a>
+                <a href="/train">Train</a>
+                <a href="/puzzles" class="active">Puzzles</a>
+                <a href="/settings">Settings</a>
+            </nav>
+            <div class="review-meta">infinite tactical puzzles · independent rating ladder</div>
+        </header>
+
+        <div class="review-layout">
+            <aside class="moves-pane">
+                <div class="moves-pane-header">
+                    <div class="puzzle-rating">
+                        <span class="muted">Your puzzle rating</span>
+                        <strong id="user-rating">—</strong>
+                    </div>
+                    <div class="puzzle-score muted">
+                        <span id="user-score">0/0</span>
+                    </div>
+                </div>
+                <ol id="recent-attempts" class="review-moves"></ol>
+            </aside>
+            <main class="board-pane">
+                <div id="board" class="cg-wrap"></div>
+                <div class="board-controls">
+                    <button id="btn-flip" title="Flip board">↻</button>
+                    <button id="btn-give-up">Give up</button>
+                    <button id="btn-next" disabled>Next puzzle →</button>
+                </div>
+            </main>
+            <aside class="detail-pane" id="detail-pane">
+                <div class="train-row">
+                    <label for="theme-filter">Theme</label>
+                    <select id="theme-filter">
+                        <option value="">Any</option>
+                        <option value="mate">Mate</option>
+                        <option value="mateIn1">Mate in 1</option>
+                        <option value="mateIn2">Mate in 2</option>
+                        <option value="mateIn3">Mate in 3</option>
+                        <option value="fork">Fork</option>
+                        <option value="pin">Pin</option>
+                        <option value="skewer">Skewer</option>
+                        <option value="discoveredAttack">Discovered attack</option>
+                        <option value="sacrifice">Sacrifice</option>
+                        <option value="hangingPiece">Hanging piece</option>
+                        <option value="endgame">Endgame</option>
+                        <option value="middlegame">Middlegame</option>
+                    </select>
+                </div>
+                <div id="puzzle-meta" class="muted"></div>
+                <div id="puzzle-prompt"></div>
+                <div id="puzzle-feedback"></div>
+            </aside>
+        </div>
+    </div>
+    <script type="module" src="/static/puzzles.js"></script>
+</body>
+</html>
