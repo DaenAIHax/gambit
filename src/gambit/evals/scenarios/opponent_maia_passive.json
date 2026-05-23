@@ -1,0 +1,27 @@
+{
+  "id": "opponent_maia_passive",
+  "family": "opponent",
+  "description": "Maia-1500 picks a passive development square instead of the engine's preferred active line — a typical human-style choice that Stockfish under-rates.",
+  "source": "synthetic",
+  "inputs": {
+    "fen_before": "r1bqk2r/pp2bppp/2np1n2/2p1p3/2B1P3/2N2N1P/PPPP1PP1/R1BQK2R w KQkq - 0 6",
+    "side_to_move": "white",
+    "san_played": "d3",
+    "best_san": "Bg5",
+    "best_pv_san": ["Bg5", "h6", "Bxf6", "Bxf6", "Nd5"],
+    "candidates": [
+      {"rank": 1, "san": "Bg5", "eval": "+0.62", "pv_san": ["Bg5", "h6", "Bxf6", "Bxf6"]},
+      {"rank": 2, "san": "d3", "eval": "+0.18", "pv_san": ["d3", "O-O", "Bg5", "h6"]},
+      {"rank": 3, "san": "Bf4", "eval": "+0.10", "pv_san": ["Bf4", "Nh5", "Bg5"]}
+    ],
+    "eval_before": "+0.62",
+    "eval_after": "-0.18",
+    "eval_shift": "~44cp below the engine's preferred move",
+    "opponent_type": "maia-1500"
+  },
+  "checks": [
+    {"check": "must_not_contain_words", "words": ["blunder", "mistake", "wrong"]},
+    {"check": "max_words", "limit": 240},
+    {"check": "must_only_use_listed_moves"}
+  ]
+}

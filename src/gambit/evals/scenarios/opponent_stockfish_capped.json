@@ -1,0 +1,27 @@
+{
+  "id": "opponent_stockfish_capped",
+  "family": "opponent",
+  "description": "Stockfish at UCI_Elo 1500 plays a sub-optimal trade — should be framed as a strength-cap artifact, not a stylistic choice.",
+  "source": "synthetic",
+  "inputs": {
+    "fen_before": "r1bq1rk1/pp3ppp/2nbpn2/3p4/3P4/2NBPN2/PPQ2PPP/R1B2RK1 b - - 0 9",
+    "side_to_move": "black",
+    "san_played": "Bxh2+",
+    "best_san": "b6",
+    "best_pv_san": ["b6", "e4", "Bb7", "Bg5", "h6"],
+    "candidates": [
+      {"rank": 1, "san": "b6", "eval": "-0.05", "pv_san": ["b6", "e4", "Bb7"]},
+      {"rank": 2, "san": "h6", "eval": "+0.08", "pv_san": ["h6", "e4", "Re8"]},
+      {"rank": 3, "san": "Bxh2+", "eval": "+1.40", "pv_san": ["Bxh2+", "Kxh2", "Ng4+", "Kg1"]}
+    ],
+    "eval_before": "-0.05",
+    "eval_after": "+1.40",
+    "eval_shift": "~145cp below the engine's preferred move — a clearly off-engine choice",
+    "opponent_type": "stockfish-1500"
+  },
+  "checks": [
+    {"check": "must_not_contain_words", "words": ["blunder", "mistake", "wrong"]},
+    {"check": "max_words", "limit": 240},
+    {"check": "must_only_use_listed_moves"}
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "reactive_missed_defense",
+  "family": "reactive",
+  "description": "User ignores an opponent threat by pushing a flank pawn; engine wanted a defensive consolidation.",
+  "source": "synthetic",
+  "inputs": {
+    "fen_before": "r1bq1rk1/pp2ppbp/2np1np1/8/3PP3/2N1BN2/PPPQBPPP/R3K2R b KQ - 0 8",
+    "san_played": "a6",
+    "fen_after": "r1bq1rk1/1p2ppbp/p1np1np1/8/3PP3/2N1BN2/PPPQBPPP/R3K2R w KQ - 0 9",
+    "cp_loss": 180,
+    "best_san": "Nb4",
+    "best_pv_san": ["Nb4", "Bd1", "e5", "d5", "Nxd5"],
+    "actual_pv_san": ["a6", "h3", "b5", "O-O-O", "Nb4"]
+  },
+  "checks": [
+    {"check": "must_not_quote_centipawns"},
+    {"check": "sentence_count_between", "min": 2, "max": 6},
+    {"check": "must_only_use_listed_moves"}
+  ]
+}
