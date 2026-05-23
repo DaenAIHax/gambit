@@ -61,7 +61,9 @@ log "applying alembic migrations (idempotent)"
 
 log "starting uvicorn on $URL"
 .venv/bin/uvicorn gambit.main:app \
+    --reload \
     --app-dir src \
+    --reload-dir src \
     --host 127.0.0.1 \
     --port "$PORT" \
     >>"$UVICORN_LOG" 2>&1 &

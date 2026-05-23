@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from gambit.coach import (
     LLM_DEFAULT_MODELS,
+    LLM_MODELS_BY_PROVIDER,
     LLM_PROVIDERS,
     make_llm_client,
 )
@@ -46,6 +47,7 @@ class LLMSettingsResponse(BaseModel):
     api_key_preview: str | None
     providers: list[str]
     default_models: dict[str, str]
+    models_by_provider: dict[str, list[str]]
     active_model: str  # what the running router currently reports
 
 
@@ -85,6 +87,7 @@ def get_llm_settings(db: DbSession = Depends(get_db)):
         api_key_preview=_mask_key(value.get("api_key")),
         providers=list(LLM_PROVIDERS),
         default_models=dict(LLM_DEFAULT_MODELS),
+        models_by_provider={p: list(ms) for p, ms in LLM_MODELS_BY_PROVIDER.items()},
         active_model=router_obj.model_name,
     )
 

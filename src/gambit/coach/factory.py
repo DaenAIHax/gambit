@@ -25,6 +25,35 @@ DEFAULT_MODELS = {
     "ollama": "qwen3.5:4b",
 }
 
+# Known-good models surfaced as suggestions in the /settings UI. The
+# input stays free-form (you can paste a brand-new model name the day
+# it ships) — this is a curated dropdown for the common case.
+MODELS_BY_PROVIDER: dict[str, tuple[str, ...]] = {
+    "anthropic": (
+        "claude-haiku-4-5-20251001",
+        "claude-sonnet-4-6",
+        "claude-opus-4-7",
+    ),
+    "gemini": (
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-2.0-flash",
+    ),
+    "openai": (
+        "gpt-5-mini",
+        "gpt-5",
+        "gpt-5-nano",
+        "gpt-4o",
+        "gpt-4o-mini",
+    ),
+    "ollama": (
+        "qwen3.5:4b",
+        "llama3.1",
+        "mistral",
+        "phi3",
+    ),
+}
+
 
 def make_llm_client(
     provider: str,

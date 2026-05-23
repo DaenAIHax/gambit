@@ -64,6 +64,7 @@ async function buildLLMSettings() {
 
   let cfg = null;
   let defaults = {};
+  let modelsByProvider = {};
 
   function refreshKeyHint() {
     const isOllama = providerSel.value === 'ollama';
@@ -73,9 +74,25 @@ async function buildLLMSettings() {
     } else {
       keyHint.textContent = isOllama ? '' : '(required)';
     }
-    if (!modelInput.value) {
-      modelInput.placeholder = defaults[providerSel.value] || '';
+  }
+
+  function refreshModelOptions(preferred) {
+    // Rebuild the <option> list for the current provider. If `preferred`
+    // is supplied and isn't in the known list, prepend it so we don't
+    // silently drop a model the user previously saved.
+    const opts = [...(modelsByProvider[providerSel.value] || [])];
+    if (preferred && !opts.includes(preferred)) {
+      opts.unshift(preferred);
     }
+    modelInput.innerHTML = '';
+    for (const m of opts) {
+      const o = document.createElement('option');
+      o.value = m;
+      o.textContent = m;
+      modelInput.appendChild(o);
+    }
+    const fallback = defaults[providerSel.value] || opts[0] || '';
+    modelInput.value = preferred || fallback;
   }
 
   async function reload() {
@@ -84,9 +101,9 @@ async function buildLLMSettings() {
       const res = await fetch('/api/settings/llm');
       cfg = await res.json();
       defaults = cfg.default_models || {};
+      modelsByProvider = cfg.models_by_provider || {};
       providerSel.value = cfg.provider;
-      modelInput.value = cfg.model || '';
-      modelInput.placeholder = defaults[cfg.provider] || '';
+      refreshModelOptions(cfg.model || defaults[cfg.provider]);
       keyInput.value = '';
       refreshKeyHint();
       status.textContent = `Active: ${cfg.active_model}`;
@@ -95,8 +112,11 @@ async function buildLLMSettings() {
     }
   }
 
-  providerSel.addEventListener('change', () => { modelInput.value = ''; refreshKeyHint(); });
-  modelInput.addEventListener('input', refreshKeyHint);
+  providerSel.addEventListener('change', () => {
+    refreshModelOptions(defaults[providerSel.value]);
+    refreshKeyHint();
+  });
+  modelInput.addEventListener('change', refreshKeyHint);
 
   btnSave.addEventListener('click', async () => {
     btnSave.disabled = true;

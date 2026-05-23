@@ -1,5 +1,6 @@
 from .anthropic_client import AnthropicClient
 from .factory import DEFAULT_MODELS as LLM_DEFAULT_MODELS
+from .factory import MODELS_BY_PROVIDER as LLM_MODELS_BY_PROVIDER
 from .factory import PROVIDERS as LLM_PROVIDERS
 from .factory import LLMRouter, make_llm_client
 from .gemini_client import GeminiClient
@@ -21,6 +22,7 @@ __all__ = [
     "LLMClient",
     "LLMRouter",
     "LLM_DEFAULT_MODELS",
+    "LLM_MODELS_BY_PROVIDER",
     "LLM_PROVIDERS",
     "MockLLMClient",
     "OllamaClient",
