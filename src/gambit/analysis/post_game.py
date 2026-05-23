@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import queue
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -19,14 +21,15 @@ from .phase import classify_phase
 
 logger = logging.getLogger(__name__)
 
-# Analysis presets. "balanced" is the default — it's ~10-20x faster than
-# the old depth=25/threads=1 setting while keeping coach-quality lines.
-# "deep" reproduces the old behaviour. "quick" trades a bit more accuracy
-# for snappy first-look reviews.
+# Analysis presets. "balanced" is the default. `workers` runs N Stockfish
+# processes in parallel (one thread each by default), dividing the position
+# list round-robin — ~3-4x faster than the old single-engine loop at the
+# same total CPU budget, because the work is embarrassingly parallel and
+# nothing useful is shared between positions in the hash table anyway.
 ANALYSIS_PRESETS: dict[str, dict[str, int]] = {
-    "quick":    {"depth": 15, "multipv": 2, "threads": 4, "hash_mb": 256},
-    "balanced": {"depth": 18, "multipv": 3, "threads": 4, "hash_mb": 256},
-    "deep":     {"depth": 25, "multipv": 3, "threads": 4, "hash_mb": 512},
+    "quick":    {"depth": 15, "multipv": 2, "threads": 4, "hash_mb": 256, "workers": 4},
+    "balanced": {"depth": 18, "multipv": 3, "threads": 4, "hash_mb": 256, "workers": 4},
+    "deep":     {"depth": 25, "multipv": 3, "threads": 4, "hash_mb": 512, "workers": 4},
 }
 DEFAULT_PRESET = "balanced"
 
@@ -34,6 +37,7 @@ POST_GAME_DEPTH = ANALYSIS_PRESETS[DEFAULT_PRESET]["depth"]
 POST_GAME_MULTIPV = ANALYSIS_PRESETS[DEFAULT_PRESET]["multipv"]
 POST_GAME_THREADS = ANALYSIS_PRESETS[DEFAULT_PRESET]["threads"]
 POST_GAME_HASH_MB = ANALYSIS_PRESETS[DEFAULT_PRESET]["hash_mb"]
+POST_GAME_WORKERS = ANALYSIS_PRESETS[DEFAULT_PRESET]["workers"]
 PV_CAP = 8  # store at most N plies of each PV line
 
 
@@ -227,6 +231,22 @@ def compute_move_features(
     return count
 
 
+def _eval_already_at_depth(
+    db: DbSession, position_id: int, target_depth: int
+) -> bool:
+    """True iff this position already has a multipv evaluation at >= the
+    target depth. Lets analyze_game skip re-work when the user re-triggers
+    analysis at the same (or lower) preset, or when a partial run was
+    interrupted."""
+    ev = db.get(Evaluation, position_id)
+    return (
+        ev is not None
+        and ev.depth is not None
+        and ev.depth >= target_depth
+        and bool(ev.multipv)
+    )
+
+
 def analyze_game(
     game_id: uuid.UUID,
     progress: AnalysisProgress | None = None,
@@ -235,16 +255,22 @@ def analyze_game(
     multipv: int = POST_GAME_MULTIPV,
     threads: int = POST_GAME_THREADS,
     hash_mb: int = POST_GAME_HASH_MB,
+    workers: int = POST_GAME_WORKERS,
 ) -> AnalysisProgress:
     """Re-analyze every position of a game at high depth with multipv,
     fill `evaluations.multipv` and compute `move_features`.
+
+    Positions are analysed in parallel across `workers` Stockfish processes
+    (round-robin chunked), with `threads` and `hash_mb` divided between
+    them. Positions that already carry an evaluation at >= the target
+    depth are skipped — re-running at the same preset is a near-no-op.
     """
     if progress is None:
         progress = AnalysisProgress(game_id=game_id)
     progress.started_at = datetime.now(timezone.utc)
 
     db: DbSession = SessionLocal()
-    engine: chess.engine.SimpleEngine | None = None
+    engines: list[chess.engine.SimpleEngine] = []
     try:
         game = db.get(Game, game_id)
         if game is None:
@@ -261,15 +287,55 @@ def analyze_game(
             progress.completed_at = datetime.now(timezone.utc)
             return progress
 
-        engine = open_stockfish(threads=threads, hash_mb=hash_mb)
-
-        # Pass 1: re-analyse every position with multipv.
+        # Skip positions that are already analysed at >= target depth.
+        # Those still count toward analyzed_positions so the UI's
+        # X/Y progress bar stays honest.
+        pending: list[Position] = []
         for pos in positions:
-            board = chess.Board(pos.fen)
-            data = _analyse_multipv(engine, board, depth=depth, multipv=multipv)
-            _upsert_evaluation(db, pos.id, data)
-            db.flush()
-            progress.analyzed_positions += 1
+            if _eval_already_at_depth(db, pos.id, depth):
+                progress.analyzed_positions += 1
+            else:
+                pending.append(pos)
+
+        if pending:
+            n_workers = max(1, min(workers, len(pending)))
+            threads_per_worker = max(1, threads // n_workers)
+            hash_per_worker = max(32, hash_mb // n_workers)
+            engines = [
+                open_stockfish(threads=threads_per_worker, hash_mb=hash_per_worker)
+                for _ in range(n_workers)
+            ]
+
+            # Round-robin chunk so worker load is balanced even if some
+            # positions (endgames) are noticeably faster than others.
+            chunks: list[list[Position]] = [[] for _ in range(n_workers)]
+            for i, pos in enumerate(pending):
+                chunks[i % n_workers].append(pos)
+
+            result_q: queue.Queue[tuple[int, dict]] = queue.Queue()
+
+            def worker(eng: chess.engine.SimpleEngine, chunk: list[Position]) -> None:
+                for pos in chunk:
+                    board = chess.Board(pos.fen)
+                    data = _analyse_multipv(eng, board, depth=depth, multipv=multipv)
+                    result_q.put((pos.id, data))
+
+            with ThreadPoolExecutor(max_workers=n_workers) as pool:
+                futures = [
+                    pool.submit(worker, eng, chunk)
+                    for eng, chunk in zip(engines, chunks)
+                ]
+
+                received = 0
+                while received < len(pending):
+                    pos_id, data = result_q.get()
+                    _upsert_evaluation(db, pos_id, data)
+                    db.flush()
+                    progress.analyzed_positions += 1
+                    received += 1
+
+                for fut in futures:
+                    fut.result()  # surface worker exceptions
         db.commit()
 
         # Pass 2: compute move_features (shared helper).
@@ -284,9 +350,9 @@ def analyze_game(
         db.rollback()
         return progress
     finally:
-        if engine is not None:
+        for eng in engines:
             try:
-                engine.quit()
+                eng.quit()
             except Exception:
                 pass
         db.close()

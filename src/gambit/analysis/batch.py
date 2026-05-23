@@ -90,12 +90,16 @@ def _worker(args: tuple[str, int, int, int, int]) -> tuple[str, str | None, int]
     game_id_str, depth, multipv, threads, hash_mb = args
     game_id = uuid.UUID(game_id_str)
     try:
+        # workers=1 inside each game: batch already parallelizes across
+        # games via ProcessPoolExecutor, so a second layer of thread-level
+        # parallelism would oversubscribe the CPU.
         result = analyze_game(
             game_id,
             depth=depth,
             multipv=multipv,
             threads=threads,
             hash_mb=hash_mb,
+            workers=1,
         )
         return game_id_str, result.error, result.analyzed_positions
     except Exception as exc:
