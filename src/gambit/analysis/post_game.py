@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -21,15 +22,34 @@ from .phase import classify_phase
 
 logger = logging.getLogger(__name__)
 
-# Analysis presets. "balanced" is the default. `workers` runs N Stockfish
-# processes in parallel (one thread each by default), dividing the position
-# list round-robin — ~3-4x faster than the old single-engine loop at the
-# same total CPU budget, because the work is embarrassingly parallel and
-# nothing useful is shared between positions in the hash table anyway.
+
+def _default_workers() -> int:
+    """Default fan-out for parallel post-game analysis.
+
+    Stockfish positions are embarrassingly parallel and don't benefit
+    from hash sharing between unrelated positions, so we scale with the
+    available CPU count. Cap at 16 to bound memory (each worker keeps
+    ~32-64 MB of hash) and to stop chasing diminishing returns past what
+    a typical desktop has.
+
+    Override via env GAMBIT_ANALYSIS_WORKERS for headless / constrained
+    boxes where 16 Stockfish processes would oversubscribe.
+    """
+    override = os.environ.get("GAMBIT_ANALYSIS_WORKERS")
+    if override and override.isdigit():
+        return max(1, int(override))
+    n = os.cpu_count() or 4
+    return max(1, min(n, 16))
+
+
+# Analysis presets. "balanced" is the default. The Stockfish workload is
+# split across N processes (`workers`, autoscaled to cpu_count), with one
+# thread each — embarrassingly parallel positions don't share hash table
+# anyway, so N×1-thread beats 1×N-thread in wall-clock time.
 ANALYSIS_PRESETS: dict[str, dict[str, int]] = {
-    "quick":    {"depth": 15, "multipv": 2, "threads": 4, "hash_mb": 256, "workers": 4},
-    "balanced": {"depth": 18, "multipv": 3, "threads": 4, "hash_mb": 256, "workers": 4},
-    "deep":     {"depth": 25, "multipv": 3, "threads": 4, "hash_mb": 512, "workers": 4},
+    "quick":    {"depth": 15, "multipv": 2, "threads": 4, "hash_mb": 256, "workers": _default_workers()},
+    "balanced": {"depth": 18, "multipv": 3, "threads": 4, "hash_mb": 256, "workers": _default_workers()},
+    "deep":     {"depth": 25, "multipv": 3, "threads": 4, "hash_mb": 512, "workers": _default_workers()},
 }
 DEFAULT_PRESET = "balanced"
 
