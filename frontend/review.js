@@ -1039,13 +1039,13 @@ function setupCoachReviewToggle() {
     const btn = document.createElement('button');
     btn.className = 'coach-review-toggle';
     btn.type = 'button';
-    btn.setAttribute('aria-label', 'Mostra/nascondi coach review');
+    btn.setAttribute('aria-label', 'Show/hide coach review');
 
     let collapsed = localStorage.getItem(COACH_COLLAPSED_KEY) === '1';
     function apply() {
         block.classList.toggle('collapsed', collapsed);
         btn.textContent = collapsed ? '▶' : '▼';
-        btn.title = collapsed ? 'Mostra review' : 'Nascondi review';
+        btn.title = collapsed ? 'Show review' : 'Hide review';
     }
     apply();
 

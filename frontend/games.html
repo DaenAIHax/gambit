@@ -26,20 +26,20 @@
         <div class="games-layout">
             <aside class="collections-sidebar">
                 <div class="collections-head">
-                    <h3>Cartelle</h3>
-                    <button type="button" id="btn-new-collection" class="collections-add" title="Nuova cartella">+</button>
+                    <h3>Folders</h3>
+                    <button type="button" id="btn-new-collection" class="collections-add" title="New folder">+</button>
                 </div>
                 <form id="new-collection-form" class="new-collection-form hidden" autocomplete="off">
-                    <input id="new-collection-name" type="text" placeholder="Nome cartella…" maxlength="120" required>
+                    <input id="new-collection-name" type="text" placeholder="Folder name…" maxlength="120" required>
                     <div class="new-collection-actions">
-                        <button type="submit">Crea</button>
-                        <button type="button" id="btn-cancel-new-collection" class="ghost">Annulla</button>
+                        <button type="submit">Create</button>
+                        <button type="button" id="btn-cancel-new-collection" class="ghost">Cancel</button>
                     </div>
                 </form>
                 <ul id="collections-list" class="collections-list">
-                    <li class="collections-loading">Caricamento…</li>
+                    <li class="collections-loading">Loading…</li>
                 </ul>
-                <button type="button" id="btn-import-pgn" class="collections-import" title="Importa PGN o pacchetto allievo">📥 Importa PGN</button>
+                <button type="button" id="btn-import-pgn" class="collections-import" title="Import PGN or student bundle">📥 Import PGN</button>
             </aside>
 
             <section class="table-card">
@@ -60,24 +60,24 @@
                     </label>
                 </div>
                 <div id="bulk-bar" class="bulk-bar hidden">
-                    <span id="bulk-count" class="bulk-count">0 selezionate</span>
+                    <span id="bulk-count" class="bulk-count">0 selected</span>
                     <span class="bulk-spacer"></span>
-                    <button type="button" id="btn-bulk-analyze" class="bulk-btn">⚙ Analizza</button>
-                    <button type="button" id="btn-bulk-assign" class="bulk-btn">📁 Sposta in cartella</button>
-                    <button type="button" id="btn-bulk-delete" class="bulk-btn bulk-btn-danger">× Elimina</button>
-                    <button type="button" id="btn-bulk-clear" class="bulk-btn-ghost" title="Deseleziona">Annulla</button>
+                    <button type="button" id="btn-bulk-analyze" class="bulk-btn">⚙ Analyze</button>
+                    <button type="button" id="btn-bulk-assign" class="bulk-btn">📁 Move to folder</button>
+                    <button type="button" id="btn-bulk-delete" class="bulk-btn bulk-btn-danger">× Delete</button>
+                    <button type="button" id="btn-bulk-clear" class="bulk-btn-ghost" title="Clear selection">Cancel</button>
                 </div>
                 <div id="games-toolbar" class="games-toolbar">
-                    <button type="button" id="btn-analyze-all" class="bulk-btn-ghost" title="Analizza tutte le partite non ancora processate">⚙ Analizza tutte</button>
+                    <button type="button" id="btn-analyze-all" class="bulk-btn-ghost" title="Analyze every game that hasn't been processed yet">⚙ Analyze all</button>
                     <span id="analyze-banner" class="muted small hidden"></span>
                 </div>
                 <div class="table-wrap">
                     <table id="games-table">
                         <thead>
                             <tr>
-                                <th class="select-col"><input type="checkbox" id="bulk-select-all" title="Seleziona tutto" aria-label="Seleziona tutto"></th>
+                                <th class="select-col"><input type="checkbox" id="bulk-select-all" title="Select all" aria-label="Select all"></th>
                                 <th data-sort="played_at" data-default-dir="desc">Date</th>
-                                <th data-sort="created_at" data-default-dir="desc">Caricata</th>
+                                <th data-sort="created_at" data-default-dir="desc">Uploaded</th>
                                 <th data-sort="user_color">You</th>
                                 <th data-sort="opponent_type">Opponent</th>
                                 <th data-sort="opponent_strength" data-default-dir="desc">Rating</th>
@@ -86,8 +86,8 @@
                                 <th data-sort="opening_name">Opening</th>
                                 <th data-sort="time_control">TC</th>
                                 <th data-sort="mean_user_cp_loss" data-default-dir="asc">Mean cp_loss</th>
-                                <th class="folders-col" aria-label="Cartelle"></th>
-                                <th class="delete-col" aria-label="Elimina"></th>
+                                <th class="folders-col" aria-label="Folders"></th>
+                                <th class="delete-col" aria-label="Delete"></th>
                             </tr>
                         </thead>
                         <tbody id="games-tbody">
@@ -102,7 +102,7 @@
     <dialog id="delete-dialog" class="modal">
         <div class="modal-card">
             <header class="modal-head">
-                <h2>Eliminare partita?</h2>
+                <h2>Delete game?</h2>
                 <button type="button" class="modal-close" id="delete-cancel-x" aria-label="Close">×</button>
             </header>
             <section class="modal-section">
@@ -114,13 +114,13 @@
                     <span id="delete-result" class="delete-summary-strong"></span>
                 </p>
                 <p class="delete-warning">
-                    Verranno cancellate anche tutte le posizioni, valutazioni, analisi, review
-                    e le associazioni alle cartelle. <strong>L'azione è irreversibile.</strong>
+                    All positions, evaluations, analyses, reviews and folder
+                    assignments for this game will be removed too. <strong>This cannot be undone.</strong>
                 </p>
             </section>
             <footer class="modal-foot">
-                <button type="button" id="delete-cancel" class="modal-btn modal-btn-ghost">Annulla</button>
-                <button type="button" id="delete-confirm" class="modal-btn modal-btn-danger">Elimina</button>
+                <button type="button" id="delete-cancel" class="modal-btn modal-btn-ghost">Cancel</button>
+                <button type="button" id="delete-confirm" class="modal-btn modal-btn-danger">Delete</button>
             </footer>
         </div>
     </dialog>
@@ -128,7 +128,7 @@
     <dialog id="bulk-delete-dialog" class="modal">
         <div class="modal-card">
             <header class="modal-head">
-                <h2>Eliminare le partite selezionate?</h2>
+                <h2>Delete selected games?</h2>
                 <button type="button" class="modal-close" id="bulk-delete-cancel-x" aria-label="Close">×</button>
             </header>
             <section class="modal-section">
@@ -136,13 +136,13 @@
                     <span id="bulk-delete-count" class="delete-summary-strong"></span>
                 </p>
                 <p class="delete-warning">
-                    Per ciascuna partita verranno cancellate tutte le posizioni, valutazioni,
-                    analisi, review e le associazioni alle cartelle. <strong>L'azione è irreversibile.</strong>
+                    For every selected game, all positions, evaluations, analyses,
+                    reviews and folder assignments will be removed. <strong>This cannot be undone.</strong>
                 </p>
             </section>
             <footer class="modal-foot">
-                <button type="button" id="bulk-delete-cancel" class="modal-btn modal-btn-ghost">Annulla</button>
-                <button type="button" id="bulk-delete-confirm" class="modal-btn modal-btn-danger">Elimina</button>
+                <button type="button" id="bulk-delete-cancel" class="modal-btn modal-btn-ghost">Cancel</button>
+                <button type="button" id="bulk-delete-confirm" class="modal-btn modal-btn-danger">Delete</button>
             </footer>
         </div>
     </dialog>
@@ -150,16 +150,16 @@
     <dialog id="bulk-assign-dialog" class="modal">
         <div class="modal-card">
             <header class="modal-head">
-                <h2>Sposta in cartella</h2>
+                <h2>Move to folder</h2>
                 <button type="button" class="modal-close" id="bulk-assign-close" aria-label="Close">×</button>
             </header>
             <section class="modal-section">
                 <p class="muted small" id="bulk-assign-count" style="margin: 0 0 0.8rem;"></p>
                 <ul id="bulk-assign-list" class="assign-list">
-                    <li class="muted">Caricamento…</li>
+                    <li class="muted">Loading…</li>
                 </ul>
                 <div id="bulk-assign-empty" class="muted hidden" style="padding: 0.5rem 0;">
-                    Nessuna cartella. Creane una dalla sidebar.
+                    No folders yet. Create one from the sidebar.
                 </div>
             </section>
         </div>
@@ -168,16 +168,16 @@
     <dialog id="import-dialog" class="modal">
         <div class="modal-card">
             <header class="modal-head">
-                <h2>Importa partite PGN</h2>
+                <h2>Import PGN games</h2>
                 <button type="button" class="modal-close" id="import-close" aria-label="Close">×</button>
             </header>
             <section class="modal-section">
                 <p class="muted small" style="margin: 0 0 0.9rem;">
-                    Carica un file <code>.pgn</code> (singolo o con tante partite concatenate) o uno <code>.zip</code> contenente più PGN. Le partite vengono importate senza analisi Stockfish — puoi rilanciarla dopo da ogni review.
+                    Upload a <code>.pgn</code> file (single or many games concatenated) or a <code>.zip</code> with multiple PGNs. Games are imported without Stockfish analysis — you can run it later from each review.
                 </p>
                 <div class="import-row">
-                    <label for="import-username">Tuo nome nel PGN <span class="muted small">(opzionale, default = bianco)</span></label>
-                    <input id="import-username" type="text" placeholder="es. Daniele" autocomplete="off">
+                    <label for="import-username">Your name in the PGN <span class="muted small">(optional, defaults to white)</span></label>
+                    <input id="import-username" type="text" placeholder="e.g. Daniele" autocomplete="off">
                 </div>
                 <div class="import-row">
                     <label for="import-file">File</label>
@@ -186,8 +186,8 @@
                 <div id="import-status" class="muted small" style="min-height: 1.4rem;"></div>
             </section>
             <footer class="modal-foot">
-                <button type="button" id="import-cancel" class="modal-btn modal-btn-ghost">Annulla</button>
-                <button type="button" id="import-submit" class="modal-btn">Importa</button>
+                <button type="button" id="import-cancel" class="modal-btn modal-btn-ghost">Cancel</button>
+                <button type="button" id="import-submit" class="modal-btn">Import</button>
             </footer>
         </div>
     </dialog>
@@ -195,15 +195,15 @@
     <dialog id="assign-dialog" class="modal">
         <div class="modal-card">
             <header class="modal-head">
-                <h2>Aggiungi a cartella</h2>
+                <h2>Add to folder</h2>
                 <button type="button" class="modal-close" id="assign-close" aria-label="Close">×</button>
             </header>
             <section class="modal-section">
                 <ul id="assign-list" class="assign-list">
-                    <li class="muted">Caricamento…</li>
+                    <li class="muted">Loading…</li>
                 </ul>
                 <div id="assign-empty" class="muted hidden" style="padding: 0.5rem 0;">
-                    Nessuna cartella. Creane una dalla sidebar.
+                    No folders yet. Create one from the sidebar.
                 </div>
             </section>
         </div>

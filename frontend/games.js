@@ -87,9 +87,9 @@ function renderRows() {
         const checked = selectedIds.has(r.id) ? 'checked' : '';
         if (checked) tr.classList.add('is-selected');
         tr.innerHTML = `
-            <td class="select-cell"><input type="checkbox" class="row-select" data-game-id="${r.id}" aria-label="Seleziona" ${checked}></td>
+            <td class="select-cell"><input type="checkbox" class="row-select" data-game-id="${r.id}" aria-label="Select" ${checked}></td>
             <td class="num date">${fmtDate(r.played_at)}</td>
-            <td class="num date muted small" title="Quando l'hai caricata in gambit">${fmtDate(r.created_at)}</td>
+            <td class="num date muted small" title="When you uploaded this into gambit">${fmtDate(r.created_at)}</td>
             <td>${r.user_color === 'w' ? '♔ White' : '♚ Black'}</td>
             <td>${r.opponent_type || '—'}</td>
             <td class="num">${r.opponent_strength ?? '—'}</td>
@@ -99,10 +99,10 @@ function renderRows() {
             <td class="num">${r.time_control || '—'}</td>
             <td class="num">${cpl}</td>
             <td class="folders-cell">
-                <button type="button" class="row-folders-btn" data-game-id="${r.id}" title="Aggiungi a cartella">📁</button>
+                <button type="button" class="row-folders-btn" data-game-id="${r.id}" title="Add to folder">📁</button>
             </td>
             <td class="delete-cell">
-                <button type="button" class="row-delete-btn" data-game-id="${r.id}" title="Elimina partita">×</button>
+                <button type="button" class="row-delete-btn" data-game-id="${r.id}" title="Delete game">×</button>
             </td>
         `;
         // Row click navigates to detail. Action buttons + checkbox must NOT navigate.
@@ -183,7 +183,7 @@ function renderCollectionsSidebar() {
     allLi.className = 'collection-item' + (currentCollectionId === null ? ' active' : '');
     allLi.innerHTML = `
         <button type="button" class="collection-pick" data-id="">
-            <span class="collection-name">Tutte le partite</span>
+            <span class="collection-name">All games</span>
             <span class="collection-count">${totalGameCount}</span>
         </button>
     `;
@@ -193,7 +193,7 @@ function renderCollectionsSidebar() {
     if (!collections.length) {
         const empty = document.createElement('li');
         empty.className = 'collections-empty muted';
-        empty.textContent = 'Nessuna cartella. Premi + per crearne una.';
+        empty.textContent = 'No folders yet. Press + to create one.';
         ul.appendChild(empty);
         return;
     }
@@ -212,7 +212,7 @@ function renderCollectionsSidebar() {
                 <span class="collection-name">${escapeHtml(c.name)}</span>
                 <span class="collection-count">${c.game_count}</span>
             </button>
-            <button type="button" class="collection-del" data-id="${c.id}" title="Elimina cartella">×</button>
+            <button type="button" class="collection-del" data-id="${c.id}" title="Delete folder">×</button>
         `;
         li.querySelector('.collection-pick').addEventListener('click', () => selectCollection(c.id));
         li.querySelector('.collection-del').addEventListener('click', (e) => {
@@ -237,7 +237,7 @@ function selectCollection(id) {
         title.textContent = 'All games (chronological)';
     } else {
         const c = collections.find(x => x.id === id);
-        title.textContent = c ? `Cartella · ${c.name}` : 'Cartella';
+        title.textContent = c ? `Folder · ${c.name}` : 'Folder';
     }
     renderCollectionsSidebar();
     loadGames();
@@ -254,34 +254,34 @@ async function createCollection(name) {
         });
         if (!res.ok) {
             if (res.status === 409) {
-                alert(`Esiste già una cartella chiamata "${name}".`);
+                alert(`A folder named "${name}" already exists.`);
             } else {
-                alert('Errore: ' + await res.text());
+                alert('Error: ' + await res.text());
             }
             return;
         }
         await loadCollections();
     } catch (err) {
-        alert('Errore di rete: ' + err.message);
+        alert('Network error: ' + err.message);
     }
 }
 
 async function deleteCollection(c) {
     const msg = c.game_count > 0
-        ? `Eliminare la cartella "${c.name}"?\n${c.game_count} partite resteranno (solo l'associazione viene rimossa).`
-        : `Eliminare la cartella "${c.name}"?`;
+        ? `Delete folder "${c.name}"?\n${c.game_count} game${c.game_count === 1 ? '' : 's'} will remain (only the folder link is removed).`
+        : `Delete folder "${c.name}"?`;
     if (!confirm(msg)) return;
     try {
         const res = await fetch(`/api/collections/${c.id}`, { method: 'DELETE' });
         if (!res.ok && res.status !== 204) {
-            alert('Errore: ' + await res.text());
+            alert('Error: ' + await res.text());
             return;
         }
         if (currentCollectionId === c.id) currentCollectionId = null;
         await loadCollections();
         loadGames();
     } catch (err) {
-        alert('Errore di rete: ' + err.message);
+        alert('Network error: ' + err.message);
     }
 }
 
@@ -326,7 +326,7 @@ let assignGameId = null;
 
 async function openAssignDialog(gameId) {
     assignGameId = gameId;
-    assignList.innerHTML = '<li class="muted">Caricamento…</li>';
+    assignList.innerHTML = '<li class="muted">Loading…</li>';
     assignEmpty.classList.add('hidden');
     if (typeof assignDialog.showModal === 'function') assignDialog.showModal();
     else assignDialog.setAttribute('open', '');
@@ -337,7 +337,7 @@ async function openAssignDialog(gameId) {
         const memberships = memRes.ok ? await memRes.json() : [];
         renderAssignList(memberships);
     } catch (err) {
-        assignList.innerHTML = `<li class="muted">Errore: ${err.message}</li>`;
+        assignList.innerHTML = `<li class="muted">Error: ${err.message}</li>`;
     }
 }
 function closeAssignDialog() {
@@ -387,7 +387,7 @@ function renderAssignList(memberships) {
                 if (currentCollectionId === c.id) loadGames();
             } catch (err) {
                 input.checked = !input.checked; // revert
-                alert('Errore: ' + err.message);
+                alert('Error: ' + err.message);
             } finally {
                 input.disabled = false;
             }
@@ -442,7 +442,7 @@ async function deleteGame(row) {
     try {
         const res = await fetch(`/api/games/${row.id}`, { method: 'DELETE' });
         if (!res.ok && res.status !== 204) {
-            alert('Errore: ' + await res.text());
+            alert('Error: ' + await res.text());
             return;
         }
         // Drop the row locally and re-render. Also refresh collection counts
@@ -451,7 +451,7 @@ async function deleteGame(row) {
         renderRows();
         await loadCollections();
     } catch (err) {
-        alert('Errore di rete: ' + err.message);
+        alert('Network error: ' + err.message);
     }
 }
 
@@ -505,16 +505,16 @@ document.getElementById('import-cancel').addEventListener('click', closeImportDi
 importSubmit.addEventListener('click', async () => {
     const file = importFile.files && importFile.files[0];
     if (!file) {
-        importStatus.textContent = 'Scegli un file .pgn o .zip.';
+        importStatus.textContent = 'Pick a .pgn or .zip file.';
         return;
     }
     const lower = file.name.toLowerCase();
     if (!lower.endsWith('.pgn') && !lower.endsWith('.zip')) {
-        importStatus.textContent = 'Formato non supportato (serve .pgn o .zip).';
+        importStatus.textContent = 'Unsupported format (need .pgn or .zip).';
         return;
     }
     importSubmit.disabled = true;
-    importStatus.textContent = `Caricamento ${file.name}…`;
+    importStatus.textContent = `Uploading ${file.name}…`;
     try {
         const headers = {
             'Content-Type': 'application/octet-stream',
@@ -529,15 +529,15 @@ importSubmit.addEventListener('click', async () => {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            importStatus.textContent = `Errore: ${data.detail || res.status}`;
+            importStatus.textContent = `Error: ${data.detail || res.status}`;
             importSubmit.disabled = false;
             return;
         }
         const parts = [];
-        if (data.errors && data.errors.length) parts.push(`${data.errors.length} errori`);
-        if (data.warnings && data.warnings.length) parts.push(`${data.warnings.length} con avvisi`);
+        if (data.errors && data.errors.length) parts.push(`${data.errors.length} errors`);
+        if (data.warnings && data.warnings.length) parts.push(`${data.warnings.length} with warnings`);
         const suffix = parts.length ? ` · ${parts.join(' · ')}` : '';
-        importStatus.textContent = `Importate ${data.imported}/${data.seen} partite${suffix}.`;
+        importStatus.textContent = `Imported ${data.imported}/${data.seen} games${suffix}.`;
 
         // Switch the source filter to "pgn-import" so the user actually sees
         // what they just imported — the PGN dates can be older than recent
@@ -556,7 +556,7 @@ importSubmit.addEventListener('click', async () => {
             importSubmit.disabled = false;
         }
     } catch (err) {
-        importStatus.textContent = `Errore di rete: ${err.message}`;
+        importStatus.textContent = `Network error: ${err.message}`;
         importSubmit.disabled = false;
     }
 });
@@ -598,13 +598,13 @@ document.getElementById('btn-bulk-clear').addEventListener('click', () => {
 
 // --- bulk analyze + analyze-all ---
 // Reuses the existing POST /api/games/batch-analyze + polling endpoint.
-// Selection vuota → "tutte non analizzate" via only_missing=true; selezione
-// non-vuota → only quei game_ids. The banner up top streams progress; the
+// Empty selection → "all not-yet-analyzed" via only_missing=true; non-empty
+// selection → only those game_ids. The banner up top streams progress; the
 // rows themselves auto-refresh when the batch completes.
 let _analyzeBannerPolling = false;
 const analyzeBanner = document.getElementById('analyze-banner');
 
-// Light inline styling for the always-visible "Analizza tutte" toolbar.
+// Light inline styling for the always-visible "Analyze all" toolbar.
 // Avoids touching the shared style.css that another agent is iterating on.
 (() => {
     if (document.getElementById('games-toolbar-style')) return;
@@ -719,7 +719,7 @@ const bulkDeleteDialog = document.getElementById('bulk-delete-dialog');
 document.getElementById('btn-bulk-delete').addEventListener('click', () => {
     if (!selectedIds.size) return;
     document.getElementById('bulk-delete-count').textContent =
-        `${selectedIds.size} ${selectedIds.size === 1 ? 'partita' : 'partite'}`;
+        `${selectedIds.size} ${selectedIds.size === 1 ? 'game' : 'games'}`;
     bulkDeleteDialog.showModal();
 });
 document.getElementById('bulk-delete-cancel').addEventListener('click', () => bulkDeleteDialog.close());
@@ -728,7 +728,7 @@ document.getElementById('bulk-delete-cancel-x').addEventListener('click', () => 
 document.getElementById('bulk-delete-confirm').addEventListener('click', async () => {
     const confirmBtn = document.getElementById('bulk-delete-confirm');
     confirmBtn.disabled = true;
-    confirmBtn.textContent = 'Elimino…';
+    confirmBtn.textContent = 'Deleting…';
     try {
         const ids = Array.from(selectedIds);
         const res = await fetch('/api/games/bulk-delete', {
@@ -737,17 +737,17 @@ document.getElementById('bulk-delete-confirm').addEventListener('click', async (
             body: JSON.stringify({ ids }),
         });
         if (!res.ok) {
-            alert('Errore: ' + (await res.text()));
+            alert('Error: ' + (await res.text()));
             return;
         }
         selectedIds.clear();
         await Promise.all([loadCollections(), loadGames()]);
         bulkDeleteDialog.close();
     } catch (err) {
-        alert('Errore di rete: ' + err.message);
+        alert('Network error: ' + err.message);
     } finally {
         confirmBtn.disabled = false;
-        confirmBtn.textContent = 'Elimina';
+        confirmBtn.textContent = 'Delete';
     }
 });
 
@@ -758,7 +758,7 @@ const bulkAssignDialog = document.getElementById('bulk-assign-dialog');
 document.getElementById('btn-bulk-assign').addEventListener('click', async () => {
     if (!selectedIds.size) return;
     document.getElementById('bulk-assign-count').textContent =
-        `${selectedIds.size} ${selectedIds.size === 1 ? 'partita selezionata' : 'partite selezionate'}`;
+        `${selectedIds.size} ${selectedIds.size === 1 ? 'game selected' : 'games selected'}`;
     await renderBulkAssignList();
     bulkAssignDialog.showModal();
 });
@@ -780,7 +780,7 @@ async function renderBulkAssignList() {
         li.innerHTML = `
             <button type="button" class="assign-pick" data-id="${c.id}">
                 <span class="assign-name">${escapeHtml(c.name)}</span>
-                <span class="assign-count muted small">${c.game_count} partite</span>
+                <span class="assign-count muted small">${c.game_count} games</span>
             </button>
         `;
         li.querySelector('.assign-pick').addEventListener('click', async () => {
@@ -801,10 +801,10 @@ async function renderBulkAssignList() {
                 // Quick toast via the games-meta line (cheap feedback channel).
                 const meta = document.getElementById('games-meta');
                 const orig = meta.textContent;
-                meta.textContent = `→ aggiunte ${data.added} in "${c.name}"${data.skipped_existing ? ` (${data.skipped_existing} già presenti)` : ''}`;
+                meta.textContent = `→ added ${data.added} to "${c.name}"${data.skipped_existing ? ` (${data.skipped_existing} already there)` : ''}`;
                 setTimeout(() => { if (meta.textContent.startsWith('→')) meta.textContent = orig; }, 3500);
             } catch (err) {
-                alert('Errore: ' + err.message);
+                alert('Error: ' + err.message);
                 btn.disabled = false;
             }
         });

@@ -65,7 +65,7 @@ async function applyEngineGating($engine, $hint, onChange) {
         const ok = !!status[needs];
         opt.disabled = !ok;
         if (!ok) {
-            opt.textContent = opt.textContent.replace(/ \(non installato\)$/, '') + ' (non installato)';
+            opt.textContent = opt.textContent.replace(/ \(not installed\)$/, '') + ' (not installed)';
             missing.push(needs);
         }
     }
@@ -77,8 +77,8 @@ async function applyEngineGating($engine, $hint, onChange) {
     if (missing.length) {
         $hint.style.display = '';
         $hint.innerHTML =
-            `${missing.map(m => m === 'maia' ? 'Maia' : 'Leela').join(' / ')} non installati. ` +
-            `<a href="https://github.com/daenaihax/gambit#engine-pack" target="_blank" rel="noreferrer">Come abilitarli</a>.`;
+            `${missing.map(m => m === 'maia' ? 'Maia' : 'Leela').join(' / ')} not installed. ` +
+            `<a href="https://github.com/daenaihax/gambit#engine-pack" target="_blank" rel="noreferrer">How to enable them</a>.`;
     }
 }
 

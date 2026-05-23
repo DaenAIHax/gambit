@@ -19,7 +19,7 @@ function applyCoachAvailability() {
         if (!btn) continue;
         if (!coachAvailable) {
             btn.disabled = true;
-            btn.title = coachUnavailableReason || 'Coach LLM non configurato';
+            btn.title = coachUnavailableReason || 'Coach LLM not configured';
         } else {
             // Restore the original informative title (or strip the warning).
             btn.title = btn.dataset.origTitle || '';
@@ -355,9 +355,9 @@ async function loadMoves(gameId) {
 }
 
 // Show-hint affordance — Chess.com style. Three states cycle on click:
-//   1) idle     → fetch Stockfish best move, highlight from-square, label "Mostra freccia"
-//   2) piece    → also draw the from→to arrow, label "Nascondi suggerimento"
-//   3) arrow    → clear shapes, back to idle ("Mostra suggerimento")
+//   1) idle     → fetch Stockfish best move, highlight from-square, label "Show arrow"
+//   2) piece    → also draw the from→to arrow, label "Hide hint"
+//   3) arrow    → clear shapes, back to idle ("Show hint")
 // Auto-resets to idle on every state refresh (i.e. after a move plays).
 let hintState = 'idle';
 let hintMove = null;  // { from_square, to_square, san } from /hint endpoint
@@ -723,7 +723,7 @@ refreshEngineUI();
                     const label = radio.closest('label');
                     if (label) {
                         label.style.opacity = '0.5';
-                        label.title = `${eng[0].toUpperCase() + eng.slice(1)} non installato — vedi README "Engine pack"`;
+                        label.title = `${eng[0].toUpperCase() + eng.slice(1)} not installed — see README "Engine pack"`;
                     }
                 }
                 missing.push(eng);
@@ -743,8 +743,8 @@ refreshEngineUI();
                 hint.id = 'engine-pack-hint';
                 hint.style.cssText = 'font-size:0.72rem;color:var(--muted);padding:0.2rem 0;';
                 hint.innerHTML =
-                    `${missing.map(m => m[0].toUpperCase() + m.slice(1)).join(' / ')} non installati. ` +
-                    `<a href="https://github.com/daenaihax/gambit#engine-pack" target="_blank" rel="noreferrer" style="color:var(--accent);text-decoration:none;">Come abilitarli</a>`;
+                    `${missing.map(m => m[0].toUpperCase() + m.slice(1)).join(' / ')} not installed. ` +
+                    `<a href="https://github.com/daenaihax/gambit#engine-pack" target="_blank" rel="noreferrer" style="color:var(--accent);text-decoration:none;">How to enable them</a>`;
                 engineRow.insertAdjacentElement('afterend', hint);
             }
         }
