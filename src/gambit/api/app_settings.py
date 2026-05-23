@@ -117,6 +117,12 @@ def put_llm_settings(req: LLMSettingsRequest, db: DbSession = Depends(get_db)):
     return get_llm_settings(db)
 
 
+class LLMTestRequest(BaseModel):
+    provider: Literal["anthropic", "gemini", "openai", "ollama"] | None = None
+    api_key: str | None = None
+    model: str | None = None
+
+
 class LLMTestResponse(BaseModel):
     ok: bool
     model: str
@@ -125,21 +131,57 @@ class LLMTestResponse(BaseModel):
 
 
 @router.post("/llm/test", response_model=LLMTestResponse)
-def test_llm():
-    """Round-trip a tiny prompt against the active provider. Useful to
-    verify the API key works before relying on it during a real game."""
-    router_obj = get_llm_router()
-    try:
-        text = router_obj.generate(
-            [
-                {"role": "system", "content": "Reply with exactly: PONG"},
-                {"role": "user", "content": "ping"},
-            ],
-            temperature=0.0,
-            max_tokens=10,
-        )
-        return LLMTestResponse(ok=True, model=router_obj.model_name, sample=text[:120])
-    except Exception as exc:
+def test_llm(
+    req: LLMTestRequest | None = None,
+    db: DbSession = Depends(get_db),
+):
+    """Round-trip a tiny prompt to verify the supplied config works.
+
+    If a body is provided, tests exactly that (provider, model, api_key)
+    combo against the live API — without persisting or swapping the
+    active router. Empty `api_key` falls back to the saved one *only*
+    when `provider` matches what's already saved (so switching provider
+    in the UI never accidentally tests with the wrong key).
+
+    Without a body, tests whatever the in-memory router currently holds
+    (legacy path; kept for backward compat).
+    """
+    if req is None or req.provider is None:
+        router_obj = get_llm_router()
+        try:
+            text = router_obj.generate(_PING_MESSAGES, temperature=0.0, max_tokens=10)
+            return LLMTestResponse(ok=True, model=router_obj.model_name, sample=text[:120])
+        except Exception as exc:
+            return LLMTestResponse(
+                ok=False, model=router_obj.model_name, error=str(exc)[:300]
+            )
+
+    existing = _load_setting(db)
+    api_key = req.api_key or (
+        existing.get("api_key") if req.provider == existing.get("provider") else None
+    )
+    model = req.model or LLM_DEFAULT_MODELS[req.provider]
+
+    if req.provider != "ollama" and not api_key:
         return LLMTestResponse(
-            ok=False, model=router_obj.model_name, error=str(exc)[:300]
+            ok=False,
+            model=model,
+            error=f"{req.provider}: serve una API key per testare la connessione.",
         )
+
+    try:
+        client = make_llm_client(req.provider, api_key=api_key, model=model)
+    except Exception as exc:
+        return LLMTestResponse(ok=False, model=model, error=f"client build failed: {exc}")
+
+    try:
+        text = client.generate(_PING_MESSAGES, temperature=0.0, max_tokens=10)
+        return LLMTestResponse(ok=True, model=client.model_name, sample=text[:120])
+    except Exception as exc:
+        return LLMTestResponse(ok=False, model=client.model_name, error=str(exc)[:300])
+
+
+_PING_MESSAGES = [
+    {"role": "system", "content": "Reply with exactly: PONG"},
+    {"role": "user", "content": "ping"},
+]

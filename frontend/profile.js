@@ -11,7 +11,7 @@ function fmtNum(v, digits = 1) {
 function fmtDate(iso) {
     if (!iso) return '—';
     const d = new Date(iso);
-    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
+    return d.toLocaleDateString('it-IT', { year: 'numeric', month: 'short', day: '2-digit' });
 }
 
 let openingsRows = [];
@@ -54,7 +54,7 @@ function renderRows() {
     const tbody = document.getElementById('opening-tbody');
     tbody.innerHTML = '';
     if (!openingsRows.length) {
-        tbody.innerHTML = '<tr><td colspan="10" class="muted">No finished games yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="muted">Nessuna partita conclusa ancora.</td></tr>';
         return;
     }
     for (const r of openingsRows) {
@@ -109,11 +109,11 @@ async function loadQualityElo() {
         const data = await res.json();
 
         if (data.estimated_rating == null) {
-            value.textContent = 'N/A';
+            value.textContent = 'N/D';
             if (data.user_n_moves === 0) {
-                detail.textContent = 'No analyzed user moves yet — run batch-analyze on your games first.';
+                detail.textContent = 'Nessuna mossa analizzata ancora — lancia prima batch-analyze sulle tue partite.';
             } else if (!data.all_bands || data.all_bands.length === 0) {
-                detail.textContent = 'No ELO baselines loaded — run lichess-baseline ingest first.';
+                detail.textContent = 'Nessuna baseline ELO caricata — lancia prima l’ingest lichess-baseline.';
             } else {
                 detail.textContent = data.interpolation;
             }
@@ -125,16 +125,16 @@ async function loadQualityElo() {
         const meanText = data.user_mean_cp_loss != null ? `${data.user_mean_cp_loss.toFixed(1)} cp` : '—';
         let bracketText = '';
         if (data.bracket_lower && data.bracket_upper) {
-            bracketText = ` · between ${data.bracket_lower.rating_band} (mean ${data.bracket_lower.mean_cp_loss.toFixed(0)}cp) and ${data.bracket_upper.rating_band} (mean ${data.bracket_upper.mean_cp_loss.toFixed(0)}cp)`;
+            bracketText = ` · tra ${data.bracket_lower.rating_band} (media ${data.bracket_lower.mean_cp_loss.toFixed(0)}cp) e ${data.bracket_upper.rating_band} (media ${data.bracket_upper.mean_cp_loss.toFixed(0)}cp)`;
         } else if (data.interpolation === 'lower-bound') {
-            bracketText = ' · clamped to weakest band';
+            bracketText = ' · clamp alla banda più debole';
         } else if (data.interpolation === 'upper-bound') {
-            bracketText = ' · clamped to strongest band';
+            bracketText = ' · clamp alla banda più forte';
         }
-        detail.textContent = `Weighted ${meanText} across ${moves} moves${bracketText}.`;
+        detail.textContent = `Media pesata ${meanText} su ${moves} mosse${bracketText}.`;
     } catch (err) {
         value.textContent = '—';
-        detail.textContent = `Error: ${err.message}`;
+        detail.textContent = `Errore: ${err.message}`;
     }
 }
 
@@ -148,21 +148,21 @@ async function loadPerformanceElo() {
         const data = await res.json();
 
         if (data.final_rating == null || !data.history.length) {
-            value.textContent = 'N/A';
-            detail.textContent = 'No games with both result and opponent rating yet.';
+            value.textContent = 'N/D';
+            detail.textContent = 'Nessuna partita con risultato e rating avversario ancora.';
             meta.textContent = '';
             renderChart([]);
             return;
         }
         value.textContent = data.final_rating.toString();
-        detail.textContent = `${data.n_games} games · ${data.n_wins}W ${data.n_draws}D ${data.n_losses}L · started at ${data.initial_rating.toFixed(0)}`;
+        detail.textContent = `${data.n_games} partite · ${data.n_wins}V ${data.n_draws}P ${data.n_losses}S · partito da ${data.initial_rating.toFixed(0)}`;
         const minR = Math.min(...data.history.map(p => p.rating_after));
         const maxR = Math.max(...data.history.map(p => p.rating_after));
-        meta.textContent = `range ${Math.round(minR)} – ${Math.round(maxR)} · ${data.history.length} updates`;
+        meta.textContent = `range ${Math.round(minR)} – ${Math.round(maxR)} · ${data.history.length} aggiornamenti`;
         renderChart(data.history);
     } catch (err) {
         value.textContent = '—';
-        detail.textContent = `Error: ${err.message}`;
+        detail.textContent = `Errore: ${err.message}`;
     }
 }
 
@@ -249,7 +249,7 @@ async function loadOpenings() {
         if (!res.ok) throw new Error(await res.text());
         openingsRows = await res.json();
         if (!openingsRows.length) {
-            tbody.innerHTML = '<tr><td colspan="10" class="muted">No finished games yet.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" class="muted">Nessuna partita conclusa ancora.</td></tr>';
             meta.textContent = '';
             return;
         }
@@ -258,24 +258,24 @@ async function loadOpenings() {
         const totalLosses = openingsRows.reduce((s, r) => s + r.losses, 0);
         const totalDraws = openingsRows.reduce((s, r) => s + r.draws, 0);
         const withCpl = openingsRows.filter(r => r.mean_user_cp_loss != null).length;
-        meta.textContent = `${openingsRows.length} unique openings · ${totalGames} games · ${totalWins}W ${totalDraws}D ${totalLosses}L · ${withCpl}/${openingsRows.length} have cp_loss · click headers to sort`;
+        meta.textContent = `${openingsRows.length} aperture distinte · ${totalGames} partite · ${totalWins}V ${totalDraws}P ${totalLosses}S · ${withCpl}/${openingsRows.length} con cp_loss · clic sull’intestazione per ordinare`;
         sortRows();
         renderRows();
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="10" class="muted">Error: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" class="muted">Errore: ${err.message}</td></tr>`;
     }
 }
 
 async function refreshAll() {
     const btn = document.getElementById('btn-refresh');
     btn.disabled = true;
-    btn.textContent = 'Refreshing…';
+    btn.textContent = 'Aggiornamento…';
     try {
         await fetch('/api/profile/refresh', { method: 'POST' });
         await Promise.all([loadQualityElo(), loadPerformanceElo(), loadOpenings()]);
     } finally {
         btn.disabled = false;
-        btn.textContent = 'Refresh aggregates';
+        btn.textContent = 'Aggiorna dati';
     }
 }
 

@@ -1295,6 +1295,52 @@ def coach_hint(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
     )
 
 
+# --- Show-hint (Chess.com style): Stockfish best move for current position --
+
+class HintMoveResponse(BaseModel):
+    from_square: str   # e.g. "e2"
+    to_square: str     # e.g. "e4"
+    uci: str           # e.g. "e2e4"
+    san: str           # e.g. "e4"
+    eval_cp: int | None
+    eval_mate: int | None
+    depth: int
+
+
+@router.get("/{game_id}/hint", response_model=HintMoveResponse)
+def show_hint_move(game_id: uuid.UUID):
+    """Stockfish best move for the current live position.
+
+    Deterministic, no LLM. Powers the progressive 'Show hint' affordance
+    in the in-game sidebar (piece highlight → arrow).
+    """
+    sess = session_module.get(game_id)
+    if sess is None:
+        raise HTTPException(404, "no live session for this game")
+    with sess.lock:
+        if sess.board.is_game_over(claim_draw=True):
+            raise HTTPException(409, "game is over")
+        if not sess.board.legal_moves:
+            raise HTTPException(409, "no legal moves")
+        eval_data = analyze_position(
+            sess.analyzer, sess.board, depth=ANALYZER_DEPTH
+        )
+        best_uci = eval_data.get("best_move_uci")
+        if not best_uci:
+            raise HTTPException(500, "engine returned no best move")
+        move = chess.Move.from_uci(best_uci)
+        san = sess.board.san(move)
+    return HintMoveResponse(
+        from_square=best_uci[:2],
+        to_square=best_uci[2:4],
+        uci=best_uci,
+        san=san,
+        eval_cp=eval_data.get("eval_cp"),
+        eval_mate=eval_data.get("eval_mate"),
+        depth=eval_data.get("depth", ANALYZER_DEPTH),
+    )
+
+
 # --- on-demand in-game coach: idea / help / deep position analysis ----------
 
 # Defaults for the 3 buttons. Idea & help share the same engine pass; deep

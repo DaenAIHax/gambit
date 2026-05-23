@@ -4,35 +4,74 @@
 
 function build() {
   const api = window.gambitPieceSets;
-  if (!api) return; // settings.js still loading; defer will keep order, but guard anyway.
+  if (!api) return;
 
   const grid = document.getElementById('piece-set-grid');
-  if (!grid) return;
-  grid.innerHTML = '';
+  const toggle = document.getElementById('piece-set-toggle');
+  if (!grid || !toggle) return;
 
   let current = api.getCurrent();
 
-  for (const s of api.PIECE_SETS) {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'piece-card' + (s.id === current ? ' is-active' : '');
-    card.dataset.setId = s.id;
-    card.innerHTML = `
+  function setById(id) {
+    return api.PIECE_SETS.find(s => s.id === id) || api.PIECE_SETS[0];
+  }
+
+  function renderToggle() {
+    const s = setById(current);
+    toggle.innerHTML = `
       <div class="piece-thumb">
         <div class="piece-sq light"><img src="/static/pieces/${s.id}/wK.${s.ext}" alt=""></div>
         <div class="piece-sq dark"><img src="/static/pieces/${s.id}/bK.${s.ext}" alt=""></div>
       </div>
-      <div class="piece-name">${s.label}</div>
+      <div class="piece-current-meta">
+        <div class="piece-current-label">${s.label}</div>
+        <div class="piece-current-hint">clic per cambiare</div>
+      </div>
+      <div class="piece-current-chevron" aria-hidden="true">▾</div>
     `;
-    card.addEventListener('click', () => {
-      api.setCurrent(s.id);
-      current = s.id;
-      grid.querySelectorAll('.piece-card').forEach(c =>
-        c.classList.toggle('is-active', c.dataset.setId === s.id)
-      );
-    });
-    grid.appendChild(card);
   }
+
+  function renderGrid() {
+    grid.innerHTML = '';
+    for (const s of api.PIECE_SETS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'piece-card' + (s.id === current ? ' is-active' : '');
+      card.dataset.setId = s.id;
+      card.innerHTML = `
+        <div class="piece-thumb">
+          <div class="piece-sq light"><img src="/static/pieces/${s.id}/wK.${s.ext}" alt=""></div>
+          <div class="piece-sq dark"><img src="/static/pieces/${s.id}/bK.${s.ext}" alt=""></div>
+        </div>
+        <div class="piece-name">${s.label}</div>
+      `;
+      card.addEventListener('click', () => {
+        api.setCurrent(s.id);
+        current = s.id;
+        renderToggle();
+        renderGrid();
+        closeGrid();
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  function openGrid() {
+    grid.classList.remove('hidden');
+    toggle.setAttribute('aria-expanded', 'true');
+  }
+  function closeGrid() {
+    grid.classList.add('hidden');
+    toggle.setAttribute('aria-expanded', 'false');
+  }
+
+  toggle.addEventListener('click', () => {
+    if (grid.classList.contains('hidden')) openGrid();
+    else closeGrid();
+  });
+
+  renderToggle();
+  renderGrid();
 }
 
 function buildPresetPicker() {
@@ -152,7 +191,18 @@ async function buildLLMSettings() {
     btnTest.disabled = true;
     status.textContent = 'Testing…';
     try {
-      const res = await fetch('/api/settings/llm/test', { method: 'POST' });
+      // Test what's CURRENTLY in the form (not the saved/active config) so
+      // the user can validate a key before saving.
+      const body = {
+        provider: providerSel.value,
+        model: modelInput.value || null,
+        api_key: keyInput.value || null,
+      };
+      const res = await fetch('/api/settings/llm/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
       const data = await res.json();
       if (data.ok) {
         status.textContent = `OK (${data.model}): "${(data.sample || '').replace(/\s+/g, ' ')}"`;

@@ -2,6 +2,45 @@ import { Chessground } from 'https://esm.sh/chessground@9.0.4';
 
 let cg = null;
 let state = null; // last GameStateResponse from server
+let coachAvailable = true; // overwritten by /api/coach/status on init
+let coachUnavailableReason = '';
+
+// IDs of buttons that hit the LLM. When the coach isn't really wired
+// (MockLLMClient fallback), these stay disabled with an explanatory tooltip.
+// Only `Analyze position` is LLM-driven in-game now; `Show hint` runs on
+// Stockfish, and the post-game `Get coach review` lives on /games/{id}.
+const COACH_BTN_IDS = ['btn-analyze-pos'];
+
+function applyCoachAvailability() {
+    const banner = document.getElementById('coach-status-banner');
+    if (banner) banner.classList.toggle('hidden', coachAvailable);
+    for (const id of COACH_BTN_IDS) {
+        const btn = document.getElementById(id);
+        if (!btn) continue;
+        if (!coachAvailable) {
+            btn.disabled = true;
+            btn.title = coachUnavailableReason || 'Coach LLM non configurato';
+        } else {
+            // Restore the original informative title (or strip the warning).
+            btn.title = btn.dataset.origTitle || '';
+        }
+    }
+}
+
+async function fetchCoachStatus() {
+    try {
+        const res = await fetch('/api/coach/status');
+        if (!res.ok) return;
+        const data = await res.json();
+        coachAvailable = !!data.available;
+        coachUnavailableReason = data.reason || '';
+    } catch (_err) {
+        // Network blip — assume available so we don't false-positive.
+        coachAvailable = true;
+    } finally {
+        applyCoachAvailability();
+    }
+}
 
 const PROMO_PIECES = ['q', 'r', 'b', 'n'];
 
@@ -96,44 +135,41 @@ function applyState(s) {
 // eval from the latest state and paints a vertical bar (white at bottom,
 // black at top), with a numeric label.
 function renderEvalBar(s) {
-    const bar = document.getElementById('eval-bar');
-    const whiteRect = document.getElementById('eval-bar-white');
-    const label = document.getElementById('eval-bar-label');
-    if (!bar || bar.classList.contains('hidden')) return;
+    const wrap = document.getElementById('eval-bar-wrap');
+    const fill = document.getElementById('eval-bar-fill');
+    const label = document.getElementById('eval-label');
+    if (!wrap || wrap.classList.contains('hidden')) return;
 
     let whitePct;     // 0 = full black, 100 = full white
     let labelText;
     if (s.current_eval_mate != null) {
         whitePct = s.current_eval_mate > 0 ? 100 : 0;
-        labelText = `M${Math.abs(s.current_eval_mate)}`;
+        const sign = s.current_eval_mate > 0 ? '+' : '-';
+        labelText = `${sign}M${Math.abs(s.current_eval_mate)}`;
     } else if (s.current_eval_cp != null) {
         // squash with tanh-ish for visual stability; clamp at ±1000cp
         const cp = Math.max(-1000, Math.min(1000, s.current_eval_cp));
         const t = Math.tanh(cp / 400);  // -1..1
         whitePct = 50 + 50 * t;
-        labelText = (cp / 100).toFixed(1);
+        const v = s.current_eval_cp / 100;
+        labelText = (v >= 0 ? '+' : '') + v.toFixed(2);
     } else {
         whitePct = 50;
         labelText = '—';
     }
-    const y = 100 - whitePct;
-    whiteRect.setAttribute('y', y.toFixed(2));
-    whiteRect.setAttribute('height', whitePct.toFixed(2));
-    // keep label on the side opposite the dominant color, so it stays readable
-    label.setAttribute('y', whitePct > 50 ? '8' : '92');
-    label.setAttribute('fill', whitePct > 50 ? '#222' : '#ccc');
+    fill.style.height = whitePct.toFixed(2) + '%';
     label.textContent = labelText;
 }
 
 function toggleEvalBar() {
-    const bar = document.getElementById('eval-bar');
+    const wrap = document.getElementById('eval-bar-wrap');
     const btn = document.getElementById('btn-eval-toggle');
-    const showing = !bar.classList.contains('hidden');
+    const showing = !wrap.classList.contains('hidden');
     if (showing) {
-        bar.classList.add('hidden');
+        wrap.classList.add('hidden');
         btn.textContent = 'Show eval bar';
     } else {
-        bar.classList.remove('hidden');
+        wrap.classList.remove('hidden');
         btn.textContent = 'Hide eval bar';
         if (state) renderEvalBar(state);
     }
@@ -146,20 +182,11 @@ function setGameMode(mode /* 'pre' | 'in' */) {
 
 function resetTools() {
     document.getElementById('btn-analyze').disabled = true;
-    document.getElementById('btn-review').disabled = true;
     const coachOut = document.getElementById('coach-output');
     coachOut.textContent = '';
     coachOut.classList.add('hidden');
     document.getElementById('tools-status').textContent = '';
-    const review = document.getElementById('review');
-    review.textContent = '';
-    review.classList.add('hidden');
-    const hint = document.getElementById('hint');
-    hint.textContent = '';
-    hint.classList.add('hidden');
-    const btnHint = document.getElementById('btn-hint');
-    btnHint.classList.add('hidden');
-    btnHint.disabled = true;
+    resetHint();
     const movesDetail = document.getElementById('moves-detail');
     movesDetail.classList.add('hidden');
     document.getElementById('moves-list').innerHTML = '';
@@ -203,16 +230,90 @@ async function loadMoves(gameId) {
     }
 }
 
+// Show-hint affordance — Chess.com style. Three states cycle on click:
+//   1) idle     → fetch Stockfish best move, highlight from-square, label "Mostra freccia"
+//   2) piece    → also draw the from→to arrow, label "Nascondi suggerimento"
+//   3) arrow    → clear shapes, back to idle ("Mostra suggerimento")
+// Auto-resets to idle on every state refresh (i.e. after a move plays).
+let hintState = 'idle';
+let hintMove = null;  // { from_square, to_square, san } from /hint endpoint
+
+function setHintLabel(label) {
+    const btn = document.getElementById('btn-hint');
+    if (btn) btn.textContent = label;
+}
+
+function drawHintShapes(shapes) {
+    if (!cg) return;
+    if (typeof cg.setAutoShapes === 'function') cg.setAutoShapes(shapes);
+    else cg.set({ drawable: { autoShapes: shapes } });
+}
+
+function resetHint() {
+    hintState = 'idle';
+    hintMove = null;
+    drawHintShapes([]);
+    setHintLabel('Mostra suggerimento');
+    const btn = document.getElementById('btn-hint');
+    if (btn) btn.disabled = false;
+}
+
 function updateHintButton(s) {
     const btn = document.getElementById('btn-hint');
-    if (s.coach_hint_available) {
-        btn.classList.remove('hidden');
-        btn.disabled = false;
-        const cp = s.last_user_cp_loss;
-        btn.textContent = cp != null ? `Show hint (lost ~${cp}cp)` : 'Show hint';
-    } else {
-        btn.classList.add('hidden');
+    if (!btn) return;
+    if (s && (s.is_game_over || !s.user_to_move)) {
         btn.disabled = true;
+        resetHint();
+        btn.disabled = true;
+    } else {
+        btn.disabled = false;
+        resetHint();
+    }
+}
+
+async function showHint() {
+    if (!state) return;
+    const btn = document.getElementById('btn-hint');
+    const status = document.getElementById('tools-status');
+
+    if (hintState === 'arrow') {
+        // Third click: hide everything, back to idle.
+        resetHint();
+        status.textContent = '';
+        return;
+    }
+
+    if (hintState === 'piece' && hintMove) {
+        // Second click: add arrow on top of the highlight.
+        drawHintShapes([
+            { orig: hintMove.from_square, brush: 'green' },
+            { orig: hintMove.from_square, dest: hintMove.to_square, brush: 'green' },
+        ]);
+        hintState = 'arrow';
+        setHintLabel('Nascondi suggerimento');
+        return;
+    }
+
+    // First click: ask backend for the best move.
+    btn.disabled = true;
+    setHintLabel('Calcolo…');
+    status.textContent = '';
+    try {
+        const res = await fetch(`/api/games/${state.id}/hint`);
+        if (!res.ok) {
+            status.textContent = 'Hint failed: ' + (await res.text());
+            setHintLabel('Mostra suggerimento');
+            return;
+        }
+        hintMove = await res.json();
+        drawHintShapes([{ orig: hintMove.from_square, brush: 'green' }]);
+        hintState = 'piece';
+        setHintLabel('Mostra freccia');
+    } catch (err) {
+        status.textContent = 'Hint network error: ' + err.message;
+        setHintLabel('Mostra suggerimento');
+    } finally {
+        btn.disabled = false;
     }
 }
 
@@ -263,7 +364,7 @@ function mountPreGameBoard() {
     el.textContent = 'Move a piece to start playing';
     el.className = 'status';
     // hide eval bar between games
-    document.getElementById('eval-bar').classList.add('hidden');
+    document.getElementById('eval-bar-wrap').classList.add('hidden');
     document.getElementById('btn-eval-toggle').textContent = 'Show eval bar';
 }
 
@@ -429,7 +530,6 @@ async function pollAnalysisStatus(gameId) {
             setTimeout(() => pollAnalysisStatus(gameId), 2000);
         } else if (data.status === 'completed') {
             status.textContent = `Analyzed ${data.total_positions} positions ✓`;
-            document.getElementById('btn-review').disabled = false;
             document.getElementById('btn-analyze').disabled = false;
             if (state) loadMoves(state.id);
         } else if (data.status === 'failed') {
@@ -445,55 +545,7 @@ async function pollAnalysisStatus(gameId) {
     }
 }
 
-async function getReview() {
-    if (!state) return;
-    const gameId = state.id;
-    const btn = document.getElementById('btn-review');
-    const status = document.getElementById('tools-status');
-    btn.disabled = true;
-    status.textContent = 'Generating review…';
-
-    let res = await fetch(`/api/games/${gameId}/review`);
-    if (res.status === 404) {
-        res = await fetch(`/api/games/${gameId}/review`, { method: 'POST' });
-    }
-    if (!res.ok) {
-        status.textContent = 'Review failed: ' + await res.text();
-        btn.disabled = false;
-        return;
-    }
-    const data = await res.json();
-    status.textContent = `Review ready (${data.model})`;
-    const box = document.getElementById('review');
-    box.textContent = data.review;
-    box.classList.remove('hidden');
-    btn.disabled = false;
-}
-
-async function showHint() {
-    if (!state) return;
-    const gameId = state.id;
-    const btn = document.getElementById('btn-hint');
-    const status = document.getElementById('tools-status');
-    btn.disabled = true;
-    status.textContent = 'Asking the coach…';
-    try {
-        const res = await fetch(`/api/games/${gameId}/coach/hint`, { method: 'POST' });
-        if (!res.ok) {
-            status.textContent = 'Hint failed: ' + await res.text();
-            btn.disabled = false;
-            return;
-        }
-        const data = await res.json();
-        status.textContent = `Hint (${data.model})`;
-        const box = document.getElementById('hint');
-        box.textContent = `${data.san_played} (~${data.cp_loss}cp loss):\n\n${data.hint}`;
-        box.classList.remove('hidden');
-    } catch (err) {
-        status.textContent = 'Hint network error: ' + err.message;
-        btn.disabled = false;
-    }
-}
+// (Coach review now lives on /games/{id} — see review.html / review.js.)
 
 // engine picker: toggle Stockfish vs Maia vs Leela rows
 const stockfishRow = document.getElementById('stockfish-strength-row');
@@ -586,13 +638,18 @@ document.getElementById('new-black').addEventListener('click', () => newGame('b'
     }
 })();
 document.getElementById('btn-analyze').addEventListener('click', startAnalysis);
-document.getElementById('btn-review').addEventListener('click', getReview);
 document.getElementById('btn-hint').addEventListener('click', showHint);
 document.getElementById('btn-eval-toggle').addEventListener('click', toggleEvalBar);
-document.getElementById('btn-idea').addEventListener('click', () => askCoach('idea', 'btn-idea', 'Suggerimento'));
-document.getElementById('btn-help').addEventListener('click', () => askCoach('help', 'btn-help', 'Aiuto'));
 document.getElementById('btn-analyze-pos').addEventListener('click', () => askCoach('analyze-position', 'btn-analyze-pos', 'Analyze position'));
 document.getElementById('btn-end-game').addEventListener('click', mountPreGameBoard);
+
+// Cache each coach button's original title so we can restore it after a
+// transient coach-off state, and kick off the availability probe.
+for (const id of COACH_BTN_IDS) {
+    const btn = document.getElementById(id);
+    if (btn && btn.title) btn.dataset.origTitle = btn.title;
+}
+fetchCoachStatus();
 
 // Generic on-demand coach call. `kind` is the route segment after `/coach/`.
 async function askCoach(kind, btnId, label) {
@@ -616,6 +673,6 @@ async function askCoach(kind, btnId, label) {
     } catch (err) {
         status.textContent = `${label} network error: ${err.message}`;
     } finally {
-        btn.disabled = false;
+        btn.disabled = !coachAvailable;
     }
 }

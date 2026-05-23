@@ -23,13 +23,54 @@ from gambit.coach import (
 )
 from gambit.engines import open_stockfish
 
-from .games import get_llm  # share the same LLM singleton wired by main.py
+from .games import get_llm, get_llm_router  # share the same LLM singleton wired by main.py
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 EXPLAIN_DEPTH = 18
+
+
+class CoachStatusResponse(BaseModel):
+    available: bool
+    provider: str
+    model: str
+    reason: str | None = None
+
+
+_PROVIDER_BY_CLIENT: dict[str, str] = {
+    "AnthropicClient": "anthropic",
+    "GeminiClient": "gemini",
+    "OpenAIClient": "openai",
+    "OllamaClient": "ollama",
+    "MockLLMClient": "mock",
+}
+
+
+@router.get("/status", response_model=CoachStatusResponse)
+def coach_status() -> CoachStatusResponse:
+    """Is the coach LLM actually wired to something usable?
+
+    Reads from the in-memory router (no DB). When the active client is
+    `MockLLMClient` the coach surfaces stub text, so the frontend should
+    disable LLM-triggering buttons and point the user to /settings.
+    """
+    router_obj = get_llm_router()
+    client = router_obj.inner
+    client_name = type(client).__name__
+    provider = _PROVIDER_BY_CLIENT.get(client_name, client_name.lower())
+    is_mock = client_name == "MockLLMClient"
+    return CoachStatusResponse(
+        available=not is_mock,
+        provider=provider,
+        model=router_obj.model_name,
+        reason=(
+            "Coach LLM non configurato. Vai in Impostazioni e aggiungi una "
+            "API key (Anthropic / Gemini / OpenAI) oppure avvia Ollama in locale."
+            if is_mock else None
+        ),
+    )
 
 
 class ExplainOpponentMoveRequest(BaseModel):

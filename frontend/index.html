@@ -30,19 +30,16 @@
             <div id="status" class="status">Move a piece to start playing</div>
             <div class="tools in-game-only">
                 <button id="btn-eval-toggle">Show eval bar</button>
-                <div class="coach-buttons">
-                    <button id="btn-idea" title="An idea or motif to look for, no move spoiler">Suggerimento</button>
-                    <button id="btn-help" title="The engine's preferred move plus why">Aiuto</button>
-                    <button id="btn-analyze-pos" title="Deep multi-paragraph analysis of the current position">Analyze position</button>
+                <button id="btn-hint" title="Evidenzia il pezzo da muovere, ripremi per vedere la freccia">Mostra suggerimento</button>
+                <button id="btn-analyze-pos" title="Analisi LLM strutturata della posizione corrente">Analyze position</button>
+                <div id="coach-status-banner" class="coach-status-banner hidden">
+                    Analyze position richiede una API key — <a href="/settings">configurala in Impostazioni</a>.
                 </div>
-                <button id="btn-hint" class="hidden" disabled>Show hint</button>
                 <button id="btn-analyze" disabled>Analyze game</button>
-                <button id="btn-review" disabled>Get coach review</button>
                 <button id="btn-end-game">End game · new game</button>
                 <div id="tools-status" class="tools-status"></div>
             </div>
             <pre id="coach-output" class="review hidden in-game-only"></pre>
-            <pre id="hint" class="review hidden in-game-only"></pre>
             <details id="moves-detail" class="moves-detail hidden in-game-only">
                 <summary>Move list <span id="moves-summary" class="muted"></span></summary>
                 <ol id="moves-list" class="moves-list"></ol>
@@ -51,15 +48,12 @@
                 <summary>PGN</summary>
                 <pre id="pgn" class="pgn"></pre>
             </details>
-            <pre id="review" class="review hidden in-game-only"></pre>
         </aside>
         <main class="board-wrap">
-            <svg id="eval-bar" class="eval-bar hidden" viewBox="0 0 12 100" preserveAspectRatio="none">
-                <rect x="0" y="0" width="12" height="100" class="eval-bar-bg-black"/>
-                <rect id="eval-bar-white" x="0" y="50" width="12" height="50" class="eval-bar-bg-white"/>
-                <line x1="0" x2="12" y1="50" y2="50" class="eval-bar-mid"/>
-                <text id="eval-bar-label" x="6" y="50" text-anchor="middle" class="eval-bar-label">0.0</text>
-            </svg>
+            <div id="eval-bar-wrap" class="eval-bar-wrap hidden">
+                <div id="eval-label" class="eval-label">—</div>
+                <div class="eval-bar"><div id="eval-bar-fill" class="eval-bar-fill"></div></div>
+            </div>
             <div id="board" class="cg-wrap"></div>
         </main>
     </div>

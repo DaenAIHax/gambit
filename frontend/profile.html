@@ -1,45 +1,48 @@
 <!doctype html>
-<html lang="en">
+<html lang="it">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>gambit · profile</title>
+    <title>gambit · profilo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap">
     <link rel="stylesheet" href="/static/style.css">
     <script src="/static/settings.js" defer></script>
 </head>
 <body>
     <div class="profile-page">
         <header class="profile-header">
-            <a href="/" class="back-link">← back to play</a>
-            <h1>Profile</h1>
+            <a href="/" class="back-link">← torna al gioco</a>
+            <h1>Profilo</h1>
             <nav class="page-tabs">
-                <a href="/profile" class="active">By opening</a>
-                <a href="/games">All games</a>
-                <a href="/explore">Explore</a>
-                <a href="/train">Train</a>
-                <a href="/puzzles">Puzzles</a>
-                <a href="/openings">Openings</a>
-                <a href="/settings">Settings</a>
+                <a href="/profile" class="active">Per apertura</a>
+                <a href="/games">Tutte le partite</a>
+                <a href="/explore">Esplora</a>
+                <a href="/train">Allenamento</a>
+                <a href="/puzzles">Puzzle</a>
+                <a href="/openings">Aperture</a>
+                <a href="/settings">Impostazioni</a>
             </nav>
-            <button id="btn-refresh" class="refresh-btn">Refresh aggregates</button>
+            <button id="btn-refresh" class="refresh-btn">Aggiorna dati</button>
         </header>
 
         <section class="elo-row">
             <div class="elo-card" id="quality-card">
-                <div class="elo-label">Quality Elo <span class="elo-sublabel">(time-weighted, half-life 6 mo)</span></div>
+                <div class="elo-label">Elo qualità <span class="elo-sublabel">(media pesata, mezza vita 6 mesi)</span></div>
                 <div class="elo-value" id="quality-value">—</div>
-                <div class="elo-detail" id="quality-detail">Loading…</div>
+                <div class="elo-detail" id="quality-detail">Caricamento…</div>
             </div>
             <div class="elo-card" id="performance-card">
-                <div class="elo-label">Performance Elo <span class="elo-sublabel">(K=32, base 1100)</span></div>
+                <div class="elo-label">Elo prestazione <span class="elo-sublabel">(K=32, base 1100)</span></div>
                 <div class="elo-value" id="performance-value">—</div>
-                <div class="elo-detail" id="performance-detail">Loading…</div>
+                <div class="elo-detail" id="performance-detail">Caricamento…</div>
             </div>
         </section>
 
         <section class="chart-card">
             <div class="chart-card-header">
-                <h2>Performance Elo over time</h2>
+                <h2>Andamento Elo prestazione</h2>
                 <div class="chart-card-meta" id="chart-meta"></div>
             </div>
             <svg id="elo-chart" class="elo-chart" preserveAspectRatio="none"></svg>
@@ -47,28 +50,28 @@
 
         <section class="table-card">
             <div class="table-card-header">
-                <h2>By opening</h2>
+                <h2>Per apertura</h2>
                 <div class="table-card-meta" id="opening-meta"></div>
             </div>
-            <p class="hint-line">Each row groups multiple games sharing the same ECO/opening. To see individual games chronologically, switch to <a href="/games">All games</a>.</p>
+            <p class="hint-line">Ogni riga raggruppa più partite che condividono lo stesso ECO. Per le singole partite in ordine cronologico, vai a <a href="/games">Tutte le partite</a>.</p>
             <div class="table-wrap">
                 <table id="opening-table">
                     <thead>
                         <tr>
                             <th data-sort="eco_code">ECO</th>
-                            <th data-sort="opening_name">Opening</th>
-                            <th data-sort="user_color">Color</th>
-                            <th data-sort="games_played" data-default-dir="desc">Games</th>
-                            <th data-sort="wins" data-default-dir="desc">W</th>
-                            <th data-sort="draws" data-default-dir="desc">D</th>
-                            <th data-sort="losses" data-default-dir="desc">L</th>
+                            <th data-sort="opening_name">Apertura</th>
+                            <th data-sort="user_color">Colore</th>
+                            <th data-sort="games_played" data-default-dir="desc">Partite</th>
+                            <th data-sort="wins" data-default-dir="desc">V</th>
+                            <th data-sort="draws" data-default-dir="desc">P</th>
+                            <th data-sort="losses" data-default-dir="desc">S</th>
                             <th data-sort="win_pct" data-default-dir="desc">Win %</th>
                             <th data-sort="mean_user_cp_loss" data-default-dir="asc">Mean cp_loss</th>
-                            <th data-sort="last_played_at" data-default-dir="desc">Last played</th>
+                            <th data-sort="last_played_at" data-default-dir="desc">Ultima</th>
                         </tr>
                     </thead>
                     <tbody id="opening-tbody">
-                        <tr><td colspan="10" class="muted">Loading…</td></tr>
+                        <tr><td colspan="10" class="muted">Caricamento…</td></tr>
                     </tbody>
                 </table>
             </div>
