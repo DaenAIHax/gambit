@@ -343,6 +343,22 @@ function renderDetail() {
     const phase = m.phase ? `<div class="phase">${m.phase}</div>` : '';
     const engine = m.engine ? `<div class="muted small">${m.engine} d${m.eval_depth || '?'}</div>` : '';
 
+    // "Replay from here": spawn a new game seeded with the first `currentPly`
+    // moves of this game and let the engine answer. The user is back in the
+    // exact position shown on the board — free to try a different line.
+    // To re-attempt a specific move, the user navigates one ply back first.
+    const replayBlock = `
+        <div class="replay-block">
+            <button id="btn-replay-here" class="replay-btn" type="button">
+                ▶ Replay from this position vs engine
+            </button>
+            <div class="muted small replay-hint">
+                To try a different move on a blunder, step back one ply first.
+            </div>
+        </div>
+    `;
+    ensureReplayStyle();
+
     box.innerHTML = `
         <div class="detail-move-line">
             <span class="ply-num">${m.move_number}${m.side === 'w' ? '.' : '...'}</span>
@@ -354,6 +370,7 @@ function renderDetail() {
         ${cpl}
         ${phase}
         ${mpvHtml}
+        ${replayBlock}
     `;
 
     box.querySelectorAll('.mpv-line.clickable').forEach(el => {
@@ -365,6 +382,11 @@ function renderDetail() {
             }
         });
     });
+
+    const replayBtn = document.getElementById('btn-replay-here');
+    if (replayBtn) {
+        replayBtn.addEventListener('click', () => replayFromHere(currentPly));
+    }
 }
 
 function enterBranch(fromPly, baseFen, uciPv) {
@@ -565,6 +587,75 @@ function renderCoachReview(textEl, reviewText) {
     textEl.querySelectorAll('.coach-san').forEach(el => {
         el.addEventListener('click', () => goTo(parseInt(el.dataset.ply, 10)));
     });
+}
+
+function ensureReplayStyle() {
+    if (document.getElementById('replay-style')) return;
+    const style = document.createElement('style');
+    style.id = 'replay-style';
+    style.textContent = `
+        .replay-block {
+            margin-top: 0.7rem;
+            padding-top: 0.7rem;
+            border-top: 1px solid #2a2d32;
+        }
+        .replay-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.45rem 0.8rem;
+            font: inherit;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #f0f3f7;
+            background: linear-gradient(180deg, #5689c9 0%, #3f6fae 100%);
+            border: 1px solid #6c9ee0;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: filter 120ms ease;
+        }
+        .replay-btn:hover { filter: brightness(1.12); }
+        .replay-btn:disabled { opacity: 0.6; cursor: wait; }
+        .replay-hint {
+            margin-top: 0.4rem;
+            font-size: 0.72rem;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+async function replayFromHere(uptoPly) {
+    if (!game) return;
+    const btn = document.getElementById('btn-replay-here');
+    const startMoves = game.moves.slice(0, uptoPly).map(m => m.uci).filter(Boolean);
+    const body = {
+        user_color: game.user_color,
+        opponent_engine: game.opponent_type || 'stockfish',
+        start_moves: startMoves,
+    };
+    if (game.opponent_strength != null) {
+        body.opponent_strength = game.opponent_strength;
+    }
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '▶ Starting…';
+    }
+    try {
+        const res = await fetch('/api/games', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const newGame = await res.json();
+        window.location.href = `/?game=${encodeURIComponent(newGame.id)}`;
+    } catch (err) {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '▶ Replay from this position vs engine';
+        }
+        alert('Could not start replay: ' + err.message);
+    }
 }
 
 async function loadExistingReview() {
