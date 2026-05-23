@@ -134,23 +134,69 @@ function autoColorShape(shape, pieces, orientation) {
     return squareFillShape(shape.orig, '#e25555', 0.4);
 }
 
+const HINT_BRUSHES = new Set(['hintOrigin', 'hintDest', 'hintArrow']);
+
+function isMyShape(s) {
+    return !!s.customSvg || (s.brush && HINT_BRUSHES.has(s.brush));
+}
+
+function shapeKey(s) {
+    return `${s.orig}|${s.dest || ''}`;
+}
+
 let _recoloringShapes = false;
 
 function makeDrawable() {
     return {
         enabled: true,
         brushes: BOARD_BRUSHES,
+        // Chessground's built-in toggle only removes a shape on second
+        // right-click if the new green shape matches an existing one
+        // exactly (orig+brush). Because we rewrite green → hintOrigin /
+        // hintDest / customSvg, the match breaks and shapes pile up
+        // instead of toggling off. Detect the toggle ourselves: a fresh
+        // green shape whose orig|dest key already has one of OUR shapes
+        // means the user is asking to clear it — drop both.
         onChange: (shapes) => {
             if (_recoloringShapes || !cg) return;
-            const recolored = shapes.map(s =>
-                autoColorShape(s, cg.state.pieces, cg.state.orientation),
-            );
-            const changed = recolored.some((s, i) => s.brush !== shapes[i].brush);
-            if (!changed) return;
+            const greenIndices = [];
+            const myShapesByKey = new Map();
+            for (let i = 0; i < shapes.length; i++) {
+                const s = shapes[i];
+                if (s.brush === 'green' || s.brush === 'paleGreen') {
+                    greenIndices.push(i);
+                } else if (isMyShape(s)) {
+                    myShapesByKey.set(shapeKey(s), i);
+                }
+            }
+            if (!greenIndices.length) return;
+
+            const toRemove = new Set();
+            for (const gi of greenIndices) {
+                const existing = myShapesByKey.get(shapeKey(shapes[gi]));
+                if (existing !== undefined) {
+                    toRemove.add(gi);
+                    toRemove.add(existing);
+                }
+            }
+
+            const pieces = cg.state.pieces;
+            const orientation = cg.state.orientation;
+            const result = [];
+            for (let i = 0; i < shapes.length; i++) {
+                if (toRemove.has(i)) continue;
+                const s = shapes[i];
+                if (s.brush === 'green' || s.brush === 'paleGreen') {
+                    result.push(autoColorShape(s, pieces, orientation));
+                } else {
+                    result.push(s);
+                }
+            }
+
             _recoloringShapes = true;
             try {
-                if (typeof cg.setShapes === 'function') cg.setShapes(recolored);
-                else cg.set({ drawable: { shapes: recolored } });
+                if (typeof cg.setShapes === 'function') cg.setShapes(result);
+                else cg.set({ drawable: { shapes: result } });
             } finally {
                 _recoloringShapes = false;
             }
