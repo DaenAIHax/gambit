@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from gambit.analysis.post_game import _analyse_multipv
 from gambit.coach import (
+    CoachPersona,
     LLMClient,
     build_opponent_move_context,
     describe_opponent,
@@ -23,7 +24,11 @@ from gambit.coach import (
 )
 from gambit.engines import open_stockfish
 
-from .games import get_llm, get_llm_router  # share the same LLM singleton wired by main.py
+from .games import (  # share the same LLM singleton wired by main.py
+    get_coach_persona,
+    get_llm,
+    get_llm_router,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +71,8 @@ def coach_status() -> CoachStatusResponse:
         provider=provider,
         model=router_obj.model_name,
         reason=(
-            "Coach LLM non configurato. Vai in Impostazioni e aggiungi una "
-            "API key (Anthropic / Gemini / OpenAI) oppure avvia Ollama in locale."
+            "Coach LLM not configured. Open Settings and add an API key "
+            "(Anthropic / Gemini / OpenAI), or start Ollama locally."
             if is_mock else None
         ),
     )
@@ -94,6 +99,7 @@ class ExplainOpponentMoveResponse(BaseModel):
 def explain_opponent_move(
     req: ExplainOpponentMoveRequest,
     llm: LLMClient = Depends(get_llm),
+    persona: CoachPersona = Depends(get_coach_persona),
 ):
     try:
         board_before = chess.Board(req.fen_before)
@@ -135,6 +141,7 @@ def explain_opponent_move(
         multipv_before=multipv_before,
         multipv_after=multipv_after,
         opponent=descriptor,
+        persona=persona,
     )
     text = generate_opponent_explanation(ctx, llm)
 

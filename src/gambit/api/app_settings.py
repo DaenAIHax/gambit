@@ -1,8 +1,8 @@
-"""User-facing runtime settings (LLM provider, API key, model).
+"""User-facing runtime settings (LLM provider, API key, model, coach language).
 
 Layout: a single row in `app_settings` with key='llm' and a JSONB value
-holding `{provider, api_key, model}`. The api_key is stored verbatim
-server-side; GET masks it before returning.
+holding `{provider, api_key, model, coach_language}`. The api_key is
+stored verbatim server-side; GET masks it before returning.
 """
 from __future__ import annotations
 
@@ -14,10 +14,14 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session as DbSession
 
 from gambit.coach import (
+    DEFAULT_LANGUAGE,
     LLM_DEFAULT_MODELS,
     LLM_MODELS_BY_PROVIDER,
     LLM_PROVIDERS,
+    SUPPORTED_LANGUAGES,
+    CoachPersona,
     make_llm_client,
+    make_persona,
 )
 from gambit.db.models import AppSetting
 
@@ -40,12 +44,19 @@ def _mask_key(key: str | None) -> str | None:
     return key[:MASK_PREFIX_LEN] + "…" + key[-MASK_SUFFIX_LEN:]
 
 
+def _normalize_language(value: str | None) -> str:
+    lang = (value or DEFAULT_LANGUAGE).lower()
+    return lang if lang in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+
+
 class LLMSettingsResponse(BaseModel):
     provider: str
     model: str
     api_key_set: bool
     api_key_preview: str | None
+    coach_language: str
     providers: list[str]
+    languages: list[str]
     default_models: dict[str, str]
     models_by_provider: dict[str, list[str]]
     active_model: str  # what the running router currently reports
@@ -55,12 +66,18 @@ class LLMSettingsRequest(BaseModel):
     provider: Literal["anthropic", "gemini", "openai", "ollama"]
     api_key: str | None = None  # required for non-ollama; None means "keep existing"
     model: str | None = None
+    coach_language: Literal["en", "it"] | None = None
 
 
 def _load_setting(db: DbSession) -> dict:
     row = db.get(AppSetting, LLM_SETTING_KEY)
     if row is None:
-        return {"provider": "ollama", "api_key": None, "model": None}
+        return {
+            "provider": "ollama",
+            "api_key": None,
+            "model": None,
+            "coach_language": DEFAULT_LANGUAGE,
+        }
     return dict(row.value or {})
 
 
@@ -74,6 +91,19 @@ def _save_setting(db: DbSession, value: dict) -> None:
     db.commit()
 
 
+def get_coach_language(db: DbSession) -> str:
+    """Resolve the coach-output language from the persisted settings row.
+
+    Used by coach API endpoints to build a per-request persona without
+    forcing every call site to load + parse the JSONB blob itself."""
+    return _normalize_language(_load_setting(db).get("coach_language"))
+
+
+def get_coach_persona(db: DbSession = Depends(get_db)) -> CoachPersona:
+    """FastAPI dependency: persona resolved from the live language setting."""
+    return make_persona(get_coach_language(db))
+
+
 @router.get("/llm", response_model=LLMSettingsResponse)
 def get_llm_settings(db: DbSession = Depends(get_db)):
     value = _load_setting(db)
@@ -85,7 +115,9 @@ def get_llm_settings(db: DbSession = Depends(get_db)):
         ),
         api_key_set=bool(value.get("api_key")),
         api_key_preview=_mask_key(value.get("api_key")),
+        coach_language=_normalize_language(value.get("coach_language")),
         providers=list(LLM_PROVIDERS),
+        languages=list(SUPPORTED_LANGUAGES),
         default_models=dict(LLM_DEFAULT_MODELS),
         models_by_provider={p: list(ms) for p, ms in LLM_MODELS_BY_PROVIDER.items()},
         active_model=router_obj.model_name,
@@ -100,6 +132,9 @@ def put_llm_settings(req: LLMSettingsRequest, db: DbSession = Depends(get_db)):
     # model without re-typing the key every time.
     api_key = req.api_key if req.api_key else existing.get("api_key")
     model = req.model or LLM_DEFAULT_MODELS[req.provider]
+    coach_language = _normalize_language(
+        req.coach_language or existing.get("coach_language")
+    )
 
     if req.provider != "ollama" and not api_key:
         raise HTTPException(400, f"{req.provider} requires an API key")
@@ -111,7 +146,15 @@ def put_llm_settings(req: LLMSettingsRequest, db: DbSession = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(400, f"could not build client: {exc}") from exc
 
-    _save_setting(db, {"provider": req.provider, "api_key": api_key, "model": model})
+    _save_setting(
+        db,
+        {
+            "provider": req.provider,
+            "api_key": api_key,
+            "model": model,
+            "coach_language": coach_language,
+        },
+    )
     get_llm_router().swap(client)
 
     return get_llm_settings(db)
@@ -166,7 +209,7 @@ def test_llm(
         return LLMTestResponse(
             ok=False,
             model=model,
-            error=f"{req.provider}: serve una API key per testare la connessione.",
+            error=f"{req.provider}: an API key is required to test the connection.",
         )
 
     try:

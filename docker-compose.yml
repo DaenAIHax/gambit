@@ -1,0 +1,65 @@
+# Quick start:
+#   ./gambit.sh             # or:  docker compose up -d && open http://localhost:8000
+#
+# Three services:
+#   - db     Postgres for games, evaluations, profile aggregates
+#   - redis  Ephemeral session state (active engines, live evals)
+#   - app    FastAPI + Stockfish, exposes the UI on http://localhost:8000
+#
+# Data persists in named volumes (db_data) so destroying the containers
+# doesn't wipe your games. Run `docker compose down -v` to nuke everything.
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: gambit
+      POSTGRES_USER: gambit
+      POSTGRES_PASSWORD: gambit
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gambit -d gambit"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    image: gambit:latest
+    ports:
+      - "${GAMBIT_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql://gambit:gambit@db:5432/gambit
+      REDIS_URL: redis://redis:6379/0
+      # Reach Ollama running on the host (Linux). On macOS/Windows
+      # Docker Desktop, host.docker.internal is the right hostname.
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Linux: lets the container reach Ollama / Stockfish on the host
+    # via host.docker.internal. macOS/Windows Docker Desktop already
+    # provides it; this `extra_hosts` is a no-op there.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Persistent volume for the future "engine pack" (Maia + Leela
+      # weights + lc0 binary). Empty in the lean V1 image; the engine
+      # installer drops files here.
+      - engine_pack:/app/engines
+
+volumes:
+  db_data:
+  engine_pack:

@@ -16,7 +16,13 @@ from .opponent import (
     describe_opponent,
     generate_opponent_explanation,
 )
-from .persona import DEFAULT_PERSONA, CoachPersona
+from .persona import (
+    DEFAULT_LANGUAGE,
+    DEFAULT_PERSONA,
+    SUPPORTED_LANGUAGES,
+    CoachPersona,
+    make_persona,
+)
 
 __all__ = [
     "LLMClient",
@@ -32,6 +38,9 @@ __all__ = [
     "make_llm_client",
     "CoachPersona",
     "DEFAULT_PERSONA",
+    "DEFAULT_LANGUAGE",
+    "SUPPORTED_LANGUAGES",
+    "make_persona",
     "CoachMode",
     "COACH_MODES",
     "REACTIVE_CP_LOSS_THRESHOLD",

@@ -1,16 +1,21 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
+from sqlalchemy.orm import Session as DbSession
 
+from gambit.api.games import get_db
 from gambit.ingest import (
     BaselineProgress,
     IngestProgress,
     build_elo_baseline,
     ingest_chesscom_user,
 )
+from gambit.ingest.pgn_import import import_pgn_payload
 
 router = APIRouter()
+
+PGN_UPLOAD_MAX_BYTES = 25 * 1024 * 1024  # 25 MB cap
 
 # in-memory progress store, keyed by username
 _progress: dict[str, IngestProgress] = {}
@@ -125,6 +130,48 @@ def trigger_lichess_baseline(
 
     background_tasks.add_task(_run)
     return {"status": "started"}
+
+
+class PgnImportResponse(BaseModel):
+    imported: int
+    seen: int
+    imported_ids: list[str]
+    errors: list[dict]
+    warnings: list[dict] = []
+
+
+@router.post("/pgn", response_model=PgnImportResponse)
+async def upload_pgn(
+    request: Request,
+    x_filename: str = Header(..., alias="X-Filename"),
+    x_username: str | None = Header(None, alias="X-Username"),
+    db: DbSession = Depends(get_db),
+):
+    """Upload a `.pgn` file or a `.zip` of pgn files via raw body.
+
+    The frontend sends the file bytes as the request body and the file
+    name + (optional) username as headers. Raw body avoids needing the
+    `python-multipart` dep, which the venv can't install in this setup.
+    """
+    filename = (x_filename or "upload.pgn").strip()
+    lower = filename.lower()
+    if not (lower.endswith(".pgn") or lower.endswith(".zip")):
+        raise HTTPException(400, "expected .pgn or .zip file (set X-Filename)")
+
+    content = await request.body()
+    if not content:
+        raise HTTPException(400, "empty body")
+    if len(content) > PGN_UPLOAD_MAX_BYTES:
+        raise HTTPException(
+            413,
+            f"file too large ({len(content) // (1024 * 1024)} MB; cap "
+            f"{PGN_UPLOAD_MAX_BYTES // (1024 * 1024)} MB)",
+        )
+
+    summary = import_pgn_payload(
+        db, filename=filename, content=content, username=x_username,
+    )
+    return PgnImportResponse(**summary)
 
 
 @router.get("/lichess-baseline/status", response_model=LichessBaselineStatusResponse)

@@ -377,7 +377,7 @@ function resetHint() {
     hintState = 'idle';
     hintMove = null;
     drawHintShapes([]);
-    setHintLabel('Mostra suggerimento');
+    setHintLabel('Hint');
     const btn = document.getElementById('btn-hint');
     if (btn) btn.disabled = false;
 }
@@ -408,16 +408,17 @@ async function showHint() {
     }
 
     if (hintState === 'piece' && hintMove) {
-        // Second click: red destination ring + blue arrow on top of the
-        // origin's blue ring. Three cues stack: "this piece, that square,
-        // this move".
+        // Second click: add red destination ring + blue arrow on top of
+        // the origin highlight. Origin square keeps the blue ring from
+        // the previous state — three cues stack: "this piece, that
+        // square, this move".
         drawHintShapes([
             { orig: hintMove.from_square, brush: 'hintOrigin' },
             { orig: hintMove.to_square, brush: 'hintDest' },
             { orig: hintMove.from_square, dest: hintMove.to_square, brush: 'hintArrow' },
         ]);
         hintState = 'arrow';
-        setHintLabel('Nascondi suggerimento');
+        setHintLabel('Hide');
         return;
     }
 
@@ -429,16 +430,16 @@ async function showHint() {
         const res = await fetch(`/api/games/${state.id}/hint`);
         if (!res.ok) {
             status.textContent = 'Hint failed: ' + (await res.text());
-            setHintLabel('Mostra suggerimento');
+            setHintLabel('Hint');
             return;
         }
         hintMove = await res.json();
         drawHintShapes([{ orig: hintMove.from_square, brush: 'hintOrigin' }]);
         hintState = 'piece';
-        setHintLabel('Mostra freccia');
+        setHintLabel('Move');
     } catch (err) {
         status.textContent = 'Hint network error: ' + err.message;
-        setHintLabel('Mostra suggerimento');
+        setHintLabel('Hint');
     } finally {
         btn.disabled = false;
     }
@@ -703,6 +704,52 @@ if (savedLeelaTime) leelaMoveTime.value = savedLeelaTime;
 leelaMoveTime.addEventListener('change', () => localStorage.setItem('gambit.leela_move_time', leelaMoveTime.value));
 document.querySelectorAll('input[name="engine"]').forEach(r => r.addEventListener('change', refreshEngineUI));
 refreshEngineUI();
+
+// Gate Maia/Leela radios when those engines aren't installed on the host
+// (lean Stockfish-only Docker image, fresh dev install without lc0, etc.).
+// Disabled radios visually go grey via the browser default; we also add a
+// small hint line under the engine row pointing to the install docs.
+(async function gateOpponentEngines() {
+    try {
+        const res = await fetch('/api/analysis/engines');
+        if (!res.ok) return;
+        const status = await res.json();
+        const missing = [];
+        for (const eng of ['maia', 'leela']) {
+            if (!status[eng]) {
+                const radio = document.querySelector(`input[name="engine"][value="${eng}"]`);
+                if (radio) {
+                    radio.disabled = true;
+                    const label = radio.closest('label');
+                    if (label) {
+                        label.style.opacity = '0.5';
+                        label.title = `${eng[0].toUpperCase() + eng.slice(1)} non installato — vedi README "Engine pack"`;
+                    }
+                }
+                missing.push(eng);
+            }
+        }
+        if (missing.length) {
+            // Snap selection to stockfish if the saved engine isn't available.
+            const checked = document.querySelector('input[name="engine"]:checked');
+            if (!checked || checked.disabled) {
+                const sf = document.querySelector('input[name="engine"][value="stockfish"]');
+                if (sf) { sf.checked = true; refreshEngineUI(); }
+            }
+            // One-line hint under the engine row.
+            const engineRow = document.querySelector('.engine-row');
+            if (engineRow && !document.getElementById('engine-pack-hint')) {
+                const hint = document.createElement('div');
+                hint.id = 'engine-pack-hint';
+                hint.style.cssText = 'font-size:0.72rem;color:var(--muted);padding:0.2rem 0;';
+                hint.innerHTML =
+                    `${missing.map(m => m[0].toUpperCase() + m.slice(1)).join(' / ')} non installati. ` +
+                    `<a href="https://github.com/daenaihax/gambit#engine-pack" target="_blank" rel="noreferrer" style="color:var(--accent);text-decoration:none;">Come abilitarli</a>`;
+                engineRow.insertAdjacentElement('afterend', hint);
+            }
+        }
+    } catch (_err) { /* leave radios as-is */ }
+})();
 
 // strength slider + full-strength toggle, persisted in localStorage
 const strengthSlider = document.getElementById('strength-slider');

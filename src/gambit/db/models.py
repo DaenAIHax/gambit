@@ -42,6 +42,11 @@ class Game(Base):
     pgn: Mapped[str] = mapped_column(Text, nullable=False, default="")
     source: Mapped[str] = mapped_column(Text, nullable=False)
     extra: Mapped[dict | None] = mapped_column("metadata", JSONB)
+    # When the row was added to gambit. For in-app games this ~= played_at;
+    # for PGN/chess.com/lichess imports this is the upload time.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
     positions: Mapped[list[Position]] = relationship(
         back_populates="game", cascade="all, delete-orphan", order_by="Position.id"

@@ -197,6 +197,46 @@ def add_game(
     db.commit()
 
 
+class BulkAddRequest(BaseModel):
+    game_ids: list[uuid.UUID]
+
+
+class BulkAddResponse(BaseModel):
+    added: int
+    skipped_existing: int
+    requested: int
+
+
+@router.post("/{collection_id}/games/bulk-add", response_model=BulkAddResponse)
+def bulk_add_games(
+    collection_id: str,
+    req: BulkAddRequest,
+    db: DbSession = Depends(get_db),
+) -> BulkAddResponse:
+    """Attach many games to one collection in a single transaction.
+    Idempotent per id (skips already-linked games)."""
+    c = _get_or_404(db, collection_id)
+    if not req.game_ids:
+        return BulkAddResponse(added=0, skipped_existing=0, requested=0)
+    if len(req.game_ids) > 1000:
+        raise HTTPException(400, "too many ids (max 1000 per request)")
+
+    added = 0
+    skipped = 0
+    for gid in req.game_ids:
+        if db.get(Game, gid) is None:
+            continue  # silently skip missing — partial requests are fine
+        if db.get(GameCollection, (c.id, gid)) is not None:
+            skipped += 1
+            continue
+        db.add(GameCollection(collection_id=c.id, game_id=gid))
+        added += 1
+    db.commit()
+    return BulkAddResponse(
+        added=added, skipped_existing=skipped, requested=len(req.game_ids),
+    )
+
+
 @router.delete("/{collection_id}/games/{game_id}", status_code=204)
 def remove_game(
     collection_id: str, game_id: str, db: DbSession = Depends(get_db)

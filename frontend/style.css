@@ -1447,6 +1447,49 @@ table tbody tr:hover { background: rgba(var(--accent-rgb), 0.05); }
 .collections-add:hover { color: var(--accent); border-color: var(--accent); }
 .collections-add.hidden { display: none; }
 
+.collections-import {
+    margin-top: 0.85rem;
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0.005));
+    color: var(--fg);
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.82rem;
+    letter-spacing: 0.02em;
+    text-align: center;
+    transition: color 100ms ease, background 100ms ease, border-color 100ms ease;
+}
+.collections-import:hover {
+    color: var(--accent);
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.08), rgba(var(--accent-rgb), 0.02));
+    border-color: rgba(var(--accent-rgb), 0.45);
+}
+
+.import-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.9rem;
+}
+.import-row label {
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+.import-row input[type="text"],
+.import-row input[type="file"] {
+    padding: 0.5rem 0.6rem;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 0.9rem;
+}
+.import-row input[type="text"]:focus { outline: none; border-color: var(--accent); }
+
 .new-collection-form {
     display: flex;
     flex-direction: column;
@@ -1564,6 +1607,63 @@ table tbody tr:hover { background: rgba(var(--accent-rgb), 0.05); }
 }
 .collection-item:hover .collection-del { opacity: 1; }
 .collection-del:hover { color: #d96c6c; }
+
+/* ---------- Games table · bulk selection bar ---------- */
+
+.bulk-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.85rem;
+    margin: 0.4rem 0 0.6rem;
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.10), rgba(var(--accent-rgb), 0.03));
+    border: 1px solid rgba(var(--accent-rgb), 0.4);
+    border-radius: 6px;
+    font-size: 0.85rem;
+}
+.bulk-bar.hidden { display: none; }
+.bulk-count { color: var(--accent-strong); font-weight: 500; }
+.bulk-spacer { flex: 1; }
+.bulk-btn {
+    padding: 0.4rem 0.8rem;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01));
+    color: var(--fg);
+    border: 1px solid var(--panel-border);
+    border-radius: 5px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.82rem;
+    transition: color 80ms ease, background 80ms ease, border-color 80ms ease;
+}
+.bulk-btn:hover {
+    color: var(--accent);
+    border-color: rgba(var(--accent-rgb), 0.55);
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.10), rgba(var(--accent-rgb), 0.02));
+}
+.bulk-btn-danger:hover {
+    color: #ffb4b4;
+    border-color: rgba(217, 108, 108, 0.55);
+    background: linear-gradient(180deg, rgba(217, 108, 108, 0.10), rgba(217, 108, 108, 0.02));
+}
+.bulk-btn-ghost {
+    padding: 0.4rem 0.6rem;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid transparent;
+    border-radius: 5px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.78rem;
+}
+.bulk-btn-ghost:hover { color: var(--fg); }
+
+.select-col { width: 30px; }
+.select-cell { text-align: center; }
+.select-cell input[type="checkbox"],
+#bulk-select-all { cursor: pointer; accent-color: var(--accent); }
+tr.is-selected {
+    background: rgba(var(--accent-rgb), 0.06) !important;
+}
 
 /* ---------- Games table · folder action column ---------- */
 

@@ -22,6 +22,7 @@ class NoCacheStaticFiles(StaticFiles):
         response.headers["Expires"] = "0"
         return response
 
+from gambit.api.analysis import router as analysis_router
 from gambit.api.app_settings import LLM_SETTING_KEY, router as app_settings_router
 from gambit.api.coach import router as coach_router
 from gambit.api.collections import router as collections_router
@@ -119,6 +120,7 @@ app.include_router(coach_router, prefix="/api/coach", tags=["coach"])
 app.include_router(app_settings_router, prefix="/api/settings", tags=["settings"])
 app.include_router(openings_router, prefix="/api/openings", tags=["openings"])
 app.include_router(collections_router, prefix="/api/collections", tags=["collections"])
+app.include_router(analysis_router, prefix="/api/analysis", tags=["analysis"])
 
 
 @app.get("/", include_in_schema=False)

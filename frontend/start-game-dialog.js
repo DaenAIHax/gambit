@@ -44,6 +44,44 @@ function snapToNumeric(value, options) {
     return best;
 }
 
+// Cache the engines-status response across dialog opens (saves a round
+// trip when the user opens "Start game" multiple times in a session).
+let _enginesStatusPromise = null;
+function fetchEnginesStatus() {
+    if (!_enginesStatusPromise) {
+        _enginesStatusPromise = fetch('/api/analysis/engines')
+            .then(r => r.ok ? r.json() : null)
+            .catch(() => null);
+    }
+    return _enginesStatusPromise;
+}
+
+async function applyEngineGating($engine, $hint, onChange) {
+    const status = await fetchEnginesStatus();
+    if (!status) return;  // backend unreachable — leave everything enabled
+    const missing = [];
+    for (const opt of $engine.querySelectorAll('option[data-needs]')) {
+        const needs = opt.dataset.needs;
+        const ok = !!status[needs];
+        opt.disabled = !ok;
+        if (!ok) {
+            opt.textContent = opt.textContent.replace(/ \(non installato\)$/, '') + ' (non installato)';
+            missing.push(needs);
+        }
+    }
+    // If the default selection ended up disabled, snap to stockfish.
+    if ($engine.selectedOptions[0]?.disabled) {
+        $engine.value = 'stockfish';
+        onChange && onChange();
+    }
+    if (missing.length) {
+        $hint.style.display = '';
+        $hint.innerHTML =
+            `${missing.map(m => m === 'maia' ? 'Maia' : 'Leela').join(' / ')} non installati. ` +
+            `<a href="https://github.com/daenaihax/gambit#engine-pack" target="_blank" rel="noreferrer">Come abilitarli</a>.`;
+    }
+}
+
 function snapToStockfishLevel(value) {
     if (value == null) return '';
     const numeric = STOCKFISH_LEVELS
@@ -92,10 +130,11 @@ export function openStartGameDialog(opts = {}) {
                     <span>Opponent</span>
                     <select class="sgd-engine">
                         <option value="stockfish">Stockfish</option>
-                        <option value="maia">Maia (humanlike)</option>
-                        <option value="leela">Leela</option>
+                        <option value="maia" data-needs="maia">Maia (humanlike)</option>
+                        <option value="leela" data-needs="leela">Leela</option>
                     </select>
                 </label>
+                <div class="sgd-engine-hint" style="display:none; font-size:0.78rem; opacity:0.75; margin-top:-0.6rem;"></div>
                 <label class="sgd-row sgd-stockfish-row">
                     <span>Stockfish strength</span>
                     <select class="sgd-stockfish">${stockfishOptions}</select>
@@ -151,6 +190,15 @@ export function openStartGameDialog(opts = {}) {
         }
         updateEngineUI();
         $engine.addEventListener('change', updateEngineUI);
+
+        // Disable opponent options whose engine isn't installed in this
+        // gambit instance (Maia/Leela are off in the lean Stockfish-only
+        // Docker build until the user runs the engine-pack installer).
+        const $hint = overlay.querySelector('.sgd-engine-hint');
+        applyEngineGating($engine, $hint, () => {
+            // If gating snapped us off an unavailable choice, refresh the row visibility.
+            updateEngineUI();
+        });
 
         let done = false;
         function finish(value) {

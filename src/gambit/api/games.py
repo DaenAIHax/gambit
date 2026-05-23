@@ -28,15 +28,16 @@ from gambit.analysis.post_game import (
     _analyse_multipv,
 )
 from gambit.coach import (
-    DEFAULT_PERSONA,
     REACTIVE_CP_LOSS_THRESHOLD,
     AnthropicClient,
+    CoachPersona,
     LLMClient,
     LLMRouter,
     MockLLMClient,
     build_opponent_move_context,
     describe_opponent,
     generate_opponent_explanation,
+    make_persona,
 )
 from gambit.coach.context import DEFAULT_TURNING_POINT_LIMIT, build_reactive_hint_context
 from gambit.coach.hint import generate_reactive_hint
@@ -156,6 +157,21 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def _coach_persona_from_db(db: DbSession) -> CoachPersona:
+    """Build the active persona from the persisted coach_language setting.
+
+    Inline (vs. importing from api.app_settings) to avoid an import cycle —
+    app_settings.py already depends on this module for get_db/get_llm_router.
+    """
+    row = db.get(AppSetting, "llm")
+    lang = (dict(row.value or {}).get("coach_language") if row else None)
+    return make_persona(lang)
+
+
+def get_coach_persona(db: DbSession = Depends(get_db)) -> CoachPersona:
+    return _coach_persona_from_db(db)
 
 
 class NewGameRequest(BaseModel):
@@ -692,7 +708,7 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
                         best_pv_uci=[],  # depth-18 in-game eval is single-line
                         user_move_uci=user_move.uci(),
                         actual_pv_uci_after=actual_pv_after,
-                        persona=DEFAULT_PERSONA,
+                        persona=_coach_persona_from_db(db),
                         user_rating=_user_rating_for_coach(),
                     )
 
@@ -987,10 +1003,11 @@ def create_review(
     game_id: uuid.UUID,
     db: DbSession = Depends(get_db),
     llm: LLMClient = Depends(get_llm),
+    persona: CoachPersona = Depends(get_coach_persona),
 ):
     if db.get(Game, game_id) is None:
         raise HTTPException(404, "game not found")
-    review = generate_post_game_review(game_id, _review_llm(llm))
+    review = generate_post_game_review(game_id, _review_llm(llm), persona=persona)
     return _review_to_response(review)
 
 
@@ -1184,6 +1201,12 @@ class FullMove(BaseModel):
     classification: str | None
     centipawn_loss: int | None
     phase: str | None
+    # Eval of the position BEFORE this move was played — i.e. what the
+    # side that just moved actually had on the board. Lets the review UI
+    # show "you should have played X instead" arrows + alternative-line
+    # multipv. Sourced from the previous position's Evaluation row.
+    best_move_before_uci: str | None = None
+    multipv_before: list | None = None
 
 
 class FullGameResponse(BaseModel):
@@ -1232,7 +1255,8 @@ def get_full_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
         if i == 0 or not pos.move_uci:
             continue
         prev = positions[i - 1]
-        ev = evals.get(pos.id)
+        ev = evals.get(pos.id)        # eval AFTER this move (= opponent's POV)
+        prev_ev = evals.get(prev.id)  # eval BEFORE this move (= what the mover should have played)
         mf = mfs.get(pos.id)
         mover = "w" if pos.side_to_move == "b" else "b"
         moves.append(
@@ -1254,6 +1278,8 @@ def get_full_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
                 classification=mf.classification if mf else None,
                 centipawn_loss=mf.centipawn_loss if mf else None,
                 phase=mf.phase if mf else None,
+                best_move_before_uci=prev_ev.best_move_uci if prev_ev else None,
+                multipv_before=prev_ev.multipv if prev_ev and prev_ev.multipv else None,
             )
         )
 
@@ -1382,6 +1408,7 @@ class CoachInplayResponse(BaseModel):
 def _run_inplay_coach(
     game_id: uuid.UUID,
     llm: LLMClient,
+    persona: CoachPersona,
     *,
     depth: int,
     generator,
@@ -1398,7 +1425,7 @@ def _run_inplay_coach(
         ctx = build_inplay_context(
             sess.board,
             multipv_data,
-            persona=DEFAULT_PERSONA,
+            persona=persona,
             user_rating=_user_rating_for_coach(),
         )
         text_out = generator(ctx, llm)
@@ -1414,24 +1441,36 @@ def _run_inplay_coach(
 
 
 @router.post("/{game_id}/coach/idea", response_model=CoachInplayResponse)
-def coach_idea(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
+def coach_idea(
+    game_id: uuid.UUID,
+    llm: LLMClient = Depends(get_llm),
+    persona: CoachPersona = Depends(get_coach_persona),
+):
     """Idea-level hint: names a theme/motif, NOT a specific move."""
     return _run_inplay_coach(
-        game_id, llm, depth=COACH_INPLAY_DEPTH, generator=generate_idea
+        game_id, llm, persona, depth=COACH_INPLAY_DEPTH, generator=generate_idea
     )
 
 
 @router.post("/{game_id}/coach/help", response_model=CoachInplayResponse)
-def coach_help(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
+def coach_help(
+    game_id: uuid.UUID,
+    llm: LLMClient = Depends(get_llm),
+    persona: CoachPersona = Depends(get_coach_persona),
+):
     """Concrete move + reasoning."""
     return _run_inplay_coach(
-        game_id, llm, depth=COACH_INPLAY_DEPTH, generator=generate_move_help
+        game_id, llm, persona, depth=COACH_INPLAY_DEPTH, generator=generate_move_help
     )
 
 
 @router.post("/{game_id}/coach/analyze-position", response_model=CoachInplayResponse)
-def coach_analyze_position(game_id: uuid.UUID, llm: LLMClient = Depends(get_llm)):
+def coach_analyze_position(
+    game_id: uuid.UUID,
+    llm: LLMClient = Depends(get_llm),
+    persona: CoachPersona = Depends(get_coach_persona),
+):
     """Deeper analysis: structured multi-paragraph commentary."""
     return _run_inplay_coach(
-        game_id, llm, depth=COACH_DEEP_DEPTH, generator=generate_position_analysis
+        game_id, llm, persona, depth=COACH_DEEP_DEPTH, generator=generate_position_analysis
     )

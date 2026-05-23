@@ -82,10 +82,15 @@ function renderBoardAnnotations() {
     }
     const shapes = [];
 
-    if (showBestMoveArrow && m.best_move_uci && m.best_move_uci.length >= 4
-        && m.uci !== m.best_move_uci) {
-        const from = m.best_move_uci.slice(0, 2);
-        const to = m.best_move_uci.slice(2, 4);
+    // "Best move" annotation shows what the side that JUST MOVED should
+    // have played instead — i.e. the engine's preferred move at fen_before.
+    // Using best_move_uci (eval of fen_after) would show the opponent's
+    // best reply, which is not what the user wants when reviewing their
+    // own blunders. Falls back to the after-eval only if before is missing.
+    const bestAlt = m.best_move_before_uci || null;
+    if (showBestMoveArrow && bestAlt && bestAlt.length >= 4 && m.uci !== bestAlt) {
+        const from = bestAlt.slice(0, 2);
+        const to = bestAlt.slice(2, 4);
         shapes.push({ orig: from, dest: to, brush: 'green' });
     }
 
@@ -423,7 +428,15 @@ function renderDetail() {
     let mpvData = null;
     let mpvDepth = m.eval_depth;
     let mpvStage = null;
-    if (m.multipv && m.multipv.length) {
+    // Prefer multipv_before — alternatives at the position BEFORE this
+    // move was played (= what the mover could have chosen instead).
+    // m.multipv (after-pos) shows opponent's expected reply, which is
+    // not what "what should I have played" asks for.
+    if (m.multipv_before && m.multipv_before.length) {
+        mpvSource = 'saved';
+        mpvIsClickable = true;
+        mpvData = m.multipv_before;
+    } else if (m.multipv && m.multipv.length) {
         mpvSource = 'saved';
         mpvIsClickable = true;
         mpvData = m.multipv;
@@ -498,10 +511,13 @@ function renderDetail() {
     `;
     ensureReplayStyle();
 
-    // Best-move arrow toggle — only useful once we have a best_move to draw,
-    // i.e. either the post-game analysis has run (m.best_move_uci) or the
-    // live engine has produced multipv lines we can derive a best from.
-    const haveBest = !!(m.best_move_uci && m.best_move_uci.length >= 4);
+    // Best-move arrow toggle — only useful once analysis is in. Prefer
+    // best_move_before_uci (what the mover should have played); fall back
+    // to best_move_uci (best response from opponent) if before is missing.
+    const haveBest = !!(
+        (m.best_move_before_uci && m.best_move_before_uci.length >= 4)
+        || (m.best_move_uci && m.best_move_uci.length >= 4)
+    );
     const showBestToggle = haveBest
         ? `<label class="best-toggle">
               <input type="checkbox" id="chk-best-arrow" ${showBestMoveArrow ? 'checked' : ''}>
@@ -988,9 +1004,6 @@ async function load() {
     }
 }
 
-// Collapse / expand the coach-review block via a chevron next to the title.
-// The block already exists in review.html; we just inject the toggle button
-// and a "collapsed" class that hides the body. State persists in localStorage.
 const COACH_COLLAPSED_KEY = 'review.coachReviewCollapsed';
 
 function setupCoachReviewToggle() {

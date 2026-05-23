@@ -39,6 +39,7 @@
                 <ul id="collections-list" class="collections-list">
                     <li class="collections-loading">Caricamento…</li>
                 </ul>
+                <button type="button" id="btn-import-pgn" class="collections-import" title="Importa PGN o pacchetto allievo">📥 Importa PGN</button>
             </aside>
 
             <section class="table-card">
@@ -54,18 +55,29 @@
                             <option value="in-app">in-app (played here)</option>
                             <option value="chesscom-import">chess.com</option>
                             <option value="lichess-import">lichess</option>
+                            <option value="pgn-import">PGN import</option>
                         </select>
                     </label>
                 </div>
+                <div id="bulk-bar" class="bulk-bar hidden">
+                    <span id="bulk-count" class="bulk-count">0 selezionate</span>
+                    <span class="bulk-spacer"></span>
+                    <button type="button" id="btn-bulk-analyze" class="bulk-btn">⚙ Analizza</button>
+                    <button type="button" id="btn-bulk-assign" class="bulk-btn">📁 Sposta in cartella</button>
+                    <button type="button" id="btn-bulk-delete" class="bulk-btn bulk-btn-danger">× Elimina</button>
+                    <button type="button" id="btn-bulk-clear" class="bulk-btn-ghost" title="Deseleziona">Annulla</button>
+                </div>
                 <div id="games-toolbar" class="games-toolbar">
-                    <button type="button" id="btn-analyze-all" class="bulk-btn-ghost" title="Analizza tutte le partite non ancora processate">⚙ Analizza tutte le partite</button>
+                    <button type="button" id="btn-analyze-all" class="bulk-btn-ghost" title="Analizza tutte le partite non ancora processate">⚙ Analizza tutte</button>
                     <span id="analyze-banner" class="muted small hidden"></span>
                 </div>
                 <div class="table-wrap">
                     <table id="games-table">
                         <thead>
                             <tr>
+                                <th class="select-col"><input type="checkbox" id="bulk-select-all" title="Seleziona tutto" aria-label="Seleziona tutto"></th>
                                 <th data-sort="played_at" data-default-dir="desc">Date</th>
+                                <th data-sort="created_at" data-default-dir="desc">Caricata</th>
                                 <th data-sort="user_color">You</th>
                                 <th data-sort="opponent_type">Opponent</th>
                                 <th data-sort="opponent_strength" data-default-dir="desc">Rating</th>
@@ -79,7 +91,7 @@
                             </tr>
                         </thead>
                         <tbody id="games-tbody">
-                            <tr><td colspan="10" class="muted">Loading…</td></tr>
+                            <tr><td colspan="13" class="muted">Loading…</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -109,6 +121,73 @@
             <footer class="modal-foot">
                 <button type="button" id="delete-cancel" class="modal-btn modal-btn-ghost">Annulla</button>
                 <button type="button" id="delete-confirm" class="modal-btn modal-btn-danger">Elimina</button>
+            </footer>
+        </div>
+    </dialog>
+
+    <dialog id="bulk-delete-dialog" class="modal">
+        <div class="modal-card">
+            <header class="modal-head">
+                <h2>Eliminare le partite selezionate?</h2>
+                <button type="button" class="modal-close" id="bulk-delete-cancel-x" aria-label="Close">×</button>
+            </header>
+            <section class="modal-section">
+                <p class="delete-summary">
+                    <span id="bulk-delete-count" class="delete-summary-strong"></span>
+                </p>
+                <p class="delete-warning">
+                    Per ciascuna partita verranno cancellate tutte le posizioni, valutazioni,
+                    analisi, review e le associazioni alle cartelle. <strong>L'azione è irreversibile.</strong>
+                </p>
+            </section>
+            <footer class="modal-foot">
+                <button type="button" id="bulk-delete-cancel" class="modal-btn modal-btn-ghost">Annulla</button>
+                <button type="button" id="bulk-delete-confirm" class="modal-btn modal-btn-danger">Elimina</button>
+            </footer>
+        </div>
+    </dialog>
+
+    <dialog id="bulk-assign-dialog" class="modal">
+        <div class="modal-card">
+            <header class="modal-head">
+                <h2>Sposta in cartella</h2>
+                <button type="button" class="modal-close" id="bulk-assign-close" aria-label="Close">×</button>
+            </header>
+            <section class="modal-section">
+                <p class="muted small" id="bulk-assign-count" style="margin: 0 0 0.8rem;"></p>
+                <ul id="bulk-assign-list" class="assign-list">
+                    <li class="muted">Caricamento…</li>
+                </ul>
+                <div id="bulk-assign-empty" class="muted hidden" style="padding: 0.5rem 0;">
+                    Nessuna cartella. Creane una dalla sidebar.
+                </div>
+            </section>
+        </div>
+    </dialog>
+
+    <dialog id="import-dialog" class="modal">
+        <div class="modal-card">
+            <header class="modal-head">
+                <h2>Importa partite PGN</h2>
+                <button type="button" class="modal-close" id="import-close" aria-label="Close">×</button>
+            </header>
+            <section class="modal-section">
+                <p class="muted small" style="margin: 0 0 0.9rem;">
+                    Carica un file <code>.pgn</code> (singolo o con tante partite concatenate) o uno <code>.zip</code> contenente più PGN. Le partite vengono importate senza analisi Stockfish — puoi rilanciarla dopo da ogni review.
+                </p>
+                <div class="import-row">
+                    <label for="import-username">Tuo nome nel PGN <span class="muted small">(opzionale, default = bianco)</span></label>
+                    <input id="import-username" type="text" placeholder="es. Daniele" autocomplete="off">
+                </div>
+                <div class="import-row">
+                    <label for="import-file">File</label>
+                    <input id="import-file" type="file" accept=".pgn,.zip">
+                </div>
+                <div id="import-status" class="muted small" style="min-height: 1.4rem;"></div>
+            </section>
+            <footer class="modal-foot">
+                <button type="button" id="import-cancel" class="modal-btn modal-btn-ghost">Annulla</button>
+                <button type="button" id="import-submit" class="modal-btn">Importa</button>
             </footer>
         </div>
     </dialog>

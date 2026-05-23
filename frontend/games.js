@@ -24,11 +24,14 @@ let collections = [];           // [{id, name, color, game_count, ...}]
 let currentCollectionId = null; // null = "All games", otherwise UUID
 let currentSort = { key: 'played_at', dir: 'desc' };
 const SORT_DIRS = { asc: 1, desc: -1 };
+const selectedIds = new Set();  // game ids checked in the bulk-select UI
 
 function getSortValue(row, key) {
     switch (key) {
         case 'played_at':
             return row.played_at ? new Date(row.played_at).getTime() : 0;
+        case 'created_at':
+            return row.created_at ? new Date(row.created_at).getTime() : 0;
         case 'mean_user_cp_loss':
             return row.mean_user_cp_loss == null ? Number.POSITIVE_INFINITY : row.mean_user_cp_loss;
         case 'opponent_strength':
@@ -72,7 +75,8 @@ function renderRows() {
     const tbody = document.getElementById('games-tbody');
     tbody.innerHTML = '';
     if (!allRows.length) {
-        tbody.innerHTML = '<tr><td colspan="11" class="muted">No games match.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="13" class="muted">No games match.</td></tr>';
+        refreshBulkBar();
         return;
     }
     for (const r of allRows) {
@@ -80,8 +84,12 @@ function renderRows() {
         const cpl = r.mean_user_cp_loss != null
             ? fmtNum(r.mean_user_cp_loss, 1, ' cp')
             : (r.n_user_moves_with_cpl > 0 ? fmtNum(r.mean_user_cp_loss, 1, ' cp') : '—');
+        const checked = selectedIds.has(r.id) ? 'checked' : '';
+        if (checked) tr.classList.add('is-selected');
         tr.innerHTML = `
+            <td class="select-cell"><input type="checkbox" class="row-select" data-game-id="${r.id}" aria-label="Seleziona" ${checked}></td>
             <td class="num date">${fmtDate(r.played_at)}</td>
+            <td class="num date muted small" title="Quando l'hai caricata in gambit">${fmtDate(r.created_at)}</td>
             <td>${r.user_color === 'w' ? '♔ White' : '♚ Black'}</td>
             <td>${r.opponent_type || '—'}</td>
             <td class="num">${r.opponent_strength ?? '—'}</td>
@@ -97,10 +105,12 @@ function renderRows() {
                 <button type="button" class="row-delete-btn" data-game-id="${r.id}" title="Elimina partita">×</button>
             </td>
         `;
-        // Row click navigates to detail. Action buttons must NOT navigate.
+        // Row click navigates to detail. Action buttons + checkbox must NOT navigate.
         tr.addEventListener('click', (e) => {
             if (e.target.closest('.row-folders-btn')) return;
             if (e.target.closest('.row-delete-btn')) return;
+            if (e.target.closest('.row-select')) return;
+            if (e.target.closest('.select-cell')) return;
             window.location.href = `/games/${r.id}`;
         });
         const btn = tr.querySelector('.row-folders-btn');
@@ -113,9 +123,18 @@ function renderRows() {
             e.stopPropagation();
             deleteGame(r);
         });
+        const cb = tr.querySelector('.row-select');
+        cb.addEventListener('click', (e) => e.stopPropagation());
+        cb.addEventListener('change', () => {
+            if (cb.checked) selectedIds.add(r.id);
+            else selectedIds.delete(r.id);
+            tr.classList.toggle('is-selected', cb.checked);
+            refreshBulkBar();
+        });
         tbody.appendChild(tr);
     }
     updateSortIndicators();
+    refreshBulkBar();
 }
 
 document.querySelectorAll('#games-table thead th[data-sort]').forEach(th => {
@@ -134,11 +153,20 @@ document.querySelectorAll('#games-table thead th[data-sort]').forEach(th => {
 
 // ---------- Collections sidebar ----------
 
+let totalGameCount = 0;
+
 async function loadCollections() {
     try {
-        const res = await fetch('/api/collections');
-        if (!res.ok) throw new Error(await res.text());
-        collections = await res.json();
+        const [colRes, countRes] = await Promise.all([
+            fetch('/api/collections'),
+            fetch('/api/games/count'),
+        ]);
+        if (!colRes.ok) throw new Error(await colRes.text());
+        collections = await colRes.json();
+        if (countRes.ok) {
+            const c = await countRes.json();
+            totalGameCount = c.total || 0;
+        }
     } catch (err) {
         collections = [];
     }
@@ -149,12 +177,14 @@ function renderCollectionsSidebar() {
     const ul = document.getElementById('collections-list');
     ul.innerHTML = '';
 
-    // "All games" virtual entry — clears the filter.
+    // "All games" virtual entry — same visual shape as user collections
+    // so the user actually sees it's clickable.
     const allLi = document.createElement('li');
     allLi.className = 'collection-item' + (currentCollectionId === null ? ' active' : '');
     allLi.innerHTML = `
         <button type="button" class="collection-pick" data-id="">
             <span class="collection-name">Tutte le partite</span>
+            <span class="collection-count">${totalGameCount}</span>
         </button>
     `;
     allLi.querySelector('.collection-pick').addEventListener('click', () => selectCollection(null));
@@ -171,9 +201,11 @@ function renderCollectionsSidebar() {
     for (const c of collections) {
         const li = document.createElement('li');
         li.className = 'collection-item' + (currentCollectionId === c.id ? ' active' : '');
+        // Show a small colored dot only when the collection has a custom
+        // color set — no more empty rings, they made the row look detached.
         const swatch = c.color
             ? `<span class="collection-swatch" style="background:${c.color}"></span>`
-            : `<span class="collection-swatch collection-swatch-empty"></span>`;
+            : '';
         li.innerHTML = `
             <button type="button" class="collection-pick" data-id="${c.id}">
                 ${swatch}
@@ -439,7 +471,7 @@ async function loadGames() {
         sortRows();
         renderRows();
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="11" class="muted">Error: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="12" class="muted">Error: ${err.message}</td></tr>`;
     }
 }
 
@@ -447,10 +479,133 @@ document.getElementById('filter-source').addEventListener('change', loadGames);
 loadCollections();
 loadGames();
 
-// --- "Analizza tutte le partite" toolbar ---
-// Triggers the existing POST /api/games/batch-analyze with only_missing=true,
-// then polls /batch-analyze/status. The banner streams progress; the table
-// refreshes when the batch completes so newly-classified games update.
+// ---------------------------------------------------------------------------
+// PGN import: dialog → POST raw bytes to /api/ingest/pgn with X-Filename
+// and X-Username headers. Skips multipart so we don't need an extra Python
+// dep in the venv.
+// ---------------------------------------------------------------------------
+const importDialog = document.getElementById('import-dialog');
+const importStatus = document.getElementById('import-status');
+const importFile = document.getElementById('import-file');
+const importUsername = document.getElementById('import-username');
+const importSubmit = document.getElementById('import-submit');
+
+function openImportDialog() {
+    importFile.value = '';
+    importStatus.textContent = '';
+    importSubmit.disabled = false;
+    importDialog.showModal();
+}
+function closeImportDialog() { importDialog.close(); }
+
+document.getElementById('btn-import-pgn').addEventListener('click', openImportDialog);
+document.getElementById('import-close').addEventListener('click', closeImportDialog);
+document.getElementById('import-cancel').addEventListener('click', closeImportDialog);
+
+importSubmit.addEventListener('click', async () => {
+    const file = importFile.files && importFile.files[0];
+    if (!file) {
+        importStatus.textContent = 'Scegli un file .pgn o .zip.';
+        return;
+    }
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.pgn') && !lower.endsWith('.zip')) {
+        importStatus.textContent = 'Formato non supportato (serve .pgn o .zip).';
+        return;
+    }
+    importSubmit.disabled = true;
+    importStatus.textContent = `Caricamento ${file.name}…`;
+    try {
+        const headers = {
+            'Content-Type': 'application/octet-stream',
+            'X-Filename': file.name,
+        };
+        const username = importUsername.value.trim();
+        if (username) headers['X-Username'] = username;
+        const res = await fetch('/api/ingest/pgn', {
+            method: 'POST',
+            headers,
+            body: file,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            importStatus.textContent = `Errore: ${data.detail || res.status}`;
+            importSubmit.disabled = false;
+            return;
+        }
+        const parts = [];
+        if (data.errors && data.errors.length) parts.push(`${data.errors.length} errori`);
+        if (data.warnings && data.warnings.length) parts.push(`${data.warnings.length} con avvisi`);
+        const suffix = parts.length ? ` · ${parts.join(' · ')}` : '';
+        importStatus.textContent = `Importate ${data.imported}/${data.seen} partite${suffix}.`;
+
+        // Switch the source filter to "pgn-import" so the user actually sees
+        // what they just imported — the PGN dates can be older than recent
+        // in-app games, so without this they'd vanish to the bottom.
+        if (data.imported > 0) {
+            const filter = document.getElementById('filter-source');
+            filter.value = 'pgn-import';
+        }
+        await loadGames();
+
+        // Auto-close only when truly clean (no errors AND no warnings).
+        const clean = (!data.errors || !data.errors.length) && (!data.warnings || !data.warnings.length);
+        if (clean) {
+            setTimeout(closeImportDialog, 900);
+        } else {
+            importSubmit.disabled = false;
+        }
+    } catch (err) {
+        importStatus.textContent = `Errore di rete: ${err.message}`;
+        importSubmit.disabled = false;
+    }
+});
+
+// ---------------------------------------------------------------------------
+// Bulk selection: floating action bar + delete + assign-to-folder
+// ---------------------------------------------------------------------------
+
+function refreshBulkBar() {
+    const bar = document.getElementById('bulk-bar');
+    const count = selectedIds.size;
+    bar.classList.toggle('hidden', count === 0);
+    document.getElementById('bulk-count').textContent =
+        count === 1 ? '1 selezionata' : `${count} selezionate`;
+    // Sync the "select all" checkbox state with what's currently rendered.
+    const allCb = document.getElementById('bulk-select-all');
+    if (allCb && allRows.length) {
+        const visibleIds = allRows.map(r => r.id);
+        const allChecked = visibleIds.every(id => selectedIds.has(id));
+        const noneChecked = visibleIds.every(id => !selectedIds.has(id));
+        allCb.checked = allChecked && visibleIds.length > 0;
+        allCb.indeterminate = !allChecked && !noneChecked;
+    }
+}
+
+document.getElementById('bulk-select-all').addEventListener('change', (e) => {
+    const want = e.target.checked;
+    for (const r of allRows) {
+        if (want) selectedIds.add(r.id);
+        else selectedIds.delete(r.id);
+    }
+    renderRows();
+});
+
+document.getElementById('btn-bulk-clear').addEventListener('click', () => {
+    selectedIds.clear();
+    renderRows();
+});
+
+// --- bulk analyze + analyze-all ---
+// Reuses the existing POST /api/games/batch-analyze + polling endpoint.
+// Selection vuota → "tutte non analizzate" via only_missing=true; selezione
+// non-vuota → only quei game_ids. The banner up top streams progress; the
+// rows themselves auto-refresh when the batch completes.
+let _analyzeBannerPolling = false;
+const analyzeBanner = document.getElementById('analyze-banner');
+
+// Light inline styling for the always-visible "Analizza tutte" toolbar.
+// Avoids touching the shared style.css that another agent is iterating on.
 (() => {
     if (document.getElementById('games-toolbar-style')) return;
     const style = document.createElement('style');
@@ -463,14 +618,12 @@ loadGames();
             padding: 0.4rem 0;
             margin-bottom: 0.4rem;
         }
-        .games-toolbar #analyze-banner { font-size: 0.78rem; }
+        .games-toolbar #analyze-banner {
+            font-size: 0.78rem;
+        }
     `;
     document.head.appendChild(style);
 })();
-
-let _analyzeBannerPolling = false;
-const analyzeBanner = document.getElementById('analyze-banner');
-const btnAnalyzeAll = document.getElementById('btn-analyze-all');
 
 function showAnalyzeBanner(text) {
     if (!analyzeBanner) return;
@@ -486,7 +639,6 @@ function hideAnalyzeBanner() {
 async function pollAnalyzeStatus() {
     if (_analyzeBannerPolling) return;
     _analyzeBannerPolling = true;
-    if (btnAnalyzeAll) btnAnalyzeAll.disabled = true;
     try {
         while (true) {
             await new Promise(r => setTimeout(r, 2000));
@@ -497,55 +649,165 @@ async function pollAnalyzeStatus() {
                 continue;
             }
             if (s.status === 'running') {
-                showAnalyzeBanner(`Analizzando… ${s.completed_games}/${s.total_games} partite`);
+                showAnalyzeBanner(`Analyzing… ${s.completed_games}/${s.total_games} games`);
             } else if (s.status === 'completed') {
-                showAnalyzeBanner(`Fatto · ${s.completed_games}/${s.total_games} analizzate${s.failed_games ? ` · ${s.failed_games} fallite` : ''}`);
+                showAnalyzeBanner(`Done · ${s.completed_games}/${s.total_games} analyzed${s.failed_games ? ` · ${s.failed_games} failed` : ''}`);
                 setTimeout(hideAnalyzeBanner, 4000);
-                loadGames();
+                // Refresh the games table so newly-classified games update.
+                if (typeof loadGames === 'function') loadGames();
                 return;
             } else if (s.status === 'failed') {
-                showAnalyzeBanner(`Analisi fallita: ${s.error || 'errore'}`);
+                showAnalyzeBanner(`Analysis failed: ${s.error || 'unknown'}`);
                 return;
             } else {
+                // 'idle' or unknown — nothing running; stop polling.
                 return;
             }
         }
     } finally {
         _analyzeBannerPolling = false;
-        if (btnAnalyzeAll) btnAnalyzeAll.disabled = false;
     }
 }
 
-if (btnAnalyzeAll) {
-    btnAnalyzeAll.addEventListener('click', async () => {
-        showAnalyzeBanner('Avvio…');
-        try {
-            const res = await fetch('/api/games/batch-analyze', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ only_missing: true }),
-            });
-            if (!res.ok) {
-                const msg = await res.text();
-                if (res.status === 409) {
-                    showAnalyzeBanner('Un\'analisi è già in corso — la osservo…');
-                    pollAnalyzeStatus();
-                    return;
-                }
-                showAnalyzeBanner(`Errore: ${msg}`);
+async function startAnalyzeBatch(body, kindLabel) {
+    showAnalyzeBanner(`Starting ${kindLabel}…`);
+    try {
+        const res = await fetch('/api/games/batch-analyze', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (!res.ok) {
+            const msg = await res.text();
+            if (res.status === 409) {
+                showAnalyzeBanner('A batch is already running — watching it…');
+                pollAnalyzeStatus();
                 return;
             }
-            pollAnalyzeStatus();
-        } catch (err) {
-            showAnalyzeBanner(`Errore di rete: ${err.message}`);
+            showAnalyzeBanner(`Failed to start: ${msg}`);
+            return;
         }
-    });
+        pollAnalyzeStatus();
+    } catch (err) {
+        showAnalyzeBanner(`Network error: ${err.message}`);
+    }
+}
 
-    // Pick up a batch already running from a prior session.
-    (async () => {
-        try {
-            const s = await (await fetch('/api/games/batch-analyze/status')).json();
-            if (s.status === 'running') pollAnalyzeStatus();
-        } catch {}
-    })();
+document.getElementById('btn-bulk-analyze').addEventListener('click', () => {
+    if (!selectedIds.size) return;
+    const ids = Array.from(selectedIds);
+    startAnalyzeBatch({ game_ids: ids, only_missing: false }, `${ids.length} selected`);
+});
+
+document.getElementById('btn-analyze-all').addEventListener('click', () => {
+    startAnalyzeBatch({ only_missing: true }, 'analysis of pending games');
+});
+
+// On page load, surface any batch that's already running from a previous
+// session — keeps the banner accurate across reloads.
+(async () => {
+    try {
+        const s = await (await fetch('/api/games/batch-analyze/status')).json();
+        if (s.status === 'running') pollAnalyzeStatus();
+    } catch {}
+})();
+
+// --- bulk delete ---
+
+const bulkDeleteDialog = document.getElementById('bulk-delete-dialog');
+
+document.getElementById('btn-bulk-delete').addEventListener('click', () => {
+    if (!selectedIds.size) return;
+    document.getElementById('bulk-delete-count').textContent =
+        `${selectedIds.size} ${selectedIds.size === 1 ? 'partita' : 'partite'}`;
+    bulkDeleteDialog.showModal();
+});
+document.getElementById('bulk-delete-cancel').addEventListener('click', () => bulkDeleteDialog.close());
+document.getElementById('bulk-delete-cancel-x').addEventListener('click', () => bulkDeleteDialog.close());
+
+document.getElementById('bulk-delete-confirm').addEventListener('click', async () => {
+    const confirmBtn = document.getElementById('bulk-delete-confirm');
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Elimino…';
+    try {
+        const ids = Array.from(selectedIds);
+        const res = await fetch('/api/games/bulk-delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids }),
+        });
+        if (!res.ok) {
+            alert('Errore: ' + (await res.text()));
+            return;
+        }
+        selectedIds.clear();
+        await Promise.all([loadCollections(), loadGames()]);
+        bulkDeleteDialog.close();
+    } catch (err) {
+        alert('Errore di rete: ' + err.message);
+    } finally {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = 'Elimina';
+    }
+});
+
+// --- bulk assign to folder ---
+
+const bulkAssignDialog = document.getElementById('bulk-assign-dialog');
+
+document.getElementById('btn-bulk-assign').addEventListener('click', async () => {
+    if (!selectedIds.size) return;
+    document.getElementById('bulk-assign-count').textContent =
+        `${selectedIds.size} ${selectedIds.size === 1 ? 'partita selezionata' : 'partite selezionate'}`;
+    await renderBulkAssignList();
+    bulkAssignDialog.showModal();
+});
+document.getElementById('bulk-assign-close').addEventListener('click', () => bulkAssignDialog.close());
+
+async function renderBulkAssignList() {
+    const ul = document.getElementById('bulk-assign-list');
+    const empty = document.getElementById('bulk-assign-empty');
+    ul.innerHTML = '';
+    if (!collections.length) await loadCollections();
+    if (!collections.length) {
+        empty.classList.remove('hidden');
+        return;
+    }
+    empty.classList.add('hidden');
+    for (const c of collections) {
+        const li = document.createElement('li');
+        li.className = 'assign-item';
+        li.innerHTML = `
+            <button type="button" class="assign-pick" data-id="${c.id}">
+                <span class="assign-name">${escapeHtml(c.name)}</span>
+                <span class="assign-count muted small">${c.game_count} partite</span>
+            </button>
+        `;
+        li.querySelector('.assign-pick').addEventListener('click', async () => {
+            const btn = li.querySelector('.assign-pick');
+            btn.disabled = true;
+            try {
+                const ids = Array.from(selectedIds);
+                const res = await fetch(`/api/collections/${c.id}/games/bulk-add`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ game_ids: ids }),
+                });
+                if (!res.ok) throw new Error(await res.text());
+                const data = await res.json();
+                bulkAssignDialog.close();
+                selectedIds.clear();
+                await Promise.all([loadCollections(), loadGames()]);
+                // Quick toast via the games-meta line (cheap feedback channel).
+                const meta = document.getElementById('games-meta');
+                const orig = meta.textContent;
+                meta.textContent = `→ aggiunte ${data.added} in "${c.name}"${data.skipped_existing ? ` (${data.skipped_existing} già presenti)` : ''}`;
+                setTimeout(() => { if (meta.textContent.startsWith('→')) meta.textContent = orig; }, 3500);
+            } catch (err) {
+                alert('Errore: ' + err.message);
+                btn.disabled = false;
+            }
+        });
+        ul.appendChild(li);
+    }
 }
