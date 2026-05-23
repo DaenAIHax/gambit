@@ -420,6 +420,7 @@ def list_games(
     offset: int = 0,
     source: str | None = None,
     min_moves: int = 5,
+    collection_id: str | None = None,
 ):
     sql = """
         WITH per_game AS (
@@ -448,9 +449,17 @@ def list_games(
         FROM games g
         LEFT JOIN per_game ON per_game.game_id = g.id
         LEFT JOIN ply_counts ON ply_counts.game_id = g.id
-        WHERE COALESCE(ply_counts.plies, 0) >= :min_moves
     """
     params: dict[str, object] = {"limit": limit, "offset": offset, "min_moves": min_moves}
+    if collection_id is not None:
+        # Validate UUID early so a bad input returns 400 instead of a SQL error.
+        try:
+            uuid.UUID(collection_id)
+        except ValueError:
+            raise HTTPException(400, f"collection_id must be a UUID, got {collection_id!r}")
+        sql += " INNER JOIN game_collections gc ON gc.game_id = g.id AND gc.collection_id = :collection_id"
+        params["collection_id"] = collection_id
+    sql += " WHERE COALESCE(ply_counts.plies, 0) >= :min_moves"
     if source is not None:
         sql += " AND g.source = :source"
         params["source"] = source
@@ -778,6 +787,26 @@ def get_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
         result=game.result,
         termination=game.termination,
     )
+
+
+@router.delete("/{game_id}", status_code=204)
+def delete_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    """Hard-delete a game and everything attached.
+
+    Cascades via FK ON DELETE CASCADE to: positions → (evaluations,
+    move_features, training_attempts), game_reviews, game_collections.
+    Also evicts any live in-memory session so a half-played game can't
+    keep a closed engine handle around.
+    """
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+    # Drop the in-memory session first; if the DB delete fails the engine
+    # handle is gone but the row stays, which is recoverable. The opposite
+    # (row gone, session still serving moves for a missing id) is not.
+    session_module.remove(game_id)
+    db.delete(game)
+    db.commit()
 
 
 class AnalyzeStatusResponse(BaseModel):

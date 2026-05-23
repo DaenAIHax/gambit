@@ -5,9 +5,26 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+
+
+class NoCacheStaticFiles(StaticFiles):
+    """StaticFiles that disables browser caching.
+
+    Dev convenience: editing CSS/JS in `frontend/` is picked up on the next
+    request instead of being shadowed by a stale browser cache entry.
+    """
+
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+        return response
 
 from gambit.api.app_settings import LLM_SETTING_KEY, router as app_settings_router
 from gambit.api.coach import router as coach_router
+from gambit.api.collections import router as collections_router
 from gambit.api.explore import router as explore_router
 from gambit.api.games import router as games_router
 from gambit.api.games import set_llm
@@ -101,6 +118,7 @@ app.include_router(puzzles_router, prefix="/api/puzzles", tags=["puzzles"])
 app.include_router(coach_router, prefix="/api/coach", tags=["coach"])
 app.include_router(app_settings_router, prefix="/api/settings", tags=["settings"])
 app.include_router(openings_router, prefix="/api/openings", tags=["openings"])
+app.include_router(collections_router, prefix="/api/collections", tags=["collections"])
 
 
 @app.get("/", include_in_schema=False)
@@ -148,4 +166,4 @@ def openings_page() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "openings.html")
 
 
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+app.mount("/static", NoCacheStaticFiles(directory=FRONTEND_DIR), name="static")

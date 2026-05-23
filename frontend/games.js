@@ -20,6 +20,8 @@ function fmtResult(r, color) {
 }
 
 let allRows = [];
+let collections = [];           // [{id, name, color, game_count, ...}]
+let currentCollectionId = null; // null = "All games", otherwise UUID
 let currentSort = { key: 'played_at', dir: 'desc' };
 const SORT_DIRS = { asc: 1, desc: -1 };
 
@@ -70,7 +72,7 @@ function renderRows() {
     const tbody = document.getElementById('games-tbody');
     tbody.innerHTML = '';
     if (!allRows.length) {
-        tbody.innerHTML = '<tr><td colspan="9" class="muted">No games match.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="11" class="muted">No games match.</td></tr>';
         return;
     }
     for (const r of allRows) {
@@ -88,9 +90,28 @@ function renderRows() {
             <td title="${r.opening_name || ''}">${r.opening_name || '—'}</td>
             <td class="num">${r.time_control || '—'}</td>
             <td class="num">${cpl}</td>
+            <td class="folders-cell">
+                <button type="button" class="row-folders-btn" data-game-id="${r.id}" title="Aggiungi a cartella">📁</button>
+            </td>
+            <td class="delete-cell">
+                <button type="button" class="row-delete-btn" data-game-id="${r.id}" title="Elimina partita">×</button>
+            </td>
         `;
-        tr.addEventListener('click', () => {
+        // Row click navigates to detail. Action buttons must NOT navigate.
+        tr.addEventListener('click', (e) => {
+            if (e.target.closest('.row-folders-btn')) return;
+            if (e.target.closest('.row-delete-btn')) return;
             window.location.href = `/games/${r.id}`;
+        });
+        const btn = tr.querySelector('.row-folders-btn');
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openAssignDialog(r.id);
+        });
+        const delBtn = tr.querySelector('.row-delete-btn');
+        delBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteGame(r);
         });
         tbody.appendChild(tr);
     }
@@ -111,6 +132,297 @@ document.querySelectorAll('#games-table thead th[data-sort]').forEach(th => {
     });
 });
 
+// ---------- Collections sidebar ----------
+
+async function loadCollections() {
+    try {
+        const res = await fetch('/api/collections');
+        if (!res.ok) throw new Error(await res.text());
+        collections = await res.json();
+    } catch (err) {
+        collections = [];
+    }
+    renderCollectionsSidebar();
+}
+
+function renderCollectionsSidebar() {
+    const ul = document.getElementById('collections-list');
+    ul.innerHTML = '';
+
+    // "All games" virtual entry — clears the filter.
+    const allLi = document.createElement('li');
+    allLi.className = 'collection-item' + (currentCollectionId === null ? ' active' : '');
+    allLi.innerHTML = `
+        <button type="button" class="collection-pick" data-id="">
+            <span class="collection-name">Tutte le partite</span>
+        </button>
+    `;
+    allLi.querySelector('.collection-pick').addEventListener('click', () => selectCollection(null));
+    ul.appendChild(allLi);
+
+    if (!collections.length) {
+        const empty = document.createElement('li');
+        empty.className = 'collections-empty muted';
+        empty.textContent = 'Nessuna cartella. Premi + per crearne una.';
+        ul.appendChild(empty);
+        return;
+    }
+
+    for (const c of collections) {
+        const li = document.createElement('li');
+        li.className = 'collection-item' + (currentCollectionId === c.id ? ' active' : '');
+        const swatch = c.color
+            ? `<span class="collection-swatch" style="background:${c.color}"></span>`
+            : `<span class="collection-swatch collection-swatch-empty"></span>`;
+        li.innerHTML = `
+            <button type="button" class="collection-pick" data-id="${c.id}">
+                ${swatch}
+                <span class="collection-name">${escapeHtml(c.name)}</span>
+                <span class="collection-count">${c.game_count}</span>
+            </button>
+            <button type="button" class="collection-del" data-id="${c.id}" title="Elimina cartella">×</button>
+        `;
+        li.querySelector('.collection-pick').addEventListener('click', () => selectCollection(c.id));
+        li.querySelector('.collection-del').addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteCollection(c);
+        });
+        ul.appendChild(li);
+    }
+}
+
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, ch => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+}
+
+function selectCollection(id) {
+    currentCollectionId = id;
+    // Update title
+    const title = document.getElementById('games-title');
+    if (id === null) {
+        title.textContent = 'All games (chronological)';
+    } else {
+        const c = collections.find(x => x.id === id);
+        title.textContent = c ? `Cartella · ${c.name}` : 'Cartella';
+    }
+    renderCollectionsSidebar();
+    loadGames();
+}
+
+async function createCollection(name) {
+    name = (name || '').trim();
+    if (!name) return;
+    try {
+        const res = await fetch('/api/collections', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name }),
+        });
+        if (!res.ok) {
+            if (res.status === 409) {
+                alert(`Esiste già una cartella chiamata "${name}".`);
+            } else {
+                alert('Errore: ' + await res.text());
+            }
+            return;
+        }
+        await loadCollections();
+    } catch (err) {
+        alert('Errore di rete: ' + err.message);
+    }
+}
+
+async function deleteCollection(c) {
+    const msg = c.game_count > 0
+        ? `Eliminare la cartella "${c.name}"?\n${c.game_count} partite resteranno (solo l'associazione viene rimossa).`
+        : `Eliminare la cartella "${c.name}"?`;
+    if (!confirm(msg)) return;
+    try {
+        const res = await fetch(`/api/collections/${c.id}`, { method: 'DELETE' });
+        if (!res.ok && res.status !== 204) {
+            alert('Errore: ' + await res.text());
+            return;
+        }
+        if (currentCollectionId === c.id) currentCollectionId = null;
+        await loadCollections();
+        loadGames();
+    } catch (err) {
+        alert('Errore di rete: ' + err.message);
+    }
+}
+
+// Inline "new collection" form
+const newColBtn = document.getElementById('btn-new-collection');
+const newColForm = document.getElementById('new-collection-form');
+const newColInput = document.getElementById('new-collection-name');
+const newColCancel = document.getElementById('btn-cancel-new-collection');
+
+function openNewColForm() {
+    newColForm.classList.remove('hidden');
+    newColBtn.classList.add('hidden');
+    newColInput.value = '';
+    newColInput.focus();
+}
+function closeNewColForm() {
+    newColForm.classList.add('hidden');
+    newColBtn.classList.remove('hidden');
+}
+newColBtn.addEventListener('click', openNewColForm);
+newColCancel.addEventListener('click', closeNewColForm);
+newColForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = newColInput.value;
+    await createCollection(name);
+    closeNewColForm();
+});
+newColInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        e.preventDefault();
+        closeNewColForm();
+    }
+});
+
+// ---------- Assign dialog ----------
+
+const assignDialog = document.getElementById('assign-dialog');
+const assignList = document.getElementById('assign-list');
+const assignEmpty = document.getElementById('assign-empty');
+const assignClose = document.getElementById('assign-close');
+let assignGameId = null;
+
+async function openAssignDialog(gameId) {
+    assignGameId = gameId;
+    assignList.innerHTML = '<li class="muted">Caricamento…</li>';
+    assignEmpty.classList.add('hidden');
+    if (typeof assignDialog.showModal === 'function') assignDialog.showModal();
+    else assignDialog.setAttribute('open', '');
+    try {
+        // Make sure we have the latest collections list
+        if (!collections.length) await loadCollections();
+        const memRes = await fetch(`/api/collections/by-game/${gameId}`);
+        const memberships = memRes.ok ? await memRes.json() : [];
+        renderAssignList(memberships);
+    } catch (err) {
+        assignList.innerHTML = `<li class="muted">Errore: ${err.message}</li>`;
+    }
+}
+function closeAssignDialog() {
+    if (typeof assignDialog.close === 'function' && assignDialog.open) assignDialog.close();
+    else assignDialog.removeAttribute('open');
+    assignGameId = null;
+}
+assignClose.addEventListener('click', closeAssignDialog);
+assignDialog.addEventListener('click', (e) => {
+    if (e.target === assignDialog) closeAssignDialog();
+});
+
+function renderAssignList(memberships) {
+    const memSet = new Set(memberships);
+    assignList.innerHTML = '';
+    if (!collections.length) {
+        assignEmpty.classList.remove('hidden');
+        return;
+    }
+    assignEmpty.classList.add('hidden');
+    for (const c of collections) {
+        const li = document.createElement('li');
+        li.className = 'assign-item';
+        const checked = memSet.has(c.id) ? 'checked' : '';
+        const swatch = c.color
+            ? `<span class="collection-swatch" style="background:${c.color}"></span>`
+            : `<span class="collection-swatch collection-swatch-empty"></span>`;
+        li.innerHTML = `
+            <label>
+                <input type="checkbox" data-id="${c.id}" ${checked}>
+                ${swatch}
+                <span>${escapeHtml(c.name)}</span>
+            </label>
+        `;
+        const input = li.querySelector('input');
+        input.addEventListener('change', async () => {
+            input.disabled = true;
+            try {
+                if (input.checked) {
+                    await fetch(`/api/collections/${c.id}/games/${assignGameId}`, { method: 'POST' });
+                } else {
+                    await fetch(`/api/collections/${c.id}/games/${assignGameId}`, { method: 'DELETE' });
+                }
+                // Refresh counts in the sidebar
+                await loadCollections();
+                // If we were filtering by this collection and the user just unchecked, refresh games list
+                if (currentCollectionId === c.id) loadGames();
+            } catch (err) {
+                input.checked = !input.checked; // revert
+                alert('Errore: ' + err.message);
+            } finally {
+                input.disabled = false;
+            }
+        });
+        assignList.appendChild(li);
+    }
+}
+
+// ---------- Games table ----------
+
+const deleteDialog = document.getElementById('delete-dialog');
+const deleteWhen = document.getElementById('delete-when');
+const deleteWho = document.getElementById('delete-who');
+const deleteResult = document.getElementById('delete-result');
+const deleteConfirmBtn = document.getElementById('delete-confirm');
+const deleteCancelBtn = document.getElementById('delete-cancel');
+const deleteCancelX = document.getElementById('delete-cancel-x');
+
+function confirmDelete(row) {
+    deleteWhen.textContent = row.played_at ? fmtDate(row.played_at) : '—';
+    deleteWho.textContent = row.opponent_type || 'unknown';
+    deleteResult.textContent = row.result || '—';
+    return new Promise((resolve) => {
+        let resolved = false;
+        const finish = (value) => {
+            if (resolved) return;
+            resolved = true;
+            deleteConfirmBtn.onclick = null;
+            deleteCancelBtn.onclick = null;
+            deleteCancelX.onclick = null;
+            deleteDialog.removeEventListener('click', onBackdrop);
+            if (deleteDialog.open) deleteDialog.close();
+            resolve(value);
+        };
+        const onBackdrop = (e) => { if (e.target === deleteDialog) finish(false); };
+        deleteConfirmBtn.onclick = () => finish(true);
+        deleteCancelBtn.onclick = () => finish(false);
+        deleteCancelX.onclick = () => finish(false);
+        deleteDialog.addEventListener('click', onBackdrop);
+        // ESC fires the native 'cancel' event then 'close' — catch once.
+        deleteDialog.addEventListener('close', () => finish(false), { once: true });
+        if (typeof deleteDialog.showModal === 'function') deleteDialog.showModal();
+        else deleteDialog.setAttribute('open', '');
+        // Focus the dangerous action last so ENTER doesn't auto-confirm.
+        deleteCancelBtn.focus();
+    });
+}
+
+async function deleteGame(row) {
+    const ok = await confirmDelete(row);
+    if (!ok) return;
+    try {
+        const res = await fetch(`/api/games/${row.id}`, { method: 'DELETE' });
+        if (!res.ok && res.status !== 204) {
+            alert('Errore: ' + await res.text());
+            return;
+        }
+        // Drop the row locally and re-render. Also refresh collection counts
+        // since the deleted game's memberships are gone (cascade).
+        allRows = allRows.filter(r => r.id !== row.id);
+        renderRows();
+        await loadCollections();
+    } catch (err) {
+        alert('Errore di rete: ' + err.message);
+    }
+}
+
 async function loadGames() {
     const meta = document.getElementById('games-meta');
     const tbody = document.getElementById('games-tbody');
@@ -118,6 +430,7 @@ async function loadGames() {
     try {
         const params = new URLSearchParams({ limit: '500' });
         if (source) params.set('source', source);
+        if (currentCollectionId) params.set('collection_id', currentCollectionId);
         const res = await fetch(`/api/games?${params.toString()}`);
         if (!res.ok) throw new Error(await res.text());
         allRows = await res.json();
@@ -126,9 +439,10 @@ async function loadGames() {
         sortRows();
         renderRows();
     } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="9" class="muted">Error: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="11" class="muted">Error: ${err.message}</td></tr>`;
     }
 }
 
 document.getElementById('filter-source').addEventListener('change', loadGames);
+loadCollections();
 loadGames();

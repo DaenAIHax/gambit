@@ -23,44 +23,109 @@
             </nav>
         </header>
 
-        <section class="table-card">
-            <div class="table-card-header">
-                <h2>All games (chronological)</h2>
-                <div class="table-card-meta" id="games-meta"></div>
-            </div>
-            <div class="filters">
-                <label>
-                    Source
-                    <select id="filter-source">
-                        <option value="">all</option>
-                        <option value="in-app">in-app (played here)</option>
-                        <option value="chesscom-import">chess.com</option>
-                        <option value="lichess-import">lichess</option>
-                    </select>
-                </label>
-            </div>
-            <div class="table-wrap">
-                <table id="games-table">
-                    <thead>
-                        <tr>
-                            <th data-sort="played_at" data-default-dir="desc">Date</th>
-                            <th data-sort="user_color">You</th>
-                            <th data-sort="opponent_type">Opponent</th>
-                            <th data-sort="opponent_strength" data-default-dir="desc">Rating</th>
-                            <th data-sort="result">Result</th>
-                            <th data-sort="eco_code">ECO</th>
-                            <th data-sort="opening_name">Opening</th>
-                            <th data-sort="time_control">TC</th>
-                            <th data-sort="mean_user_cp_loss" data-default-dir="asc">Mean cp_loss</th>
-                        </tr>
-                    </thead>
-                    <tbody id="games-tbody">
-                        <tr><td colspan="9" class="muted">Loading…</td></tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
+        <div class="games-layout">
+            <aside class="collections-sidebar">
+                <div class="collections-head">
+                    <h3>Cartelle</h3>
+                    <button type="button" id="btn-new-collection" class="collections-add" title="Nuova cartella">+</button>
+                </div>
+                <form id="new-collection-form" class="new-collection-form hidden" autocomplete="off">
+                    <input id="new-collection-name" type="text" placeholder="Nome cartella…" maxlength="120" required>
+                    <div class="new-collection-actions">
+                        <button type="submit">Crea</button>
+                        <button type="button" id="btn-cancel-new-collection" class="ghost">Annulla</button>
+                    </div>
+                </form>
+                <ul id="collections-list" class="collections-list">
+                    <li class="collections-loading">Caricamento…</li>
+                </ul>
+            </aside>
+
+            <section class="table-card">
+                <div class="table-card-header">
+                    <h2 id="games-title">All games (chronological)</h2>
+                    <div class="table-card-meta" id="games-meta"></div>
+                </div>
+                <div class="filters">
+                    <label>
+                        Source
+                        <select id="filter-source">
+                            <option value="">all</option>
+                            <option value="in-app">in-app (played here)</option>
+                            <option value="chesscom-import">chess.com</option>
+                            <option value="lichess-import">lichess</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="table-wrap">
+                    <table id="games-table">
+                        <thead>
+                            <tr>
+                                <th data-sort="played_at" data-default-dir="desc">Date</th>
+                                <th data-sort="user_color">You</th>
+                                <th data-sort="opponent_type">Opponent</th>
+                                <th data-sort="opponent_strength" data-default-dir="desc">Rating</th>
+                                <th data-sort="result">Result</th>
+                                <th data-sort="eco_code">ECO</th>
+                                <th data-sort="opening_name">Opening</th>
+                                <th data-sort="time_control">TC</th>
+                                <th data-sort="mean_user_cp_loss" data-default-dir="asc">Mean cp_loss</th>
+                                <th class="folders-col" aria-label="Cartelle"></th>
+                                <th class="delete-col" aria-label="Elimina"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="games-tbody">
+                            <tr><td colspan="10" class="muted">Loading…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
     </div>
+
+    <dialog id="delete-dialog" class="modal">
+        <div class="modal-card">
+            <header class="modal-head">
+                <h2>Eliminare partita?</h2>
+                <button type="button" class="modal-close" id="delete-cancel-x" aria-label="Close">×</button>
+            </header>
+            <section class="modal-section">
+                <p class="delete-summary">
+                    <span id="delete-when" class="delete-summary-strong"></span>
+                    <span class="muted"> · vs </span>
+                    <span id="delete-who" class="delete-summary-strong"></span>
+                    <span class="muted"> · </span>
+                    <span id="delete-result" class="delete-summary-strong"></span>
+                </p>
+                <p class="delete-warning">
+                    Verranno cancellate anche tutte le posizioni, valutazioni, analisi, review
+                    e le associazioni alle cartelle. <strong>L'azione è irreversibile.</strong>
+                </p>
+            </section>
+            <footer class="modal-foot">
+                <button type="button" id="delete-cancel" class="modal-btn modal-btn-ghost">Annulla</button>
+                <button type="button" id="delete-confirm" class="modal-btn modal-btn-danger">Elimina</button>
+            </footer>
+        </div>
+    </dialog>
+
+    <dialog id="assign-dialog" class="modal">
+        <div class="modal-card">
+            <header class="modal-head">
+                <h2>Aggiungi a cartella</h2>
+                <button type="button" class="modal-close" id="assign-close" aria-label="Close">×</button>
+            </header>
+            <section class="modal-section">
+                <ul id="assign-list" class="assign-list">
+                    <li class="muted">Caricamento…</li>
+                </ul>
+                <div id="assign-empty" class="muted hidden" style="padding: 0.5rem 0;">
+                    Nessuna cartella. Creane una dalla sidebar.
+                </div>
+            </section>
+        </div>
+    </dialog>
+
     <script type="module" src="/static/games.js"></script>
 </body>
 </html>

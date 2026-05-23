@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>gambit</title>
     <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.base.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap">
     <link rel="stylesheet" href="/static/board.css">
     <link rel="stylesheet" href="/static/pieces.css">
     <link rel="stylesheet" href="/static/style.css">
@@ -13,18 +16,62 @@
 <body class="pre-game">
     <div class="app">
         <aside class="sidebar">
-            <h1>gambit
-                <span class="nav-links">
-                    <a href="/profile" class="nav-link">profile</a>
-                    <a href="/games" class="nav-link">games</a>
-                    <a href="/explore" class="nav-link">explore</a>
-                    <a href="/train" class="nav-link">train</a>
-                    <a href="/puzzles" class="nav-link">puzzles</a>
-                    <a href="/openings" class="nav-link">openings</a>
-                    <a href="/settings" class="nav-link">settings</a>
-                </span>
-            </h1>
-            <div class="controls pre-game-only">
+            <h1>gambit</h1>
+            <nav class="sidebar-nav">
+                <button type="button" id="btn-open-newgame" class="nav-item nav-item-primary">New game</button>
+                <a href="/profile" class="nav-item">profile</a>
+                <a href="/games" class="nav-item">games</a>
+                <a href="/explore" class="nav-item">explore</a>
+                <a href="/train" class="nav-item">train</a>
+                <a href="/puzzles" class="nav-item">puzzles</a>
+                <a href="/openings" class="nav-item">openings</a>
+                <a href="/settings" class="nav-item">settings</a>
+            </nav>
+            <div id="status" class="status">Move a piece to start playing</div>
+            <div class="tools in-game-only">
+                <button id="btn-eval-toggle">Show eval bar</button>
+                <div class="coach-buttons">
+                    <button id="btn-idea" title="An idea or motif to look for, no move spoiler">Suggerimento</button>
+                    <button id="btn-help" title="The engine's preferred move plus why">Aiuto</button>
+                    <button id="btn-analyze-pos" title="Deep multi-paragraph analysis of the current position">Analyze position</button>
+                </div>
+                <button id="btn-hint" class="hidden" disabled>Show hint</button>
+                <button id="btn-analyze" disabled>Analyze game</button>
+                <button id="btn-review" disabled>Get coach review</button>
+                <button id="btn-end-game">End game · new game</button>
+                <div id="tools-status" class="tools-status"></div>
+            </div>
+            <pre id="coach-output" class="review hidden in-game-only"></pre>
+            <pre id="hint" class="review hidden in-game-only"></pre>
+            <details id="moves-detail" class="moves-detail hidden in-game-only">
+                <summary>Move list <span id="moves-summary" class="muted"></span></summary>
+                <ol id="moves-list" class="moves-list"></ol>
+            </details>
+            <details id="pgn-detail" class="pgn-detail hidden in-game-only">
+                <summary>PGN</summary>
+                <pre id="pgn" class="pgn"></pre>
+            </details>
+            <pre id="review" class="review hidden in-game-only"></pre>
+        </aside>
+        <main class="board-wrap">
+            <svg id="eval-bar" class="eval-bar hidden" viewBox="0 0 12 100" preserveAspectRatio="none">
+                <rect x="0" y="0" width="12" height="100" class="eval-bar-bg-black"/>
+                <rect id="eval-bar-white" x="0" y="50" width="12" height="50" class="eval-bar-bg-white"/>
+                <line x1="0" x2="12" y1="50" y2="50" class="eval-bar-mid"/>
+                <text id="eval-bar-label" x="6" y="50" text-anchor="middle" class="eval-bar-label">0.0</text>
+            </svg>
+            <div id="board" class="cg-wrap"></div>
+        </main>
+    </div>
+    <dialog id="newgame-dialog" class="modal">
+        <form method="dialog" class="modal-card" id="newgame-form">
+            <header class="modal-head">
+                <h2>New game</h2>
+                <button type="button" class="modal-close" id="newgame-close" aria-label="Close">×</button>
+            </header>
+
+            <section class="modal-section">
+                <h3 class="modal-section-title">Opponent</h3>
                 <div class="engine-row">
                     <label><input type="radio" name="engine" value="stockfish" checked> Stockfish</label>
                     <label><input type="radio" name="engine" value="maia"> Maia (human-like)</label>
@@ -70,45 +117,23 @@
                         </select>
                     </span>
                 </label>
-                <button id="new-white">New game · play White</button>
-                <button id="new-black">New game · play Black</button>
-            </div>
-            <div id="status" class="status">Move a piece to start playing</div>
-            <div class="tools in-game-only">
-                <button id="btn-eval-toggle">Show eval bar</button>
-                <div class="coach-buttons">
-                    <button id="btn-idea" title="An idea or motif to look for, no move spoiler">Suggerimento</button>
-                    <button id="btn-help" title="The engine's preferred move plus why">Aiuto</button>
-                    <button id="btn-analyze-pos" title="Deep multi-paragraph analysis of the current position">Analyze position</button>
+            </section>
+
+            <section class="modal-section">
+                <h3 class="modal-section-title">Play as</h3>
+                <div class="color-choice">
+                    <button type="button" id="new-white" class="color-btn color-white">
+                        <span class="color-swatch" aria-hidden="true">♔</span>
+                        <span>White</span>
+                    </button>
+                    <button type="button" id="new-black" class="color-btn color-black">
+                        <span class="color-swatch" aria-hidden="true">♚</span>
+                        <span>Black</span>
+                    </button>
                 </div>
-                <button id="btn-hint" class="hidden" disabled>Show hint</button>
-                <button id="btn-analyze" disabled>Analyze game</button>
-                <button id="btn-review" disabled>Get coach review</button>
-                <button id="btn-end-game">End game · new game</button>
-                <div id="tools-status" class="tools-status"></div>
-            </div>
-            <pre id="coach-output" class="review hidden in-game-only"></pre>
-            <pre id="hint" class="review hidden in-game-only"></pre>
-            <details id="moves-detail" class="moves-detail hidden in-game-only">
-                <summary>Move list <span id="moves-summary" class="muted"></span></summary>
-                <ol id="moves-list" class="moves-list"></ol>
-            </details>
-            <details id="pgn-detail" class="pgn-detail hidden in-game-only">
-                <summary>PGN</summary>
-                <pre id="pgn" class="pgn"></pre>
-            </details>
-            <pre id="review" class="review hidden in-game-only"></pre>
-        </aside>
-        <main class="board-wrap">
-            <svg id="eval-bar" class="eval-bar hidden" viewBox="0 0 12 100" preserveAspectRatio="none">
-                <rect x="0" y="0" width="12" height="100" class="eval-bar-bg-black"/>
-                <rect id="eval-bar-white" x="0" y="50" width="12" height="50" class="eval-bar-bg-white"/>
-                <line x1="0" x2="12" y1="50" y2="50" class="eval-bar-mid"/>
-                <text id="eval-bar-label" x="6" y="50" text-anchor="middle" class="eval-bar-label">0.0</text>
-            </svg>
-            <div id="board" class="cg-wrap"></div>
-        </main>
-    </div>
+            </section>
+        </form>
+    </dialog>
     <script type="module" src="/static/app.js"></script>
 </body>
 </html>

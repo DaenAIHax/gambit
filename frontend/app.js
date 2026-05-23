@@ -332,12 +332,32 @@ async function newGame(userColor /* 'w' | 'b' */) {
         renderStatus(s);
         updateHintButton(s);
         renderEvalBar(s);
+        closeNewGameDialog();
     } catch (err) {
         alert('Failed to start game: ' + err.message);
     } finally {
         setBusy(false);
     }
 }
+
+// New-game modal: open on "New game" sidebar button, close on success / × / ESC.
+const newGameDialog = document.getElementById('newgame-dialog');
+function openNewGameDialog() {
+    if (!newGameDialog) return;
+    if (typeof newGameDialog.showModal === 'function') newGameDialog.showModal();
+    else newGameDialog.setAttribute('open', '');
+}
+function closeNewGameDialog() {
+    if (!newGameDialog) return;
+    if (typeof newGameDialog.close === 'function' && newGameDialog.open) newGameDialog.close();
+    else newGameDialog.removeAttribute('open');
+}
+document.getElementById('btn-open-newgame')?.addEventListener('click', openNewGameDialog);
+document.getElementById('newgame-close')?.addEventListener('click', closeNewGameDialog);
+newGameDialog?.addEventListener('click', (e) => {
+    // click on backdrop (outside the card) closes the dialog
+    if (e.target === newGameDialog) closeNewGameDialog();
+});
 
 async function onMove(orig, dest) {
     if (!state) return;
