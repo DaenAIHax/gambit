@@ -532,8 +532,97 @@ async function load() {
         window.addEventListener('resize', fitBoard);
         document.addEventListener('keydown', onKey);
         loadExistingReview();
+
+        // If any user move is still un-scored, kick off Stockfish post-game
+        // analysis in the background and refresh the UI when it finishes.
+        const needsAnalysis = game.moves.some(
+            m => m.by_user && m.centipawn_loss == null && m.classification == null
+        );
+        if (needsAnalysis) ensureAnalyzed(id);
     } catch (err) {
         document.getElementById('detail-pane').innerHTML = `<div class="muted">Error: ${err.message}</div>`;
+    }
+}
+
+function showAnalyzeBanner(text) {
+    let el = document.getElementById('analyze-banner');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'analyze-banner';
+        el.className = 'analyze-banner';
+        const header = document.querySelector('.moves-pane-header');
+        if (header) header.parentNode.insertBefore(el, header.nextSibling);
+        else document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.classList.remove('hidden');
+}
+
+function hideAnalyzeBanner() {
+    const el = document.getElementById('analyze-banner');
+    if (el) el.classList.add('hidden');
+}
+
+async function refreshGameData(id) {
+    const r = await fetch(`/api/games/${id}/full`);
+    if (!r.ok) return;
+    game = await r.json();
+    renderMoves();
+    renderStats();
+    renderEvalGraph();
+    renderDetail();
+    updateEvalBar();
+}
+
+async function ensureAnalyzed(id) {
+    showAnalyzeBanner('Starting Stockfish analysis…');
+
+    // Check existing status first; only POST /analyze if not already running.
+    let st;
+    try {
+        st = await (await fetch(`/api/games/${id}/analyze/status`)).json();
+    } catch {
+        st = { status: 'none' };
+    }
+    if (st.status !== 'running') {
+        try {
+            const r = await fetch(`/api/games/${id}/analyze`, { method: 'POST' });
+            if (!r.ok && r.status !== 409) {
+                showAnalyzeBanner('Analysis failed: ' + (await r.text()));
+                return;
+            }
+        } catch (err) {
+            showAnalyzeBanner('Analysis failed: ' + err.message);
+            return;
+        }
+    }
+
+    // Poll status until completion. Each iteration ~1.5s — analysis of a
+    // 40-ply game at Stockfish depth 18 typically takes 30-90s on CPU.
+    while (true) {
+        await new Promise(r => setTimeout(r, 1500));
+        let s;
+        try {
+            s = await (await fetch(`/api/games/${id}/analyze/status`)).json();
+        } catch {
+            continue;
+        }
+        if (s.status === 'running') {
+            if (s.total_positions) {
+                showAnalyzeBanner(
+                    `Analyzing… ${s.analyzed_positions || 0}/${s.total_positions} positions`
+                );
+            } else {
+                showAnalyzeBanner('Analyzing…');
+            }
+        } else if (s.status === 'completed') {
+            await refreshGameData(id);
+            hideAnalyzeBanner();
+            return;
+        } else if (s.status === 'failed') {
+            showAnalyzeBanner('Analysis failed: ' + (s.error_message || 'unknown'));
+            return;
+        }
     }
 }
 

@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from gambit.api.app_settings import LLM_SETTING_KEY, router as app_settings_router
+from gambit.api.coach import router as coach_router
 from gambit.api.explore import router as explore_router
 from gambit.api.games import router as games_router
 from gambit.api.games import set_llm
@@ -92,6 +93,7 @@ app.include_router(games_router, prefix="/api/games", tags=["games"])
 app.include_router(profile_router, prefix="/api/profile", tags=["profile"])
 app.include_router(ingest_router, prefix="/api/ingest", tags=["ingest"])
 app.include_router(explore_router, prefix="/api/explore", tags=["explore"])
+app.include_router(coach_router, prefix="/api/coach", tags=["coach"])
 app.include_router(app_settings_router, prefix="/api/settings", tags=["settings"])
 
 

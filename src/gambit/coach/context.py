@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
 
 import chess
 
-from gambit.db.models import Evaluation, Game, MoveFeature, Position
+if TYPE_CHECKING:
+    from gambit.db.models import Evaluation, Game, MoveFeature, Position
 
 from .persona import CoachPersona
 from .prompts import (

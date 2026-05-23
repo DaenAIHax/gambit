@@ -7,6 +7,14 @@ from .llm import LLMClient, MockLLMClient
 from .modes import COACH_MODES, REACTIVE_CP_LOSS_THRESHOLD, CoachMode
 from .ollama import OllamaClient
 from .openai_client import OpenAIClient
+from .opponent import (
+    OpponentDescriptor,
+    OpponentMoveContext,
+    build_opponent_messages,
+    build_opponent_move_context,
+    describe_opponent,
+    generate_opponent_explanation,
+)
 from .persona import DEFAULT_PERSONA, CoachPersona
 
 __all__ = [
@@ -25,4 +33,10 @@ __all__ = [
     "CoachMode",
     "COACH_MODES",
     "REACTIVE_CP_LOSS_THRESHOLD",
+    "OpponentDescriptor",
+    "OpponentMoveContext",
+    "build_opponent_messages",
+    "build_opponent_move_context",
+    "describe_opponent",
+    "generate_opponent_explanation",
 ]
