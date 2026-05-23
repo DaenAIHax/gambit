@@ -33,7 +33,11 @@
               exit 1
             fi
             export GAMBIT_ROOT
-            exec nix develop "$GAMBIT_ROOT" \
+            # Pass the flake-required experimental features explicitly so the
+            # launcher works regardless of the user's ~/.config/nix/nix.conf
+            # (the system nix often ships with these disabled).
+            exec nix --extra-experimental-features 'nix-command flakes' \
+              develop "$GAMBIT_ROOT" \
               --command bash "$GAMBIT_ROOT/scripts/app/gambit-launch.sh"
           '';
         };
