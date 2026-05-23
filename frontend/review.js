@@ -85,17 +85,17 @@ function renderBoardAnnotations() {
     if (m.classification && m.uci) {
         const destSq = m.uci.slice(2, 4);
         const color = CLS_COLORS[m.classification] || '#666';
-        // chessground positions a customSvg's inner <svg width="1" height="1"
-        // viewBox="0 0 100 100"> with its top-left at the cell's center
-        // (translate(y, v)), so viewBox(50, 50) lands at the cell's
-        // bottom-right corner. To put the dot near the cell's TOP-right we
-        // need viewBox coords roughly cx≈80, cy≈-30 (negative cy moves up,
-        // outside the nominal 0-100 range but visible by default).
+        // chessground places the customSvg's inner <svg width=1 height=1
+        // viewBox="0 0 100 100"> with TOP-LEFT at the cell center
+        // (transform=translate(cell_center)). So in viewBox units the
+        // target cell's center is (0, 0), its bottom-right corner is
+        // (50, 50), and its TOP-RIGHT corner is (50, -50). A dot a bit
+        // inside the top-right corner sits at roughly (35, -35).
         shapes.push({
             orig: destSq,
             customSvg: {
                 center: 'orig',
-                html: `<circle cx="80" cy="-30" r="18" fill="${color}" stroke="white" stroke-width="4" opacity="0.96" />`,
+                html: `<circle cx="35" cy="-35" r="18" fill="${color}" stroke="white" stroke-width="4" opacity="0.96" />`,
             },
         });
     }
