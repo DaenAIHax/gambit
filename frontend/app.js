@@ -95,6 +95,50 @@ const BOARD_BRUSHES = {
     hintArrow: { key: 'hintArrow', color: '#4a90e2', opacity: 0.85, lineWidth: 14 },
 };
 
+// Auto-recolor user-drawn shapes (right-click) so they don't keep the
+// lichess-green default the user finds distracting:
+//   - circle on your own piece → blue (hintOrigin)
+//   - circle on empty / opponent square → red (hintDest)
+//   - arrow → blue (hintArrow)
+// Only the default "green" brush gets rewritten — ctrl/shift/alt
+// modifiers (which already pick blue/red/yellow) are left alone, so
+// the user can still force-pick a color via modifier keys.
+function autoColorShape(shape, pieces, orientation) {
+    if (shape.brush !== 'green' && shape.brush !== 'paleGreen') return shape;
+    if (shape.dest) {
+        return { ...shape, brush: 'hintArrow' };
+    }
+    const piece = pieces.get(shape.orig);
+    if (piece && piece.color === orientation) {
+        return { ...shape, brush: 'hintOrigin' };
+    }
+    return { ...shape, brush: 'hintDest' };
+}
+
+let _recoloringShapes = false;
+
+function makeDrawable() {
+    return {
+        enabled: true,
+        brushes: BOARD_BRUSHES,
+        onChange: (shapes) => {
+            if (_recoloringShapes || !cg) return;
+            const recolored = shapes.map(s =>
+                autoColorShape(s, cg.state.pieces, cg.state.orientation),
+            );
+            const changed = recolored.some((s, i) => s.brush !== shapes[i].brush);
+            if (!changed) return;
+            _recoloringShapes = true;
+            try {
+                if (typeof cg.setShapes === 'function') cg.setShapes(recolored);
+                else cg.set({ drawable: { shapes: recolored } });
+            } finally {
+                _recoloringShapes = false;
+            }
+        },
+    };
+}
+
 function buildConfig(s, opts = {}) {
     const userColor = colorWord(s.user_color);
     const turn = turnFromFen(s.fen);
@@ -112,7 +156,7 @@ function buildConfig(s, opts = {}) {
         },
         draggable: { showGhost: true },
         animation: { enabled: true, duration: 200 },
-        drawable: { enabled: true, brushes: BOARD_BRUSHES },
+        drawable: makeDrawable(),
         ...(opts.lastMove ? { lastMove: opts.lastMove } : {}),
     };
 }
@@ -382,7 +426,7 @@ function mountPreGameBoard() {
         },
         draggable: { showGhost: true },
         animation: { enabled: true, duration: 200 },
-        drawable: { enabled: true, brushes: BOARD_BRUSHES },
+        drawable: makeDrawable(),
     });
     state = null;
     resetTools();
