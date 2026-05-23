@@ -197,6 +197,51 @@ class GameReview(Base):
     __table_args__ = (Index("idx_game_reviews_game", "game_id"),)
 
 
+class TrainingSession(Base):
+    """A drill session: an ordered playlist of puzzle positions (drawn
+    from the user's own past mistakes), plus the filter that built them."""
+
+    __tablename__ = "training_sessions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    name: Mapped[str | None] = mapped_column(Text)
+    filter_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    position_ids: Mapped[list[int]] = mapped_column(
+        ARRAY(BigInteger), nullable=False
+    )
+
+
+class TrainingAttempt(Base):
+    __tablename__ = "training_attempts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("training_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    position_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("positions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_move_uci: Mapped[str] = mapped_column(Text, nullable=False)
+    correct: Mapped[bool] = mapped_column(nullable=False)
+    ms: Mapped[int | None] = mapped_column(Integer)
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("idx_training_attempts_session", "session_id"),
+    )
+
+
 class AppSetting(Base):
     """Generic key/value config for runtime-tweakable settings (LLM provider,
     API keys, model overrides, future toggles)."""

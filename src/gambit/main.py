@@ -13,6 +13,7 @@ from gambit.api.games import router as games_router
 from gambit.api.games import set_llm
 from gambit.api.ingest import router as ingest_router
 from gambit.api.profile import router as profile_router
+from gambit.api.training import router as training_router
 from gambit.coach import OllamaClient, make_llm_client
 from gambit.config import settings
 from gambit.db import SessionLocal
@@ -93,6 +94,7 @@ app.include_router(games_router, prefix="/api/games", tags=["games"])
 app.include_router(profile_router, prefix="/api/profile", tags=["profile"])
 app.include_router(ingest_router, prefix="/api/ingest", tags=["ingest"])
 app.include_router(explore_router, prefix="/api/explore", tags=["explore"])
+app.include_router(training_router, prefix="/api/training", tags=["training"])
 app.include_router(coach_router, prefix="/api/coach", tags=["coach"])
 app.include_router(app_settings_router, prefix="/api/settings", tags=["settings"])
 
@@ -120,6 +122,11 @@ def game_review_page(game_id: str) -> FileResponse:
 @app.get("/explore", include_in_schema=False)
 def explore_page() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "explore.html")
+
+
+@app.get("/train", include_in_schema=False)
+def train_page() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "train.html")
 
 
 @app.get("/settings", include_in_schema=False)
