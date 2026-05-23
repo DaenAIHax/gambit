@@ -163,6 +163,10 @@ class Opening(Base):
     Loaded once from the lichess-org/chess-openings TSVs. Used to classify
     games (especially in-app games that have no PGN headers) by replaying
     moves and looking up each position's EPD; the deepest match wins.
+
+    The `pgn` column stores the SAN sequence that reaches `epd` from the
+    starting position; the openings picker uses it to spawn a free-play
+    session from a chosen variation.
     """
 
     __tablename__ = "openings"
@@ -171,6 +175,7 @@ class Opening(Base):
     eco: Mapped[str] = mapped_column(CHAR(3), nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     ply: Mapped[int] = mapped_column(Integer, nullable=False)
+    pgn: Mapped[str | None] = mapped_column(Text)
 
 
 class GameReview(Base):

@@ -1009,3 +1009,46 @@ table tbody tr:hover { background: rgba(255,255,255,0.02); }
 .gambit-settings .gs-sq.dark  { background: #779556; }
 .gambit-settings .gs-sq img { position: absolute; inset: 4%; width: 92%; height: 92%; object-fit: contain; }
 .gambit-settings .gs-name { font-size: 12px; opacity: 0.85; text-align: center; }
+
+/* ---- openings picker ---- */
+.openings-search { padding: 16px 24px; }
+.openings-search input[type="search"] {
+    width: 100%;
+    max-width: 640px;
+    padding: 10px 12px;
+    font-size: 16px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+}
+.openings-search #opening-status { margin-top: 6px; font-size: 13px; min-height: 1em; }
+.openings-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 0 24px 16px;
+    font-size: 14px;
+    align-items: center;
+}
+.openings-controls label { display: inline-flex; align-items: center; gap: 6px; }
+.openings-controls select, .openings-controls input[type="number"] {
+    padding: 4px 6px;
+    font-size: 14px;
+}
+.openings-controls input[type="number"] { width: 80px; }
+
+.opening-results { list-style: none; margin: 0; padding: 0 24px 24px; }
+.opening-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "meta play" "pgn play";
+    gap: 4px 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid #eee;
+    align-items: center;
+}
+.opening-meta { grid-area: meta; display: flex; gap: 10px; align-items: baseline; }
+.opening-pgn  { grid-area: pgn;  font-family: monospace; font-size: 13px; }
+.opening-play { grid-area: play; align-self: center; padding: 6px 14px; cursor: pointer; }
+.opening-eco  { font-family: monospace; background: #f3f3f3; padding: 2px 6px; border-radius: 3px; font-size: 12px; }
+.opening-name { font-weight: 600; }
+.opening-ply  { font-size: 12px; }

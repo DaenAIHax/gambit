@@ -127,6 +127,11 @@ class NewGameRequest(BaseModel):
     # Ignored by Stockfish (uses depth) and Maia (always 1 node).
     leela_move_time_s: float = 1.0
     coach_mode: Literal["silent", "reactive", "socratic"] = "silent"
+    # Pre-played UCI moves from the starting position — used by the
+    # opening picker to spawn the game already in a chosen variation.
+    # When set, the engine doesn't get an automatic first move if the
+    # user is Black; whatever side is to move after the replay plays next.
+    start_moves: list[str] | None = None
 
 
 class MoveRequest(BaseModel):
@@ -512,7 +517,34 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
 
     last_engine_uci: str | None = None
 
-    if user_color == chess.BLACK:
+    if req.start_moves:
+        # Replay the requested opening variation. We analyze each resulting
+        # position so the eval bar / history are immediately useful, and we
+        # stage everything onto the session (still no DB persist until the
+        # user actually plays — keeps the "opened-then-closed" guard intact).
+        for uci in req.start_moves:
+            try:
+                mv = chess.Move.from_uci(uci)
+            except (ValueError, chess.InvalidMoveError) as exc:
+                raise HTTPException(400, f"bad start_move {uci!r}: {exc}") from exc
+            if mv not in board.legal_moves:
+                raise HTTPException(
+                    400, f"start_move {uci!r} not legal in resulting position"
+                )
+            san = board.san(mv)
+            board.push(mv)
+            eval_data = analyze_position(analyzer, board, depth=ANALYZER_DEPTH)
+            _stage_position(sess, board, mv, san, eval_data)
+        # If the engine is to move after the replay, let it move once so the
+        # user sees a turn cleanly handed back to them.
+        if board.turn != user_color and not board.is_game_over(claim_draw=True):
+            engine_move = _opponent_play(sess, board)
+            san = board.san(engine_move)
+            board.push(engine_move)
+            eval_data = analyze_position(analyzer, board, depth=ANALYZER_DEPTH)
+            _stage_position(sess, board, engine_move, san, eval_data)
+            last_engine_uci = engine_move.uci()
+    elif user_color == chess.BLACK:
         engine_move = _opponent_play(sess, board)
         san = board.san(engine_move)
         board.push(engine_move)

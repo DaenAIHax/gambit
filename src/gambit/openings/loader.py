@@ -47,8 +47,8 @@ def load_openings_tsvs(db: Session, tsv_dir: Path | None = None) -> int:
     if not tsv_dir.exists():
         raise FileNotFoundError(f"openings TSV dir not found: {tsv_dir}")
 
-    # epd -> (eco, name, ply); resolve collisions in memory before insert
-    book: dict[str, tuple[str, str, int]] = {}
+    # epd -> (eco, name, ply, pgn); resolve collisions in memory before insert
+    book: dict[str, tuple[str, str, int, str]] = {}
     skipped = 0
 
     for fname in TSV_FILES:
@@ -72,23 +72,23 @@ def load_openings_tsvs(db: Session, tsv_dir: Path | None = None) -> int:
                 epd, ply = result
                 existing = book.get(epd)
                 if existing is None:
-                    book[epd] = (eco, name, ply)
+                    book[epd] = (eco, name, ply, pgn)
                 else:
                     # prefer deeper ply (more specific); tie-break on shorter name
-                    e_eco, e_name, e_ply = existing
+                    _, e_name, e_ply, _ = existing
                     if ply > e_ply or (ply == e_ply and name < e_name):
-                        book[epd] = (eco, name, ply)
+                        book[epd] = (eco, name, ply, pgn)
 
     db.execute(text("TRUNCATE TABLE openings"))
     if book:
         db.execute(
             text(
-                "INSERT INTO openings (epd, eco, name, ply) "
-                "VALUES (:epd, :eco, :name, :ply)"
+                "INSERT INTO openings (epd, eco, name, ply, pgn) "
+                "VALUES (:epd, :eco, :name, :ply, :pgn)"
             ),
             [
-                {"epd": epd, "eco": eco, "name": name, "ply": ply}
-                for epd, (eco, name, ply) in book.items()
+                {"epd": epd, "eco": eco, "name": name, "ply": ply, "pgn": pgn}
+                for epd, (eco, name, ply, pgn) in book.items()
             ],
         )
     db.commit()

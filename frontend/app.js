@@ -534,9 +534,37 @@ strengthFull.addEventListener('change', () => {
 document.getElementById('new-white').addEventListener('click', () => newGame('w'));
 document.getElementById('new-black').addEventListener('click', () => newGame('b'));
 
-// Bootstrap: show the board in the initial position right away, ready
-// to accept the first move. The user does not need to press "New game".
-mountPreGameBoard();
+// Bootstrap: if the URL carries ?game=<id> (the openings picker uses
+// this to hand off after spawning a game with a chosen variation),
+// resume that live session. Otherwise show the pre-game board.
+(async function bootstrap() {
+    const gameId = new URLSearchParams(window.location.search).get('game');
+    if (!gameId) {
+        mountPreGameBoard();
+        return;
+    }
+    try {
+        const res = await fetch(`/api/games/${gameId}`);
+        if (!res.ok) {
+            mountPreGameBoard();
+            return;
+        }
+        const s = await res.json();
+        if (cg) cg.destroy();
+        cg = Chessground(
+            document.getElementById('board'),
+            buildConfig(s, { onMove, lastMove: lastMoveSquares(s) }),
+        );
+        state = s;
+        resetTools();
+        setGameMode('in');
+        renderStatus(s);
+        updateHintButton(s);
+        renderEvalBar(s);
+    } catch (_err) {
+        mountPreGameBoard();
+    }
+})();
 document.getElementById('btn-analyze').addEventListener('click', startAnalysis);
 document.getElementById('btn-review').addEventListener('click', getReview);
 document.getElementById('btn-hint').addEventListener('click', showHint);

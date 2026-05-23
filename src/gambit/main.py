@@ -12,6 +12,7 @@ from gambit.api.explore import router as explore_router
 from gambit.api.games import router as games_router
 from gambit.api.games import set_llm
 from gambit.api.ingest import router as ingest_router
+from gambit.api.openings import router as openings_router
 from gambit.api.profile import router as profile_router
 from gambit.api.puzzles import router as puzzles_router
 from gambit.api.training import router as training_router
@@ -99,6 +100,7 @@ app.include_router(training_router, prefix="/api/training", tags=["training"])
 app.include_router(puzzles_router, prefix="/api/puzzles", tags=["puzzles"])
 app.include_router(coach_router, prefix="/api/coach", tags=["coach"])
 app.include_router(app_settings_router, prefix="/api/settings", tags=["settings"])
+app.include_router(openings_router, prefix="/api/openings", tags=["openings"])
 
 
 @app.get("/", include_in_schema=False)
@@ -139,6 +141,11 @@ def puzzles_page() -> FileResponse:
 @app.get("/settings", include_in_schema=False)
 def settings_page() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "settings.html")
+
+
+@app.get("/openings", include_in_schema=False)
+def openings_page() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "openings.html")
 
 
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>gambit · openings</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/settings.js" defer></script>
+</head>
+<body>
+    <div class="profile-page">
+        <header class="profile-header">
+            <a href="/" class="back-link">← back to play</a>
+            <h1>Openings</h1>
+            <nav class="page-tabs">
+                <a href="/profile">By opening</a>
+                <a href="/games">All games</a>
+                <a href="/explore">Explore</a>
+                <a href="/train">Train</a>
+                <a href="/puzzles">Puzzles</a>
+                <a href="/openings" class="active">Openings</a>
+                <a href="/settings">Settings</a>
+            </nav>
+        </header>
+
+        <section class="openings-search">
+            <input
+                type="search"
+                id="opening-query"
+                placeholder="Search openings — e.g. Caro-Kann, Sicilian, Italian Game"
+                autocomplete="off"
+                autofocus
+            >
+            <div id="opening-status" class="muted"></div>
+        </section>
+
+        <section class="openings-controls">
+            <label>
+                Play as:
+                <select id="user-color">
+                    <option value="w">White</option>
+                    <option value="b">Black</option>
+                </select>
+            </label>
+            <label>
+                vs:
+                <select id="opponent-engine">
+                    <option value="stockfish">Stockfish</option>
+                    <option value="maia">Maia (humanlike)</option>
+                    <option value="leela">Leela</option>
+                </select>
+            </label>
+            <label id="strength-wrap">
+                Strength / rating:
+                <input type="number" id="opponent-strength" placeholder="e.g. 1500" min="800" max="3200">
+            </label>
+        </section>
+
+        <ul id="opening-results" class="opening-results"></ul>
+    </div>
+
+    <script src="/static/openings.js" defer></script>
+</body>
+</html>
