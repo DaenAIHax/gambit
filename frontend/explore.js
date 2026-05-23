@@ -1,5 +1,6 @@
 import { Chessground } from 'https://esm.sh/chessground@9.0.4';
 import { Chess } from 'https://esm.sh/chess.js@1.0.0';
+import { openStartGameDialog } from '/static/start-game-dialog.js';
 
 let chess = new Chess();
 let cg = null;
@@ -279,3 +280,269 @@ document.getElementById('btn-flip').addEventListener('click', () => cg.toggleOri
 document.getElementById('btn-reset').addEventListener('click', reset);
 document.getElementById('btn-set-fen').addEventListener('click', setFen);
 document.getElementById('btn-analyze').addEventListener('click', analyze);
+document.getElementById('btn-setup').addEventListener('click', enterSetupMode);
+
+// ---------- Setup position mode ----------
+// A lightweight FEN editor: pick a piece from the palette, click an empty
+// square to place it; click on an existing piece (with no palette pick) to
+// remove it. Choose who's to move, then "Play vs engine" → starts a new
+// game seeded with the constructed FEN.
+
+const ROLES = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'];
+const ROLE_LETTER = { king: 'K', queen: 'Q', rook: 'R', bishop: 'B', knight: 'N', pawn: 'P' };
+const ROLE_FEN = { king: 'k', queen: 'q', rook: 'r', bishop: 'b', knight: 'n', pawn: 'p' };
+
+let setupMode = false;
+let palettePick = null;     // { role, color } | null
+let setupToMove = 'w';
+let preSetupSnapshot = null; // remember the chess state to restore on cancel
+
+function ensureSetupStyle() {
+    if (document.getElementById('setup-style')) return;
+    const style = document.createElement('style');
+    style.id = 'setup-style';
+    style.textContent = `
+        .setup-panel { display: flex; flex-direction: column; gap: 0.7rem; }
+        .setup-palette {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 0.3rem;
+            padding: 0.4rem;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid #2a2d32;
+            border-radius: 6px;
+        }
+        .palette-piece {
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            background-color: transparent;
+            background-size: 84%;
+            background-position: center;
+            background-repeat: no-repeat;
+            border: 2px solid transparent;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 100ms ease, border-color 100ms ease;
+        }
+        .palette-piece:hover { background-color: rgba(255,255,255,0.06); }
+        .palette-piece.picked { border-color: #3a82ff; background-color: rgba(58,130,255,0.12); }
+        .setup-row {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            font-size: 0.85rem;
+            color: #c8cdd4;
+        }
+        .setup-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+        .setup-actions button {
+            flex: 1;
+            min-width: 90px;
+            padding: 0.45rem 0.7rem;
+            font: inherit;
+            font-size: 0.82rem;
+            font-weight: 600;
+            border-radius: 5px;
+            cursor: pointer;
+            border: 1px solid #2a2d32;
+            background: rgba(255,255,255,0.04);
+            color: #c8cdd4;
+        }
+        .setup-actions button:hover { background: rgba(255,255,255,0.08); }
+        .setup-actions button.primary {
+            color: #f0f3f7;
+            background: linear-gradient(180deg, #5689c9 0%, #3f6fae 100%);
+            border-color: #6c9ee0;
+        }
+        .setup-actions button.primary:hover { filter: brightness(1.12); }
+        .setup-hint { font-size: 0.74rem; color: #9aa4b1; }
+    `;
+    document.head.appendChild(style);
+}
+
+function pieceUrl(role, color) {
+    const set = document.body.dataset.pieceSet || 'cburnett';
+    const prefix = color === 'white' ? 'w' : 'b';
+    return `/static/pieces/${set}/${prefix}${ROLE_LETTER[role]}.svg`;
+}
+
+function renderSetupPanel() {
+    const pane = document.getElementById('detail-pane');
+    const rows = [];
+    for (const color of ['white', 'black']) {
+        for (const role of ROLES) {
+            rows.push(
+                `<button class="palette-piece" data-role="${role}" data-color="${color}" ` +
+                `style="background-image:url('${pieceUrl(role, color)}')" ` +
+                `title="${color} ${role}"></button>`,
+            );
+        }
+    }
+    pane.innerHTML = `
+        <div class="setup-panel">
+            <div class="setup-palette">${rows.join('')}</div>
+            <div class="setup-hint">Click a piece, then click a square. Click again to remove. Use the buttons below to start over.</div>
+            <div class="setup-row">
+                <label><input type="radio" name="setup-to-move" value="w" checked> White to move</label>
+                <label><input type="radio" name="setup-to-move" value="b"> Black to move</label>
+            </div>
+            <div class="setup-actions">
+                <button id="btn-setup-clear">Clear</button>
+                <button id="btn-setup-start">Starting pos</button>
+                <button id="btn-setup-cancel">Cancel</button>
+                <button id="btn-setup-play" class="primary">Play vs engine</button>
+            </div>
+        </div>
+    `;
+
+    pane.querySelectorAll('.palette-piece').forEach(el => {
+        el.addEventListener('click', () => {
+            const role = el.dataset.role;
+            const color = el.dataset.color;
+            if (palettePick && palettePick.role === role && palettePick.color === color) {
+                palettePick = null;
+            } else {
+                palettePick = { role, color };
+            }
+            pane.querySelectorAll('.palette-piece').forEach(b => {
+                const picked = palettePick && b.dataset.role === palettePick.role
+                    && b.dataset.color === palettePick.color;
+                b.classList.toggle('picked', !!picked);
+            });
+        });
+    });
+    pane.querySelectorAll('input[name="setup-to-move"]').forEach(el => {
+        el.addEventListener('change', () => { setupToMove = el.value; });
+    });
+    document.getElementById('btn-setup-clear').addEventListener('click', () => setSetupBoard(new Map()));
+    document.getElementById('btn-setup-start').addEventListener('click', () => {
+        const tmp = new Chess();
+        setSetupBoard(fenToPiecesMap(tmp.fen()));
+    });
+    document.getElementById('btn-setup-cancel').addEventListener('click', exitSetupMode);
+    document.getElementById('btn-setup-play').addEventListener('click', playFromSetup);
+}
+
+function fenToPiecesMap(fen) {
+    const tmp = new Chess(fen);
+    const map = new Map();
+    const ROLES_BY_TYPE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+    for (const file of 'abcdefgh') {
+        for (const rank of '12345678') {
+            const sq = file + rank;
+            const piece = tmp.get(sq);
+            if (piece) map.set(sq, { role: ROLES_BY_TYPE[piece.type], color: piece.color === 'w' ? 'white' : 'black' });
+        }
+    }
+    return map;
+}
+
+function setSetupBoard(pieces) {
+    cg.set({ fen: piecesMapToFen(pieces, setupToMove) });
+}
+
+function piecesMapToFen(pieces, toMove) {
+    const ranks = [];
+    for (let r = 7; r >= 0; r--) {
+        let row = '';
+        let empty = 0;
+        for (let f = 0; f < 8; f++) {
+            const key = 'abcdefgh'[f] + (r + 1);
+            const piece = pieces.get(key);
+            if (!piece) { empty++; continue; }
+            if (empty) { row += empty; empty = 0; }
+            const c = ROLE_FEN[piece.role];
+            row += piece.color === 'white' ? c.toUpperCase() : c;
+        }
+        if (empty) row += empty;
+        ranks.push(row);
+    }
+    return ranks.join('/') + ' ' + toMove + ' - - 0 1';
+}
+
+function enterSetupMode() {
+    if (setupMode) return;
+    ensureSetupStyle();
+    setupMode = true;
+    palettePick = null;
+    setupToMove = 'w';
+    preSetupSnapshot = { fen: chess.fen(), history: history.slice(), currentIdx };
+
+    // Switch the board to free-edit mode. We disable chessground's own
+    // movement logic and rely on events.select for click-to-place.
+    cg.set({
+        viewOnly: false,
+        movable: { color: undefined, free: true, dests: new Map(), showDests: false },
+        draggable: { enabled: false },
+        events: { select: onSetupSelect },
+        lastMove: undefined,
+    });
+    document.getElementById('moves-list').innerHTML = '';
+    renderSetupPanel();
+}
+
+function exitSetupMode() {
+    if (!setupMode) return;
+    setupMode = false;
+    palettePick = null;
+    if (preSetupSnapshot) {
+        try { chess.load(preSetupSnapshot.fen); } catch (_) { chess.reset(); }
+        history = preSetupSnapshot.history;
+        currentIdx = preSetupSnapshot.currentIdx;
+        preSetupSnapshot = null;
+    }
+    cg.set({ events: { select: undefined } });
+    syncBoardToChess();
+    renderHistoryUI();
+    reset();  // resets detail-pane to "Drag a piece, or click Analyze position"
+}
+
+function currentSetupPieces() {
+    // chessground's pieces Map is the source of truth in setup mode.
+    return cg.state.pieces;
+}
+
+function onSetupSelect(key) {
+    if (!setupMode) return;
+    const pieces = new Map(currentSetupPieces());
+    if (palettePick) {
+        pieces.set(key, { role: palettePick.role, color: palettePick.color });
+    } else if (pieces.has(key)) {
+        pieces.delete(key);
+    } else {
+        return;  // empty cell, no palette pick — nothing to do
+    }
+    setSetupBoard(pieces);
+}
+
+async function playFromSetup() {
+    const fen = piecesMapToFen(currentSetupPieces(), setupToMove);
+    // Validate via chess.js so the user gets a nice error instead of a 400
+    // from the API. chess.js throws if the FEN is malformed (e.g. king missing).
+    try {
+        new Chess(fen);
+    } catch (err) {
+        alert('Position is not legal: ' + (err.message || err));
+        return;
+    }
+    const config = await openStartGameDialog({
+        title: 'Play this position vs engine',
+        defaultColor: setupToMove,
+        defaultEngine: 'stockfish',
+        confirmLabel: '▶ Play',
+    });
+    if (!config) return;
+
+    const body = { ...config, starting_fen: fen };
+    try {
+        const res = await fetch('/api/games', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const game = await res.json();
+        window.location.href = `/?game=${encodeURIComponent(game.id)}`;
+    } catch (err) {
+        alert('Could not start game: ' + err.message);
+    }
+}

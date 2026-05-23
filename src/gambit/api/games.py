@@ -176,6 +176,11 @@ class NewGameRequest(BaseModel):
     # When set, the engine doesn't get an automatic first move if the
     # user is Black; whatever side is to move after the replay plays next.
     start_moves: list[str] | None = None
+    # Custom starting position — used by the /explore "Setup position"
+    # editor. Standard FEN string; the board is initialised from this
+    # instead of the regular chess starting position. start_moves are
+    # still applied on top if both are present.
+    starting_fen: str | None = None
 
 
 class MoveRequest(BaseModel):
@@ -545,7 +550,10 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
     """Start a new game in memory only; the DB row is materialized lazily on
     the first user move (see `_persist_session` in `make_move`). This avoids
     leaving 'opened then closed' empty games in the DB."""
-    board = chess.Board()
+    try:
+        board = chess.Board(req.starting_fen) if req.starting_fen else chess.Board()
+    except ValueError as exc:
+        raise HTTPException(400, f"invalid starting_fen: {exc}") from exc
     user_color = chess.WHITE if req.user_color == "w" else chess.BLACK
 
     opponent, kind, label = _open_opponent(req)
