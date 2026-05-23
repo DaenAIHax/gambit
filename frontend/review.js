@@ -82,24 +82,6 @@ function renderBoardAnnotations() {
     }
     const shapes = [];
 
-    if (m.classification && m.uci) {
-        const destSq = m.uci.slice(2, 4);
-        const color = CLS_COLORS[m.classification] || '#666';
-        // chessground places the customSvg's inner <svg width=1 height=1
-        // viewBox="0 0 100 100"> with TOP-LEFT at the cell center
-        // (transform=translate(cell_center)). So in viewBox units the
-        // target cell's center is (0, 0), its bottom-right corner is
-        // (50, 50), and its TOP-RIGHT corner is (50, -50). A dot a bit
-        // inside the top-right corner sits at roughly (35, -35).
-        shapes.push({
-            orig: destSq,
-            customSvg: {
-                center: 'orig',
-                html: `<circle cx="30" cy="-30" r="16" fill="${color}" stroke="white" stroke-width="4" opacity="0.96" />`,
-            },
-        });
-    }
-
     if (showBestMoveArrow && m.best_move_uci && m.best_move_uci.length >= 4
         && m.uci !== m.best_move_uci) {
         const from = m.best_move_uci.slice(0, 2);
@@ -990,6 +972,7 @@ async function load() {
         fitBoard();
         window.addEventListener('resize', fitBoard);
         document.addEventListener('keydown', onKey);
+        setupCoachReviewToggle();
         loadExistingReview();
 
         // The full post-game analysis (best/good/inaccuracy/mistake/blunder
@@ -1003,6 +986,63 @@ async function load() {
     } catch (err) {
         document.getElementById('detail-pane').innerHTML = `<div class="muted">Error: ${err.message}</div>`;
     }
+}
+
+// Collapse / expand the coach-review block via a chevron next to the title.
+// The block already exists in review.html; we just inject the toggle button
+// and a "collapsed" class that hides the body. State persists in localStorage.
+const COACH_COLLAPSED_KEY = 'review.coachReviewCollapsed';
+
+function setupCoachReviewToggle() {
+    const block = document.getElementById('coach-review-block');
+    if (!block || block.querySelector('.coach-review-toggle')) return;
+    const header = block.querySelector('.coach-review-header');
+    if (!header) return;
+
+    if (!document.getElementById('coach-review-toggle-style')) {
+        const style = document.createElement('style');
+        style.id = 'coach-review-toggle-style';
+        style.textContent = `
+            .coach-review-toggle {
+                background: transparent;
+                border: none;
+                color: #9aa4b1;
+                cursor: pointer;
+                font-size: 0.9rem;
+                padding: 0.1rem 0.35rem;
+                margin-right: 0.4rem;
+                line-height: 1;
+            }
+            .coach-review-toggle:hover { color: #f0f3f7; }
+            .coach-review-block.collapsed .coach-review-text,
+            .coach-review-block.collapsed .coach-review-meta,
+            .coach-review-block.collapsed .coach-review-btn {
+                display: none !important;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    const btn = document.createElement('button');
+    btn.className = 'coach-review-toggle';
+    btn.type = 'button';
+    btn.setAttribute('aria-label', 'Mostra/nascondi coach review');
+
+    let collapsed = localStorage.getItem(COACH_COLLAPSED_KEY) === '1';
+    function apply() {
+        block.classList.toggle('collapsed', collapsed);
+        btn.textContent = collapsed ? '▶' : '▼';
+        btn.title = collapsed ? 'Mostra review' : 'Nascondi review';
+    }
+    apply();
+
+    btn.addEventListener('click', () => {
+        collapsed = !collapsed;
+        localStorage.setItem(COACH_COLLAPSED_KEY, collapsed ? '1' : '0');
+        apply();
+    });
+
+    header.insertBefore(btn, header.firstChild);
 }
 
 function showAnalyzeBanner(text) {
