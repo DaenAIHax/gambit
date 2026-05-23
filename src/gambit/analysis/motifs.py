@@ -92,7 +92,8 @@ def _has_fork(board: chess.Board, attacker: chess.Color) -> bool:
     """A piece of `attacker` attacks ≥2 enemy pieces such that EITHER
     the enemy king is one of the targets (plus another piece), OR both
     targets are of value >= the attacker's value (so winning material
-    is realistic).
+    is realistic). Fake forks (attacker hanging, no check) are filtered
+    so the label matches what `detect_forks` surfaces.
     """
     defender = not attacker
     for sq in chess.scan_forward(board.occupied_co[attacker]):
@@ -115,8 +116,14 @@ def _has_fork(board: chess.Board, attacker: chess.Color) -> bool:
                 continue
             if _PIECE_VALUE[target_piece.piece_type] >= attacker_val:
                 worthwhile += 1
-        if worthwhile >= 2:
-            return True
+        if worthwhile < 2:
+            continue
+        if not king_in:
+            enemy_attackers = int(board.attackers_mask(defender, sq))
+            own_defenders = int(board.attackers_mask(attacker, sq))
+            if enemy_attackers and not own_defenders:
+                continue  # fake fork — defender just captures
+        return True
     return False
 
 

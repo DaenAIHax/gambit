@@ -196,6 +196,13 @@ def detect_forks(board: chess.Board) -> list[ForkDetail]:
     """For each piece, if it currently attacks ≥2 enemy pieces such that
     either the enemy king is one of the targets or both targets are of
     value ≥ the attacker, record the attacker + the target squares.
+
+    Skips "fake" forks: when the attacker is itself hanging (attacked,
+    undefended) AND the fork doesn't give check, the defender can just
+    capture the attacker for free instead of saving the high-value
+    target — that isn't a real fork and surfacing it would mislead.
+    A fork giving check still counts (defender must respond to check
+    first and can't grab the attacker).
     """
     out: list[ForkDetail] = []
     for color in (chess.WHITE, chess.BLACK):
@@ -222,8 +229,13 @@ def detect_forks(board: chess.Board) -> list[ForkDetail]:
                     worthwhile.append(t)
             if len(worthwhile) < 2:
                 continue
-            # Only count: requires king OR ≥2 valuable targets (already enforced).
-            _ = king_in  # tracked for parity with _has_fork; not surfaced separately
+            # Fake-fork filter: if no check and the attacker is hanging,
+            # the defender just captures the attacker — don't surface.
+            if not king_in:
+                enemy_attackers = int(board.attackers_mask(defender, sq))
+                own_defenders = int(board.attackers_mask(color, sq))
+                if enemy_attackers and not own_defenders:
+                    continue
             out.append(
                 ForkDetail(
                     attacker=_piece_name_at(board, sq),

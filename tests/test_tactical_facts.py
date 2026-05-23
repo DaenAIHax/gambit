@@ -119,6 +119,26 @@ def test_detect_hanging_returns_no_results_on_quiet_position():
     assert detect_hanging(chess.Board()) == []
 
 
+def test_fake_fork_is_skipped_when_attacker_hanging_and_no_check():
+    # White knight d6 attacks black queen f7 and black rook b7 (two
+    # high-value targets) but the knight is itself attacked by black
+    # pawn c7 with no white defender, and no target is the king. The
+    # defender just plays cxd6 — this isn't a real fork.
+    facts = build_tactical_facts(chess.Board("k7/1rp2q2/3N4/8/8/8/8/4K3 b - - 0 1"))
+    assert facts.forks == []
+    assert "fork" not in facts.raw_labels
+
+
+def test_fork_with_check_still_counts_even_if_attacker_hanging():
+    # Same idea but the second target IS the king (so it's check). Now
+    # the defender can't grab the attacker — they must respond to check
+    # first. So the fork stays surfaced even though the knight is hanging.
+    # White N on d6 forks black king e8 + queen f7; pawn c7 attacks d6.
+    facts = build_tactical_facts(chess.Board("4k3/2p2q2/3N4/8/8/8/8/4K3 b - - 0 1"))
+    assert any(f.attacker == "Nd6" for f in facts.forks)
+    assert "fork" in facts.raw_labels
+
+
 def test_build_tactical_facts_preserves_raw_labels_for_db_writes():
     # The legacy motifs label list still needs to come out alongside the
     # rich facts so post_game.compute_move_features can write it to the
