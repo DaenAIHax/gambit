@@ -452,6 +452,121 @@ function onKey(e) {
     else if (e.key === 'End') goTo(game.moves.length);
 }
 
+// Coach review text: parse SAN tokens (numbered "13.Bg5", "13...Nf6", or
+// standalone "Nf6" when unambiguous) and wrap them in clickable spans that
+// seek the board to the matching ply. Mirrors the SAN_PATTERN used by the
+// backend validator so we recognize the same tokens the coach is allowed
+// to cite.
+
+const SAN_PART = '(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?)';
+const SAN_STANDALONE_RE = new RegExp(`(?:^|[^A-Za-z0-9])(${SAN_PART})(?=\\W|$)`, 'g');
+const SAN_NUMBERED_RE = new RegExp(`(\\d+)(\\.{1,3})\\s*(${SAN_PART})`, 'g');
+
+function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function stripSanDecorations(san) {
+    return san.replace(/[!?+#]+$/, '');
+}
+
+function buildSanIndexes(moves) {
+    const numbered = new Map();
+    const sanToPlies = new Map();
+    for (const m of moves) {
+        if (!m.san) continue;
+        numbered.set(`${m.move_number}${m.side}`, m.ply);
+        const stripped = stripSanDecorations(m.san);
+        if (!sanToPlies.has(stripped)) sanToPlies.set(stripped, []);
+        sanToPlies.get(stripped).push(m.ply);
+    }
+    return { numbered, sanToPlies };
+}
+
+function annotateClickableSan(text, moves) {
+    if (!moves || !moves.length) return escapeHtml(text);
+    const { numbered, sanToPlies } = buildSanIndexes(moves);
+    const matches = [];
+
+    // Pass 1: numbered tokens give an exact ply.
+    let m;
+    SAN_NUMBERED_RE.lastIndex = 0;
+    while ((m = SAN_NUMBERED_RE.exec(text)) !== null) {
+        const [full, num, dots, san] = m;
+        const side = dots === '.' ? 'w' : (dots === '...' ? 'b' : null);
+        if (!side) continue;
+        const ply = numbered.get(`${num}${side}`);
+        if (ply == null) continue;
+        const sanStart = m.index + full.length - san.length;
+        matches.push({ start: sanStart, end: sanStart + san.length, ply });
+    }
+
+    // Pass 2: standalone tokens only when there's exactly one game move
+    // with this SAN — otherwise we'd jump to an arbitrary occurrence.
+    let s;
+    SAN_STANDALONE_RE.lastIndex = 0;
+    while ((s = SAN_STANDALONE_RE.exec(text)) !== null) {
+        const san = s[1];
+        const prefix = s[0].length - san.length;
+        const sanStart = s.index + prefix;
+        const sanEnd = sanStart + san.length;
+        if (matches.some(x => x.start < sanEnd && x.end > sanStart)) {
+            SAN_STANDALONE_RE.lastIndex = sanEnd;
+            continue;
+        }
+        const plies = sanToPlies.get(stripSanDecorations(san));
+        if (!plies || plies.length !== 1) {
+            SAN_STANDALONE_RE.lastIndex = sanEnd;
+            continue;
+        }
+        matches.push({ start: sanStart, end: sanEnd, ply: plies[0] });
+        SAN_STANDALONE_RE.lastIndex = sanEnd;
+    }
+
+    matches.sort((a, b) => a.start - b.start);
+
+    let html = '';
+    let pos = 0;
+    for (const mt of matches) {
+        if (mt.start < pos) continue;
+        html += escapeHtml(text.slice(pos, mt.start));
+        html += `<span class="coach-san" data-ply="${mt.ply}">${escapeHtml(text.slice(mt.start, mt.end))}</span>`;
+        pos = mt.end;
+    }
+    html += escapeHtml(text.slice(pos));
+    return html;
+}
+
+function ensureCoachSanStyle() {
+    if (document.getElementById('coach-san-style')) return;
+    const style = document.createElement('style');
+    style.id = 'coach-san-style';
+    style.textContent = `
+        .coach-san {
+            cursor: pointer;
+            color: #6c9ee0;
+            text-decoration: underline;
+            text-decoration-style: dotted;
+            text-underline-offset: 2px;
+        }
+        .coach-san:hover {
+            color: #8fb8ff;
+            background: rgba(108, 158, 224, 0.18);
+            border-radius: 3px;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+function renderCoachReview(textEl, reviewText) {
+    ensureCoachSanStyle();
+    textEl.innerHTML = annotateClickableSan(reviewText, game ? game.moves : []);
+    textEl.querySelectorAll('.coach-san').forEach(el => {
+        el.addEventListener('click', () => goTo(parseInt(el.dataset.ply, 10)));
+    });
+}
+
 async function loadExistingReview() {
     const id = window.location.pathname.split('/').filter(Boolean).pop();
     const text = document.getElementById('coach-review-text');
@@ -462,7 +577,7 @@ async function loadExistingReview() {
         if (res.status === 404) return; // no review yet — leave button as "Get review"
         if (!res.ok) return;
         const data = await res.json();
-        text.textContent = data.review;
+        renderCoachReview(text, data.review);
         text.classList.remove('hidden');
         const when = new Date(data.generated_at).toLocaleString();
         meta.textContent = `${data.model || ''} · ${data.persona || ''} · ${when}`;
@@ -486,7 +601,7 @@ async function generateReview() {
         const res = await fetch(`/api/games/${id}/review`, { method: 'POST' });
         if (!res.ok) throw new Error(await res.text());
         const data = await res.json();
-        text.textContent = data.review;
+        renderCoachReview(text, data.review);
         const when = new Date(data.generated_at).toLocaleString();
         meta.textContent = `${data.model || ''} · ${data.persona || ''} · ${when}`;
         btn.textContent = 'Regenerate';
