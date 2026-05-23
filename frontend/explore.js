@@ -89,6 +89,7 @@ function goTo(idx) {
     rebuildChessFromHistory();
     syncBoardToChess();
     renderHistoryUI();
+    analyze();
 }
 
 function pushMove(moveSpec) {
@@ -111,6 +112,7 @@ function pushMove(moveSpec) {
     currentIdx = history.length;
     syncBoardToChess();
     renderHistoryUI();
+    analyze();
     return true;
 }
 
@@ -129,36 +131,71 @@ function onUserMove(orig, dest) {
     pushMove({ from: orig, to: dest, promotion: promo });
 }
 
+// Progressive analysis: kick off quick → balanced → deep. The pane updates
+// after each stage so the user sees a first eval in ~1-2s and the top
+// lines sharpen as Stockfish goes deeper. A token guards against stale
+// stages overwriting newer state (e.g. the user moves before "deep" finishes).
+const ANALYZE_STAGES = [
+    { depth: 12, label: 'Quick' },
+    { depth: 18, label: 'Balanced' },
+    { depth: 24, label: 'Deep' },
+];
+let _analysisToken = 0;
+
 async function analyze() {
+    if (setupMode) return;
+    const myToken = ++_analysisToken;
     const pane = document.getElementById('detail-pane');
-    pane.innerHTML = '<div class="muted">Analyzing… (3-5s when CPU is idle, longer if batch is running)</div>';
-    try {
-        const res = await fetch('/api/explore/analyze', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fen: chess.fen(), depth: 18, multipv: 3 }),
-        });
-        if (!res.ok) throw new Error(await res.text());
-        const data = await res.json();
-        renderAnalysis(data);
-    } catch (err) {
-        pane.innerHTML = `<div class="muted">Error: ${err.message}</div>
+    pane.innerHTML = '<div class="muted">Analyzing…</div>';
+    let lastData = null;
+    let lastErr = null;
+    for (let i = 0; i < ANALYZE_STAGES.length; i++) {
+        const stage = ANALYZE_STAGES[i];
+        if (myToken !== _analysisToken) return;
+        try {
+            const res = await fetch('/api/explore/analyze', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fen: chess.fen(), depth: stage.depth, multipv: 3 }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            if (myToken !== _analysisToken) return;
+            const data = await res.json();
+            lastData = data;
+            renderAnalysis(data, stage.label, i < ANALYZE_STAGES.length - 1);
+        } catch (err) {
+            lastErr = err;
+            // Stop the ladder on first error; lower depths still showed a
+            // partial result, but jumping to "Deep" after a failure isn't
+            // useful and only spams the user.
+            break;
+        }
+    }
+    if (!lastData && lastErr) {
+        pane.innerHTML = `<div class="muted">Error: ${lastErr.message}</div>
             <button id="btn-analyze" class="analyze-btn">Try again</button>`;
         document.getElementById('btn-analyze').addEventListener('click', analyze);
     }
 }
 
-function renderAnalysis(data) {
+function renderAnalysis(data, stageLabel = null, deeperInFlight = false) {
     const pane = document.getElementById('detail-pane');
     if (data.is_game_over) {
         pane.innerHTML = '<div class="muted">Game over — no legal moves.</div>'
-            + '<button id="btn-analyze" class="analyze-btn">Re-analyze</button>';
+            + '<div class="explore-actions">'
+            + '  <button id="btn-analyze" class="analyze-btn">Re-analyze</button>'
+            + '  <button id="btn-setup" class="analyze-btn">Setup…</button>'
+            + '</div>';
         document.getElementById('btn-analyze').addEventListener('click', analyze);
+        document.getElementById('btn-setup').addEventListener('click', enterSetupMode);
         return;
     }
     const evalStr = fmtEval(data.eval_cp, data.eval_mate);
     const sideText = data.side_to_move === 'w' ? 'White to move' : 'Black to move';
-    let html = `<div class="detail-eval">${sideText} · eval <strong>${evalStr}</strong> (depth ${data.depth})</div>`;
+    const stageBadge = stageLabel
+        ? ` · <span class="explore-stage${deeperInFlight ? ' running' : ''}">${stageLabel}${deeperInFlight ? '…' : ''}</span>`
+        : '';
+    let html = `<div class="detail-eval">${sideText} · eval <strong>${evalStr}</strong> (depth ${data.depth})${stageBadge}</div>`;
     html += '<div class="mpv-block"><div class="mpv-title">Top engine lines — click to play:</div>';
     for (let i = 0; i < data.multipv.length; i++) {
         const line = data.multipv[i];
@@ -172,8 +209,12 @@ function renderAnalysis(data) {
         </div>`;
     }
     html += '</div>';
-    html += '<button id="btn-analyze" class="analyze-btn">Re-analyze</button>';
+    html += '<div class="explore-actions">'
+        + '  <button id="btn-analyze" class="analyze-btn">Re-analyze</button>'
+        + '  <button id="btn-setup" class="analyze-btn">Setup…</button>'
+        + '</div>';
     pane.innerHTML = html;
+    ensureExploreActionStyle();
 
     pane.querySelectorAll('.mpv-line.clickable').forEach(el => {
         el.addEventListener('click', () => {
@@ -188,6 +229,29 @@ function renderAnalysis(data) {
         });
     });
     document.getElementById('btn-analyze').addEventListener('click', analyze);
+    document.getElementById('btn-setup').addEventListener('click', enterSetupMode);
+}
+
+function ensureExploreActionStyle() {
+    if (document.getElementById('explore-action-style')) return;
+    const style = document.createElement('style');
+    style.id = 'explore-action-style';
+    style.textContent = `
+        .explore-actions { display: flex; gap: 0.4rem; margin-top: 0.6rem; }
+        .explore-actions .analyze-btn { flex: 1; }
+        .explore-stage {
+            font-size: 0.78rem;
+            color: #9aa4b1;
+            padding: 0.05rem 0.4rem;
+            border: 1px solid #2a2d32;
+            border-radius: 10px;
+        }
+        .explore-stage.running {
+            color: #6c9ee0;
+            border-color: rgba(108, 158, 224, 0.45);
+        }
+    `;
+    document.head.appendChild(style);
 }
 
 function reset() {
@@ -196,10 +260,7 @@ function reset() {
     currentIdx = 0;
     syncBoardToChess();
     renderHistoryUI();
-    const pane = document.getElementById('detail-pane');
-    pane.innerHTML = '<div class="muted">Drag a piece, or click <strong>Analyze position</strong>.</div>'
-        + '<button id="btn-analyze" class="analyze-btn">Analyze position</button>';
-    document.getElementById('btn-analyze').addEventListener('click', analyze);
+    analyze();
 }
 
 function setFen() {
@@ -215,6 +276,7 @@ function setFen() {
     currentIdx = 0;
     syncBoardToChess();
     renderHistoryUI();
+    analyze();
 }
 
 function onKey(e) {
@@ -279,8 +341,11 @@ document.getElementById('btn-end').addEventListener('click', () => goTo(history.
 document.getElementById('btn-flip').addEventListener('click', () => cg.toggleOrientation());
 document.getElementById('btn-reset').addEventListener('click', reset);
 document.getElementById('btn-set-fen').addEventListener('click', setFen);
-document.getElementById('btn-analyze').addEventListener('click', analyze);
-document.getElementById('btn-setup').addEventListener('click', enterSetupMode);
+// btn-analyze and btn-setup live inside the detail-pane HTML rendered by
+// analyze() / renderAnalysis(), so their listeners are wired there. Kick
+// off the first analysis on load — the engine ladder will populate the
+// pane progressively (quick → balanced → deep) without the user clicking.
+analyze();
 
 // ---------- Setup position mode ----------
 // A lightweight FEN editor: pick a piece from the palette, click an empty
