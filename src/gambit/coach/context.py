@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Iterable
 
 import chess
 
+from gambit.analysis.motifs import format_motifs_line
+
 if TYPE_CHECKING:
     from gambit.db.models import Evaluation, Game, MoveFeature, Position
 
@@ -36,6 +38,7 @@ class TurningPoint:
     best_san: str
     best_pv_san: list[str]
     actual_pv_san: list[str]
+    motifs: list[str]
 
 
 @dataclass
@@ -153,6 +156,7 @@ def find_turning_points(
                 best_san=best_san,
                 best_pv_san=best_pv_san,
                 actual_pv_san=actual_pv_san,
+                motifs=list(mf.motifs or []),
             )
         )
 
@@ -215,6 +219,7 @@ def build_review_messages(ctx: GameReviewContext) -> list[dict[str, str]]:
                 best_san=t.best_san,
                 best_pv_san=" ".join(t.best_pv_san) if t.best_pv_san else "(no line)",
                 actual_pv_san=" ".join(t.actual_pv_san) if t.actual_pv_san else "(no line)",
+                motifs_line=format_motifs_line(t.motifs),
             )
             for t in tps
         )
@@ -261,6 +266,7 @@ class ReactiveHintContext:
     best_pv_san: list[str]
     actual_pv_san: list[str]
     persona: CoachPersona
+    motifs: list[str]
 
 
 def build_reactive_hint_context(
@@ -290,6 +296,21 @@ def build_reactive_hint_context(
     actual_full_uci = [user_move_uci] + list(actual_pv_uci_after[:4])
     actual_pv_san = _uci_pv_to_san(fen_before, [u for u in actual_full_uci if u])
 
+    # Compute motifs from the resulting position — needs board_before +
+    # the user move for discovered_attack detection.
+    motifs: list[str] = []
+    try:
+        from gambit.analysis.motifs import detect_motifs
+
+        board_before_obj = chess.Board(fen_before)
+        board_after_obj = chess.Board(fen_after)
+        move = chess.Move.from_uci(user_move_uci) if user_move_uci else None
+        motifs = detect_motifs(
+            board_after_obj, board_before=board_before_obj, last_move=move
+        )
+    except (ValueError, AssertionError):
+        pass
+
     return ReactiveHintContext(
         fen_before=fen_before,
         san_played=san_played,
@@ -299,6 +320,7 @@ def build_reactive_hint_context(
         best_pv_san=best_pv_san,
         actual_pv_san=actual_pv_san,
         persona=persona,
+        motifs=motifs,
     )
 
 
@@ -315,6 +337,7 @@ def build_reactive_messages(ctx: ReactiveHintContext) -> list[dict[str, str]]:
         best_san=ctx.best_san,
         best_pv_san=" ".join(ctx.best_pv_san) if ctx.best_pv_san else "(no line)",
         actual_pv_san=" ".join(ctx.actual_pv_san) if ctx.actual_pv_san else "(no line)",
+        motifs_line=format_motifs_line(ctx.motifs),
     )
     return [
         {"role": "system", "content": system},

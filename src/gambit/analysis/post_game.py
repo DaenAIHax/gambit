@@ -14,6 +14,7 @@ from gambit.db.models import Evaluation, Game, MoveFeature, Position
 from gambit.engines.stockfish import open_stockfish
 
 from .classification import classify_cp_loss
+from .motifs import detect_motifs
 from .phase import classify_phase
 
 logger = logging.getLogger(__name__)
@@ -154,6 +155,7 @@ def _upsert_move_feature(
     centipawn_loss: int | None,
     classification: str | None,
     phase: str,
+    motifs: list[str] | None = None,
 ) -> None:
     mf = db.get(MoveFeature, position_id)
     if mf is None:
@@ -162,12 +164,14 @@ def _upsert_move_feature(
             centipawn_loss=centipawn_loss,
             classification=classification,
             phase=phase,
+            motifs=motifs,
         )
         db.add(mf)
     else:
         mf.centipawn_loss = centipawn_loss
         mf.classification = classification
         mf.phase = phase
+        mf.motifs = motifs
 
 
 def compute_move_features(
@@ -208,7 +212,15 @@ def compute_move_features(
         classification = classify_cp_loss(loss) if loss is not None else None
         board_before = chess.Board(prev_pos.fen)
         phase = classify_phase(board_before, has_eco=has_eco)
-        _upsert_move_feature(db, pos.id, loss, classification, phase)
+        board_after = chess.Board(pos.fen)
+        try:
+            move = chess.Move.from_uci(pos.move_uci)
+        except (ValueError, AssertionError):
+            move = None
+        motifs = detect_motifs(
+            board_after, board_before=board_before, last_move=move
+        ) or None
+        _upsert_move_feature(db, pos.id, loss, classification, phase, motifs)
         count += 1
     if commit:
         db.commit()

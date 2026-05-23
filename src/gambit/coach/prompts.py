@@ -70,7 +70,7 @@ TURNING_POINT_TEMPLATE = """\
 - Move {move_label} {san_played} ({classification}, lost ~{cp_loss}cp)
   Position before: {fen_before}
   Better was: {best_san}  (line: {best_pv_san})
-  Played: {san_played}    (line: {actual_pv_san})
+  Played: {san_played}    (line: {actual_pv_san}){motifs_line}
 """
 
 
@@ -100,7 +100,7 @@ Engine evaluation drop: ~{cp_loss}cp
 
 Engine's preferred move: {best_san}
 Best continuation: {best_pv_san}
-What actually happened: {actual_pv_san}
+What actually happened: {actual_pv_san}{motifs_line}
 
 In 2-4 sentences, explain the idea the user missed.
 """
@@ -135,7 +135,7 @@ Side to move: {side_to_move}
 Engine evaluation: {eval_text} (depth {depth})
 
 Engine's top {n_pv} candidates (ranked):
-{candidates_block}
+{candidates_block}{motifs_line}
 
 In ONE OR TWO sentences, name the idea or theme the user should look
 for in this position. DO NOT name the move. DO NOT give the variation.
@@ -166,7 +166,7 @@ Side to move: {side_to_move}
 Engine evaluation: {eval_text} (depth {depth})
 
 Engine's top {n_pv} candidates (ranked):
-{candidates_block}
+{candidates_block}{motifs_line}
 
 In 2-3 sentences, tell the user the best move and why.
 """
@@ -201,7 +201,7 @@ Side to move: {side_to_move}
 Engine evaluation: {eval_text} (depth {depth})
 
 Engine's top {n_pv} candidates (ranked):
-{candidates_block}
+{candidates_block}{motifs_line}
 
 Write the structured analysis now.
 """

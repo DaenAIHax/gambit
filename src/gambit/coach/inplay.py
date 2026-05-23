@@ -18,6 +18,8 @@ from dataclasses import dataclass
 import chess
 import chess.engine
 
+from gambit.analysis.motifs import detect_motifs, format_motifs_line
+
 from .llm import LLMClient
 from .persona import DEFAULT_PERSONA, CoachPersona
 from .prompts import (
@@ -39,6 +41,7 @@ class InplayContext:
     n_pv: int
     candidates_block: str
     persona: CoachPersona
+    motifs: list[str]
 
 
 def _format_eval(cp: int | None, mate: int | None) -> str:
@@ -95,6 +98,9 @@ def build_inplay_context(
     *,
     persona: CoachPersona = DEFAULT_PERSONA,
 ) -> InplayContext:
+    # On-demand hints have no last_move context (the user is mid-think,
+    # no move has just been played), so discovered_attack stays off here.
+    motifs = detect_motifs(board)
     return InplayContext(
         fen=board.fen(),
         side_to_move="white" if board.turn == chess.WHITE else "black",
@@ -103,6 +109,7 @@ def build_inplay_context(
         n_pv=len(multipv_data.get("multipv") or []),
         candidates_block=_candidate_block(board, multipv_data.get("multipv") or []),
         persona=persona,
+        motifs=motifs,
     )
 
 
@@ -123,6 +130,7 @@ def _build_messages(
         depth=ctx.depth,
         n_pv=ctx.n_pv,
         candidates_block=ctx.candidates_block,
+        motifs_line=format_motifs_line(ctx.motifs),
     )
     return [
         {"role": "system", "content": system},
