@@ -36,6 +36,10 @@ body {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
+    /* nav-links can overflow the 300px sidebar; keep them above the
+       board so clicks on the last entries don't fall through to it. */
+    position: relative;
+    z-index: 10;
 }
 .nav-link {
     color: var(--muted);
@@ -633,7 +637,7 @@ body.pre-game .in-game-only { display: none; }
 .analyze-btn:hover { filter: brightness(1.1); }
 .analyze-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.nav-links { display: inline-flex; gap: 0.6rem; margin-left: 0.5rem; }
+.nav-links { display: inline-flex; flex-wrap: wrap; gap: 0.6rem; margin-left: 0.5rem; }
 
 .coach-review-block {
     margin-bottom: 0.7rem;
