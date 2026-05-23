@@ -136,10 +136,16 @@ function renderEvalGraph() {
     // White-share polygon: from the curve down to the bottom edge of the graph.
     const whiteShare = `0,${GRAPH_H} 0,${GRAPH_H / 2} ${xs.map((x, i) => `${x},${ys[i]}`).join(' ')} ${GRAPH_W},${ys[ys.length - 1]} ${GRAPH_W},${GRAPH_H}`;
 
+    const tpSet = new Set(game.turning_points || []);
     const dots = moves.map((m, i) => {
         const color = CLS_COLORS[m.classification] || '#666';
         const r = m.classification === 'blunder' || m.classification === 'mistake' ? 4 : 2.5;
-        return `<circle class="eval-point" data-ply="${m.ply}" cx="${xs[i]}" cy="${ys[i]}" r="${r}" fill="${color}"><title>${m.move_number}${m.side === 'w' ? '.' : '...'} ${m.san} ${m.classification ? '· ' + m.classification : ''} ${m.centipawn_loss != null ? '· −' + m.centipawn_loss : ''}</title></circle>`;
+        const isTp = tpSet.has(m.ply);
+        const ring = isTp
+            ? `<circle class="eval-tp-ring" cx="${xs[i]}" cy="${ys[i]}" r="7" fill="none" stroke="#6c9ee0" stroke-width="1.5" opacity="0.85" pointer-events="none" />`
+            : '';
+        const tpTag = isTp ? ' · turning point' : '';
+        return `${ring}<circle class="eval-point" data-ply="${m.ply}" cx="${xs[i]}" cy="${ys[i]}" r="${r}" fill="${color}"><title>${m.move_number}${m.side === 'w' ? '.' : '...'} ${m.san} ${m.classification ? '· ' + m.classification : ''} ${m.centipawn_loss != null ? '· −' + m.centipawn_loss : ''}${tpTag}</title></circle>`;
     }).join('');
 
     svg.innerHTML = `

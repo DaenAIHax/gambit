@@ -38,7 +38,7 @@ from gambit.coach import (
     describe_opponent,
     generate_opponent_explanation,
 )
-from gambit.coach.context import build_reactive_hint_context
+from gambit.coach.context import DEFAULT_TURNING_POINT_LIMIT, build_reactive_hint_context
 from gambit.coach.hint import generate_reactive_hint
 from gambit.coach.inplay import (
     build_inplay_context,
@@ -1182,6 +1182,7 @@ class FullGameResponse(BaseModel):
     pgn: str
     starting_fen: str
     moves: list[FullMove]
+    turning_points: list[int]
 
 
 @router.get("/{game_id}/full", response_model=FullGameResponse)
@@ -1237,6 +1238,18 @@ def get_full_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
             )
         )
 
+    # Turning points: same selection criterion as coach/context.find_turning_points
+    # — the LLM coach sees exactly these moves in its prompt, so highlighting
+    # them on the chart matches what the review text actually discusses.
+    tp_candidates = [
+        m for m in moves
+        if m.by_user
+        and m.classification in ("inaccuracy", "mistake", "blunder")
+        and m.centipawn_loss is not None
+    ]
+    tp_candidates.sort(key=lambda m: m.centipawn_loss or 0, reverse=True)
+    turning_points = sorted(m.ply for m in tp_candidates[:DEFAULT_TURNING_POINT_LIMIT])
+
     return FullGameResponse(
         id=str(game.id),
         user_color=game.user_color,
@@ -1252,6 +1265,7 @@ def get_full_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
         pgn=game.pgn,
         starting_fen=starting_fen,
         moves=moves,
+        turning_points=turning_points,
     )
 
 
