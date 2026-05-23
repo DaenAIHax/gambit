@@ -25,7 +25,7 @@ function build() {
       </div>
       <div class="piece-current-meta">
         <div class="piece-current-label">${s.label}</div>
-        <div class="piece-current-hint">clic per cambiare</div>
+        <div class="piece-current-hint">click to change</div>
       </div>
       <div class="piece-current-chevron" aria-hidden="true">▾</div>
     `;
@@ -97,6 +97,7 @@ async function buildLLMSettings() {
   const keyInput = document.getElementById('llm-key');
   const keyHint = document.getElementById('llm-key-hint');
   const keyRow = document.getElementById('llm-key-row');
+  const languageSel = document.getElementById('llm-language');
   const status = document.getElementById('llm-status');
   const btnSave = document.getElementById('llm-save');
   const btnTest = document.getElementById('llm-test');
@@ -144,6 +145,7 @@ async function buildLLMSettings() {
       providerSel.value = cfg.provider;
       refreshModelOptions(cfg.model || defaults[cfg.provider]);
       keyInput.value = '';
+      if (languageSel) languageSel.value = cfg.coach_language || 'en';
       refreshKeyHint();
       status.textContent = `Active: ${cfg.active_model}`;
     } catch (err) {
@@ -165,6 +167,7 @@ async function buildLLMSettings() {
         provider: providerSel.value,
         model: modelInput.value || null,
         api_key: keyInput.value || null,
+        coach_language: languageSel ? languageSel.value : null,
       };
       const res = await fetch('/api/settings/llm', {
         method: 'PUT',
