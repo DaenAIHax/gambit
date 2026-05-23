@@ -95,7 +95,7 @@ function renderBoardAnnotations() {
             orig: destSq,
             customSvg: {
                 center: 'orig',
-                html: `<circle cx="35" cy="-35" r="18" fill="${color}" stroke="white" stroke-width="4" opacity="0.96" />`,
+                html: `<circle cx="30" cy="-30" r="16" fill="${color}" stroke="white" stroke-width="4" opacity="0.96" />`,
             },
         });
     }
