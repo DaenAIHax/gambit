@@ -55,6 +55,61 @@ const CLS_COLORS = {
     blunder: '#d96c6c',
 };
 
+// --- Per-move annotations rendered on the board (autoShapes) ---
+// - Classification dot: small colored circle on the destination square of
+//   the move that was actually played, color matching the classification
+//   badge in the detail pane.
+// - Best-move arrow: an arrow from the engine's recommended move's origin
+//   to its destination, only visible when the user toggles it on (state
+//   persisted in localStorage so it sticks across page reloads).
+const SHOW_BEST_KEY = 'review.showBestMove';
+let showBestMoveArrow = localStorage.getItem(SHOW_BEST_KEY) === '1';
+
+function renderBoardAnnotations() {
+    if (!cg) return;
+    const setShapes = (shapes) => {
+        if (typeof cg.setAutoShapes === 'function') cg.setAutoShapes(shapes);
+        else cg.set({ drawable: { autoShapes: shapes } });
+    };
+    if (!game || currentPly === 0) {
+        setShapes([]);
+        return;
+    }
+    const m = game.moves[currentPly - 1];
+    if (!m) {
+        setShapes([]);
+        return;
+    }
+    const shapes = [];
+
+    if (m.classification && m.uci) {
+        const destSq = m.uci.slice(2, 4);
+        const color = CLS_COLORS[m.classification] || '#666';
+        // chessground positions a customSvg's inner <svg width="1" height="1"
+        // viewBox="0 0 100 100"> with its top-left at the cell's center
+        // (translate(y, v)), so viewBox(50, 50) lands at the cell's
+        // bottom-right corner. To put the dot near the cell's TOP-right we
+        // need viewBox coords roughly cx≈80, cy≈-30 (negative cy moves up,
+        // outside the nominal 0-100 range but visible by default).
+        shapes.push({
+            orig: destSq,
+            customSvg: {
+                center: 'orig',
+                html: `<circle cx="80" cy="-30" r="18" fill="${color}" stroke="white" stroke-width="4" opacity="0.96" />`,
+            },
+        });
+    }
+
+    if (showBestMoveArrow && m.best_move_uci && m.best_move_uci.length >= 4
+        && m.uci !== m.best_move_uci) {
+        const from = m.best_move_uci.slice(0, 2);
+        const to = m.best_move_uci.slice(2, 4);
+        shapes.push({ orig: from, dest: to, brush: 'green' });
+    }
+
+    setShapes(shapes);
+}
+
 function classificationCounts(moves) {
     const counts = { best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0, scored: 0, total: moves.length };
     for (const m of moves) {
@@ -299,6 +354,7 @@ function goTo(ply) {
         lastMove = squaresFromUci(m.uci);
     }
     cg.set({ fen, lastMove });
+    renderBoardAnnotations();
 
     document.querySelectorAll('#moves-list li').forEach(li => {
         li.classList.toggle('current', parseInt(li.dataset.ply, 10) === ply);
@@ -460,6 +516,17 @@ function renderDetail() {
     `;
     ensureReplayStyle();
 
+    // Best-move arrow toggle — only useful once we have a best_move to draw,
+    // i.e. either the post-game analysis has run (m.best_move_uci) or the
+    // live engine has produced multipv lines we can derive a best from.
+    const haveBest = !!(m.best_move_uci && m.best_move_uci.length >= 4);
+    const showBestToggle = haveBest
+        ? `<label class="best-toggle">
+              <input type="checkbox" id="chk-best-arrow" ${showBestMoveArrow ? 'checked' : ''}>
+              Show best move arrow
+           </label>`
+        : '';
+
     box.innerHTML = `
         <div class="detail-move-line">
             <span class="ply-num">${m.move_number}${m.side === 'w' ? '.' : '...'}</span>
@@ -471,6 +538,7 @@ function renderDetail() {
         ${cpl}
         ${phase}
         ${mpvHtml}
+        ${showBestToggle}
         ${analyzeGameBlock}
         ${replayBlock}
     `;
@@ -497,6 +565,15 @@ function renderDetail() {
             analyzeGameBtn.textContent = '⚙ Starting…';
             const id = window.location.pathname.split('/').filter(Boolean).pop();
             ensureAnalyzed(id);
+        });
+    }
+
+    const bestToggle = document.getElementById('chk-best-arrow');
+    if (bestToggle) {
+        bestToggle.addEventListener('change', (e) => {
+            showBestMoveArrow = e.target.checked;
+            localStorage.setItem(SHOW_BEST_KEY, showBestMoveArrow ? '1' : '0');
+            renderBoardAnnotations();
         });
     }
 }
@@ -540,6 +617,17 @@ function ensureLiveStageStyle() {
         }
         .analyze-game-btn:hover { background: rgba(255, 255, 255, 0.1); }
         .analyze-game-btn:disabled { opacity: 0.6; cursor: wait; }
+        .best-toggle {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            margin-top: 0.6rem;
+            font-size: 0.82rem;
+            color: #c8cdd4;
+            cursor: pointer;
+            user-select: none;
+        }
+        .best-toggle input { accent-color: #5fb46b; }
     `;
     document.head.appendChild(style);
 }
