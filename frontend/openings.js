@@ -7,6 +7,65 @@
 // A search box short-circuits the drill-down for users who already
 // know the line they want.
 
+import { Chessground } from 'https://esm.sh/chessground@9.0.4';
+import { Chess } from 'https://esm.sh/chess.js@1.0.0';
+
+function fenAfterUci(ucis) {
+    const chess = new Chess();
+    for (const uci of ucis || []) {
+        try {
+            chess.move({
+                from: uci.slice(0, 2),
+                to: uci.slice(2, 4),
+                promotion: uci.slice(4) || undefined,
+            });
+        } catch {
+            break;
+        }
+    }
+    return chess.fen();
+}
+
+function createMiniBoard(host, fen, orientation = 'white') {
+    host.classList.add('cg-wrap', 'mini-board');
+    Chessground(host, {
+        fen,
+        orientation,
+        viewOnly: true,
+        coordinates: false,
+        animation: { enabled: false },
+        drawable: { enabled: false },
+    });
+}
+
+function ensureMiniBoardStyle() {
+    if (document.getElementById('mini-board-style')) return;
+    const style = document.createElement('style');
+    style.id = 'mini-board-style';
+    style.textContent = `
+        .mini-board {
+            width: 120px;
+            height: 120px;
+            flex: 0 0 120px;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        .opening-row {
+            display: flex;
+            gap: 0.85rem;
+            align-items: center;
+        }
+        .opening-row > .opening-body {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 0.3rem;
+            min-width: 0;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
 const API = {
     groups:    "/api/openings/groups",
     families:  (group) => `/api/openings/families?group=${encodeURIComponent(group)}`,
@@ -149,19 +208,26 @@ async function openFamily(groupKey, familyName) {
 }
 
 function renderHits(hits) {
+    ensureMiniBoardStyle();
     $results.innerHTML = "";
+    const orientation = $userColor.value === "b" ? "black" : "white";
     for (const hit of hits) {
         const li = document.createElement("li");
         li.className = "opening-row";
         li.innerHTML = `
-            <div class="opening-meta">
-                <span class="opening-eco">${hit.eco}</span>
-                <span class="opening-name">${hit.name}</span>
-                <span class="opening-ply muted">${hit.ply} ply</span>
-            </div>
-            <div class="opening-pgn muted">${hit.pgn}</div>
-            <button class="opening-play">Play this →</button>`;
+            <div class="mini-board-host"></div>
+            <div class="opening-body">
+                <div class="opening-meta">
+                    <span class="opening-eco">${hit.eco}</span>
+                    <span class="opening-name">${hit.name}</span>
+                    <span class="opening-ply muted">${hit.ply} ply</span>
+                </div>
+                <div class="opening-pgn muted">${hit.pgn}</div>
+                <button class="opening-play">Play this →</button>
+            </div>`;
         li.querySelector("button").addEventListener("click", () => spawnGame(hit));
+        const host = li.querySelector(".mini-board-host");
+        createMiniBoard(host, fenAfterUci(hit.moves_uci), orientation);
         $results.append(li);
     }
 }

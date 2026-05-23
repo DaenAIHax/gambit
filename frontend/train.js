@@ -3,9 +3,40 @@
 // one-shot puzzle drill: instead of guessing a single best move, the user
 // gets the position back into a live game where they can try anything.
 
+import { Chessground } from 'https://esm.sh/chessground@9.0.4';
+import { Chess } from 'https://esm.sh/chess.js@1.0.0';
+
 let lastQuery = null;
 
 function $(id) { return document.getElementById(id); }
+
+function fenAfterUci(ucis) {
+    const chess = new Chess();
+    for (const uci of ucis || []) {
+        try {
+            chess.move({
+                from: uci.slice(0, 2),
+                to: uci.slice(2, 4),
+                promotion: uci.slice(4) || undefined,
+            });
+        } catch {
+            break;
+        }
+    }
+    return chess.fen();
+}
+
+function createMiniBoard(host, fen, orientation = 'white') {
+    host.classList.add('cg-wrap', 'mini-board');
+    Chessground(host, {
+        fen,
+        orientation,
+        viewOnly: true,
+        coordinates: false,
+        animation: { enabled: false },
+        drawable: { enabled: false },
+    });
+}
 
 function ensureCatalogStyle() {
     if (document.getElementById('catalog-style')) return;
@@ -26,13 +57,26 @@ function ensureCatalogStyle() {
         }
         .catalog-card {
             display: flex;
-            flex-direction: column;
-            gap: 0.45rem;
+            gap: 0.9rem;
             padding: 0.85rem 1rem;
             background: rgba(255, 255, 255, 0.03);
             border: 1px solid #2a2d32;
             border-radius: 8px;
             transition: border-color 120ms ease, background 120ms ease;
+        }
+        .catalog-card-body {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+            min-width: 0;
+        }
+        .mini-board {
+            width: 130px;
+            height: 130px;
+            flex: 0 0 130px;
+            border-radius: 4px;
+            overflow: hidden;
         }
         .catalog-card:hover {
             border-color: #3a4350;
@@ -179,23 +223,28 @@ function renderCatalogItem(item) {
     const card = document.createElement('div');
     card.className = 'catalog-card';
     card.innerHTML = `
-        <div class="catalog-card-move">
-            <span class="ply">${item.move_number}${dot}</span>
-            <span class="san">${item.san}</span>
-            <span class="catalog-card-cls ${item.classification}">${item.classification}${cpl}</span>
-        </div>
-        <div class="catalog-card-meta">
-            <strong>${ecoLabel}</strong><br>
-            You ${userColorLabel} vs ${oppLabel} · ${formatDate(item.played_at)}
-        </div>
-        <div class="catalog-card-actions">
-            <button class="catalog-replay-btn" type="button">▶ Replay vs engine</button>
-            <a class="catalog-review-link" href="/games/${encodeURIComponent(item.game_id)}">Open review</a>
+        <div class="mini-board-host"></div>
+        <div class="catalog-card-body">
+            <div class="catalog-card-move">
+                <span class="ply">${item.move_number}${dot}</span>
+                <span class="san">${item.san}</span>
+                <span class="catalog-card-cls ${item.classification}">${item.classification}${cpl}</span>
+            </div>
+            <div class="catalog-card-meta">
+                <strong>${ecoLabel}</strong><br>
+                You ${userColorLabel} vs ${oppLabel} · ${formatDate(item.played_at)}
+            </div>
+            <div class="catalog-card-actions">
+                <button class="catalog-replay-btn" type="button">▶ Replay vs engine</button>
+                <a class="catalog-review-link" href="/games/${encodeURIComponent(item.game_id)}">Open review</a>
+            </div>
         </div>
     `;
     card.querySelector('.catalog-replay-btn').addEventListener('click', (e) => {
         replayCatalogItem(item, e.currentTarget);
     });
+    const host = card.querySelector('.mini-board-host');
+    createMiniBoard(host, fenAfterUci(item.uci_prefix), item.user_color === 'b' ? 'black' : 'white');
     return card;
 }
 
