@@ -211,7 +211,7 @@ function renderAnalysis(data, stageLabel = null, deeperInFlight = false) {
     html += '</div>';
     html += '<div class="explore-actions">'
         + '  <button id="btn-analyze" class="analyze-btn">Re-analyze</button>'
-        + '  <button id="btn-setup" class="analyze-btn">Setup…</button>'
+        + '  <button id="btn-setup" class="analyze-btn">Explore position</button>'
         + '</div>';
     pane.innerHTML = html;
     ensureExploreActionStyle();
