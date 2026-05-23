@@ -249,13 +249,41 @@ function renderCatalogItem(item) {
     return card;
 }
 
-function renderCatalog(items) {
+// Distinguish "no games analyzed yet" (the user hasn't run the post-game
+// analysis on anything) from "filter matched 0 rows". The catalog of
+// openings is the cheap signal: if that's empty, no game has any
+// classified moves on record.
+let _haveAnyAnalyzed = null;
+async function haveAnyAnalyzedGames() {
+    if (_haveAnyAnalyzed !== null) return _haveAnyAnalyzed;
+    try {
+        const res = await fetch('/api/training/catalog/openings');
+        if (!res.ok) return (_haveAnyAnalyzed = false);
+        const rows = await res.json();
+        return (_haveAnyAnalyzed = rows.length > 0);
+    } catch {
+        return (_haveAnyAnalyzed = false);
+    }
+}
+
+async function renderCatalog(items) {
     const list = $('catalog-list');
     list.innerHTML = '';
     if (!items.length) {
         const empty = document.createElement('div');
         empty.className = 'catalog-empty';
-        empty.textContent = 'No matching positions. Loosen the filter or play more games.';
+        const hasAny = await haveAnyAnalyzedGames();
+        if (!hasAny) {
+            empty.innerHTML = `
+                <strong>No analyzed games yet.</strong><br>
+                Train surfaces your past blunders and mistakes — but those
+                only exist after Stockfish has reviewed your games. Open
+                <a href="/games">All games</a> and click <em>Analizza</em>
+                on the games you want to drill from.
+            `;
+        } else {
+            empty.textContent = 'No matching positions for these filters. Loosen them, or analyze more games.';
+        }
         list.appendChild(empty);
         $('catalog-summary').textContent = '0 positions found';
         return;

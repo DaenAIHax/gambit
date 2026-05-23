@@ -883,6 +883,9 @@ class BatchAnalyzeRequest(BaseModel):
     only_missing: bool = True
     source: str | None = None  # e.g. 'chesscom-import' to limit
     limit: int | None = None  # cap how many games to analyze (smoke testing)
+    # When supplied, restrict the batch to these specific game ids.
+    # Used by the "Analyze selected games" UI flow on /games.
+    game_ids: list[str] | None = None
 
 
 class BatchAnalyzeStatusResponse(BaseModel):
@@ -906,6 +909,13 @@ def trigger_batch_analyze(req: BatchAnalyzeRequest, background_tasks: Background
     progress = BatchProgress()
     _batch_progress = progress
 
+    parsed_ids: list[uuid.UUID] | None = None
+    if req.game_ids:
+        try:
+            parsed_ids = [uuid.UUID(s) for s in req.game_ids]
+        except ValueError as exc:
+            raise HTTPException(400, f"invalid game_id in selection: {exc}") from exc
+
     def _run() -> None:
         run_batch_analysis(
             progress,
@@ -917,6 +927,7 @@ def trigger_batch_analyze(req: BatchAnalyzeRequest, background_tasks: Background
             only_missing=req.only_missing,
             source=req.source,
             limit=req.limit,
+            game_ids=parsed_ids,
         )
 
     background_tasks.add_task(_run)

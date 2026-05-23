@@ -50,8 +50,14 @@ def list_games_to_analyze(
     only_missing: bool = True,
     source: str | None = None,
     limit: int | None = None,
+    game_ids: list[uuid.UUID] | None = None,
 ) -> list[uuid.UUID]:
-    """Return game ids that need (or all that match the source filter)."""
+    """Return game ids that need (or all that match the source filter).
+
+    When `game_ids` is provided, the result is restricted to that explicit
+    list (preserving its order, intersected with other filters). Used by
+    the "analyze selected games" UI flow.
+    """
     db = SessionLocal()
     try:
         if only_missing:
@@ -69,15 +75,17 @@ def list_games_to_analyze(
             """
         else:
             sql = "SELECT g.id FROM games g WHERE TRUE"
+        params: dict = {}
         if source is not None:
             sql += " AND g.source = :source"
+            params["source"] = source
+        if game_ids:
+            sql += " AND g.id = ANY(:ids)"
+            params["ids"] = game_ids
         sql += " ORDER BY g.played_at DESC"
         if limit is not None:
             sql += f" LIMIT {int(limit)}"
-        rows = db.execute(
-            text(sql),
-            {"source": source} if source else {},
-        ).all()
+        rows = db.execute(text(sql), params).all()
         return [row[0] for row in rows]
     finally:
         db.close()
@@ -117,6 +125,7 @@ def run_batch_analysis(
     only_missing: bool = True,
     source: str | None = None,
     limit: int | None = None,
+    game_ids: list[uuid.UUID] | None = None,
 ) -> BatchProgress:
     progress.started_at = datetime.now(timezone.utc)
     progress.params = {
@@ -128,11 +137,15 @@ def run_batch_analysis(
         "only_missing": only_missing,
         "source": source,
         "limit": limit,
+        "n_selected": len(game_ids) if game_ids else 0,
     }
 
     try:
         game_ids = list_games_to_analyze(
-            only_missing=only_missing, source=source, limit=limit
+            only_missing=only_missing,
+            source=source,
+            limit=limit,
+            game_ids=game_ids,
         )
         progress.total_games = len(game_ids)
         if not game_ids:

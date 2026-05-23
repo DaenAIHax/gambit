@@ -446,3 +446,106 @@ async function loadGames() {
 document.getElementById('filter-source').addEventListener('change', loadGames);
 loadCollections();
 loadGames();
+
+// --- "Analizza tutte le partite" toolbar ---
+// Triggers the existing POST /api/games/batch-analyze with only_missing=true,
+// then polls /batch-analyze/status. The banner streams progress; the table
+// refreshes when the batch completes so newly-classified games update.
+(() => {
+    if (document.getElementById('games-toolbar-style')) return;
+    const style = document.createElement('style');
+    style.id = 'games-toolbar-style';
+    style.textContent = `
+        .games-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.4rem 0;
+            margin-bottom: 0.4rem;
+        }
+        .games-toolbar #analyze-banner { font-size: 0.78rem; }
+    `;
+    document.head.appendChild(style);
+})();
+
+let _analyzeBannerPolling = false;
+const analyzeBanner = document.getElementById('analyze-banner');
+const btnAnalyzeAll = document.getElementById('btn-analyze-all');
+
+function showAnalyzeBanner(text) {
+    if (!analyzeBanner) return;
+    analyzeBanner.textContent = text;
+    analyzeBanner.classList.remove('hidden');
+}
+function hideAnalyzeBanner() {
+    if (!analyzeBanner) return;
+    analyzeBanner.classList.add('hidden');
+    analyzeBanner.textContent = '';
+}
+
+async function pollAnalyzeStatus() {
+    if (_analyzeBannerPolling) return;
+    _analyzeBannerPolling = true;
+    if (btnAnalyzeAll) btnAnalyzeAll.disabled = true;
+    try {
+        while (true) {
+            await new Promise(r => setTimeout(r, 2000));
+            let s;
+            try {
+                s = await (await fetch('/api/games/batch-analyze/status')).json();
+            } catch {
+                continue;
+            }
+            if (s.status === 'running') {
+                showAnalyzeBanner(`Analizzando… ${s.completed_games}/${s.total_games} partite`);
+            } else if (s.status === 'completed') {
+                showAnalyzeBanner(`Fatto · ${s.completed_games}/${s.total_games} analizzate${s.failed_games ? ` · ${s.failed_games} fallite` : ''}`);
+                setTimeout(hideAnalyzeBanner, 4000);
+                loadGames();
+                return;
+            } else if (s.status === 'failed') {
+                showAnalyzeBanner(`Analisi fallita: ${s.error || 'errore'}`);
+                return;
+            } else {
+                return;
+            }
+        }
+    } finally {
+        _analyzeBannerPolling = false;
+        if (btnAnalyzeAll) btnAnalyzeAll.disabled = false;
+    }
+}
+
+if (btnAnalyzeAll) {
+    btnAnalyzeAll.addEventListener('click', async () => {
+        showAnalyzeBanner('Avvio…');
+        try {
+            const res = await fetch('/api/games/batch-analyze', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ only_missing: true }),
+            });
+            if (!res.ok) {
+                const msg = await res.text();
+                if (res.status === 409) {
+                    showAnalyzeBanner('Un\'analisi è già in corso — la osservo…');
+                    pollAnalyzeStatus();
+                    return;
+                }
+                showAnalyzeBanner(`Errore: ${msg}`);
+                return;
+            }
+            pollAnalyzeStatus();
+        } catch (err) {
+            showAnalyzeBanner(`Errore di rete: ${err.message}`);
+        }
+    });
+
+    // Pick up a batch already running from a prior session.
+    (async () => {
+        try {
+            const s = await (await fetch('/api/games/batch-analyze/status')).json();
+            if (s.status === 'running') pollAnalyzeStatus();
+        } catch {}
+    })();
+}
