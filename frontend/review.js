@@ -310,6 +310,58 @@ function goTo(ply) {
     updateEvalBar();
     updateEvalCursor();
     renderDetail();
+    analyzeLivePosition();
+}
+
+// Live engine on the currently-shown position. Same pattern as
+// /explore: depth 12 → 18 → 24, stale-token guard so an old "Deep"
+// from a previous ply doesn't overwrite the newer cell. Results land
+// in liveAnalysis[ply] and renderDetail picks them up when the saved
+// multipv is missing (i.e. the game hasn't been fully analyzed yet).
+const LIVE_STAGES = [
+    { depth: 12, label: 'Quick' },
+    { depth: 18, label: 'Balanced' },
+    { depth: 24, label: 'Deep' },
+];
+const liveAnalysis = new Map();  // ply -> { eval_cp, eval_mate, depth, multipv, stage, isFinal }
+let _liveAnalysisToken = 0;
+
+async function analyzeLivePosition() {
+    if (!game || currentPly === 0) return;
+    const myPly = currentPly;
+    const m = game.moves[myPly - 1];
+    if (!m) return;
+    // If the saved post-game analysis already covers this move, the
+    // detail-pane shows that (deeper / multipv 3) — don't spin the
+    // engine for nothing.
+    if (m.multipv && m.multipv.length) return;
+    const fen = m.fen_after;
+    const cached = liveAnalysis.get(myPly);
+    if (cached && cached.isFinal) return;
+
+    const myToken = ++_liveAnalysisToken;
+    for (let i = 0; i < LIVE_STAGES.length; i++) {
+        if (myToken !== _liveAnalysisToken) return;
+        const stage = LIVE_STAGES[i];
+        try {
+            const res = await fetch('/api/explore/analyze', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fen, depth: stage.depth, multipv: 3 }),
+            });
+            if (!res.ok) return;
+            if (myToken !== _liveAnalysisToken) return;
+            const data = await res.json();
+            liveAnalysis.set(myPly, {
+                ...data,
+                stage: stage.label,
+                isFinal: i === LIVE_STAGES.length - 1,
+            });
+            if (currentPly === myPly) renderDetail();
+        } catch (_err) {
+            return;
+        }
+    }
 }
 
 function renderDetail() {
@@ -323,15 +375,46 @@ function renderDetail() {
     const cls = m.classification ? `<span class="badge cls-${m.classification}">${m.classification}</span>` : '';
     const cpl = m.centipawn_loss != null ? `<div>cp_loss: <strong>${m.centipawn_loss}</strong></div>` : '';
 
+    // Multipv priority: full post-game analysis (saved) wins over the
+    // live engine cache — the saved one was run at the user's chosen
+    // preset and produces the classification badges. Otherwise fall
+    // back to whatever the live ladder has cached for this ply.
     let mpvHtml = '';
+    let mpvSource = 'none';      // 'saved' | 'live' | 'none'
+    let mpvIsClickable = false;  // only "saved" PVs carry SAN strings we want to click into
+    let mpvData = null;
+    let mpvDepth = m.eval_depth;
+    let mpvStage = null;
     if (m.multipv && m.multipv.length) {
-        mpvHtml = '<div class="mpv-block"><div class="mpv-title">Top lines (multipv) — click to explore:</div>'
-            + m.multipv.map((line, idx) => {
+        mpvSource = 'saved';
+        mpvIsClickable = true;
+        mpvData = m.multipv;
+    } else {
+        const live = liveAnalysis.get(currentPly);
+        if (live && live.multipv && live.multipv.length) {
+            mpvSource = 'live';
+            mpvData = live.multipv;
+            mpvDepth = live.depth;
+            mpvStage = live.stage;
+        }
+    }
+    if (mpvData) {
+        const titleSuffix = mpvSource === 'live'
+            ? ` <span class="live-stage${mpvStage === 'Deep' ? '' : ' running'}">${mpvStage}${mpvStage === 'Deep' ? '' : '…'}</span>`
+            : '';
+        const title = mpvSource === 'live'
+            ? `Top engine lines (live, depth ${mpvDepth})${titleSuffix}`
+            : 'Top lines (multipv) — click to explore:';
+        mpvHtml = `<div class="mpv-block"><div class="mpv-title">${title}</div>`
+            + mpvData.map((line, idx) => {
                 const v = fmtEval(line.eval_cp, line.eval_mate);
-                const pvText = line.pv && line.pv.length ? line.pv.join(' ') : '';
-                return `<div class="mpv-line clickable" data-pv-idx="${idx}">
+                const pv = line.pv && line.pv.length ? line.pv : (line.pv_san || []);
+                const pvText = pv.length ? pv.join(' ') : '';
+                const moveLabel = line.move_san || line.move_uci || '';
+                const cls = mpvIsClickable ? 'mpv-line clickable' : 'mpv-line';
+                return `<div class="${cls}" data-pv-idx="${idx}">
                     <span class="mpv-rank">${idx + 1}.</span>
-                    <span class="mpv-move">${line.move_uci}</span>
+                    <span class="mpv-move">${moveLabel}</span>
                     <span class="mpv-eval">${v}</span>
                     <span class="mpv-pv">${pvText}</span>
                 </div>`;
@@ -343,6 +426,23 @@ function renderDetail() {
 
     const phase = m.phase ? `<div class="phase">${m.phase}</div>` : '';
     const engine = m.engine ? `<div class="muted small">${m.engine} d${m.eval_depth || '?'}</div>` : '';
+
+    // "Analyze game" button — visible only until the post-game pass has
+    // run on this game. Clicking starts the full Stockfish analysis
+    // (depth/multipv preset on the backend) and the banner / classification
+    // badges populate progressively as positions finish.
+    const gameAlreadyAnalyzed = game.moves.some(mv => mv.classification != null);
+    const analyzeGameBlock = gameAlreadyAnalyzed
+        ? ''
+        : `<div class="analyze-game-block">
+              <button id="btn-analyze-game" class="analyze-game-btn" type="button">
+                  ⚙ Analyze game (best/good/blunder badges)
+              </button>
+              <div class="muted small">
+                  Runs Stockfish on every position. Takes a few seconds; you can keep navigating while it works.
+              </div>
+           </div>`;
+    ensureLiveStageStyle();
 
     // "Replay from here": spawn a new game seeded with the first `currentPly`
     // moves of this game and let the engine answer. The user is back in the
@@ -371,6 +471,7 @@ function renderDetail() {
         ${cpl}
         ${phase}
         ${mpvHtml}
+        ${analyzeGameBlock}
         ${replayBlock}
     `;
 
@@ -388,6 +489,59 @@ function renderDetail() {
     if (replayBtn) {
         replayBtn.addEventListener('click', () => replayFromHere(currentPly));
     }
+
+    const analyzeGameBtn = document.getElementById('btn-analyze-game');
+    if (analyzeGameBtn) {
+        analyzeGameBtn.addEventListener('click', () => {
+            analyzeGameBtn.disabled = true;
+            analyzeGameBtn.textContent = '⚙ Starting…';
+            const id = window.location.pathname.split('/').filter(Boolean).pop();
+            ensureAnalyzed(id);
+        });
+    }
+}
+
+function ensureLiveStageStyle() {
+    if (document.getElementById('live-stage-style')) return;
+    const style = document.createElement('style');
+    style.id = 'live-stage-style';
+    style.textContent = `
+        .live-stage {
+            display: inline-block;
+            margin-left: 0.4rem;
+            padding: 0.05rem 0.4rem;
+            font-size: 0.72rem;
+            color: #9aa4b1;
+            border: 1px solid #2a2d32;
+            border-radius: 10px;
+        }
+        .live-stage.running {
+            color: #6c9ee0;
+            border-color: rgba(108, 158, 224, 0.45);
+        }
+        .analyze-game-block {
+            margin-top: 0.8rem;
+            padding-top: 0.7rem;
+            border-top: 1px solid #2a2d32;
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+        .analyze-game-btn {
+            padding: 0.5rem 0.8rem;
+            font: inherit;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #f0f3f7;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid #3a4350;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .analyze-game-btn:hover { background: rgba(255, 255, 255, 0.1); }
+        .analyze-game-btn:disabled { opacity: 0.6; cursor: wait; }
+    `;
+    document.head.appendChild(style);
 }
 
 function enterBranch(fromPly, baseFen, uciPv) {
@@ -750,12 +904,14 @@ async function load() {
         document.addEventListener('keydown', onKey);
         loadExistingReview();
 
-        // If any user move is still un-scored, kick off Stockfish post-game
-        // analysis in the background and refresh the UI when it finishes.
-        const needsAnalysis = game.moves.some(
-            m => m.by_user && m.centipawn_loss == null && m.classification == null
-        );
-        if (needsAnalysis) ensureAnalyzed(id);
+        // The full post-game analysis (best/good/inaccuracy/mistake/blunder
+        // for every move) is no longer kicked off automatically — it's
+        // gated behind the "Analyze game" button so opening a review is
+        // fast and the user pays for compute only when they ask for it.
+        // What IS automatic is the live engine on the currently-shown
+        // position (top-3 lines, quick → balanced → deep), same UX as
+        // /explore — see analyzeLivePosition().
+        analyzeLivePosition();
     } catch (err) {
         document.getElementById('detail-pane').innerHTML = `<div class="muted">Error: ${err.message}</div>`;
     }
