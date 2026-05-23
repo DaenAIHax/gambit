@@ -9,6 +9,7 @@
 
 import { Chessground } from 'https://esm.sh/chessground@9.0.4';
 import { Chess } from 'https://esm.sh/chess.js@1.0.0';
+import { openStartGameDialog } from '/static/start-game-dialog.js';
 
 function fenAfterUci(ucis) {
     const chess = new Chess();
@@ -233,13 +234,17 @@ function renderHits(hits) {
 }
 
 async function spawnGame(hit) {
-    const body = {
-        user_color: $userColor.value,
-        opponent_engine: $engine.value,
-        start_moves: hit.moves_uci,
-    };
-    const strength = parseInt($strength.value, 10);
-    if (!Number.isNaN(strength)) body.opponent_strength = strength;
+    const topStrength = parseInt($strength.value, 10);
+    const config = await openStartGameDialog({
+        title: `Play ${hit.name}`,
+        defaultColor: $userColor.value,
+        defaultEngine: $engine.value,
+        defaultStrength: Number.isNaN(topStrength) ? null : topStrength,
+        confirmLabel: 'Play this →',
+    });
+    if (!config) return;
+
+    const body = { ...config, start_moves: hit.moves_uci };
     $status.textContent = `Starting "${hit.name}"…`;
     try {
         const res = await fetch(API.newGame, {

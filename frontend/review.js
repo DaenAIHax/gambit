@@ -1,5 +1,6 @@
 import { Chessground } from 'https://esm.sh/chessground@9.0.4';
 import { Chess } from 'https://esm.sh/chess.js@1.0.0';
+import { openStartGameDialog, normalizeOpponent } from '/static/start-game-dialog.js';
 
 let game = null;
 let cg = null;
@@ -628,14 +629,18 @@ async function replayFromHere(uptoPly) {
     if (!game) return;
     const btn = document.getElementById('btn-replay-here');
     const startMoves = game.moves.slice(0, uptoPly).map(m => m.uci).filter(Boolean);
-    const body = {
-        user_color: game.user_color,
-        opponent_engine: game.opponent_type || 'stockfish',
-        start_moves: startMoves,
-    };
-    if (game.opponent_strength != null) {
-        body.opponent_strength = game.opponent_strength;
-    }
+    const norm = normalizeOpponent(game.opponent_type, game.opponent_strength);
+    const config = await openStartGameDialog({
+        title: `Replay from ply ${uptoPly} / ${game.moves.length}`,
+        defaultColor: game.user_color || 'w',
+        defaultEngine: norm.engine,
+        defaultStrength: norm.strength,
+        defaultTier: norm.tier || 'medium',
+        confirmLabel: '▶ Start replay',
+    });
+    if (!config) return;
+
+    const body = { ...config, start_moves: startMoves };
     if (btn) {
         btn.disabled = true;
         btn.textContent = '▶ Starting…';

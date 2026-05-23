@@ -5,6 +5,7 @@
 
 import { Chessground } from 'https://esm.sh/chessground@9.0.4';
 import { Chess } from 'https://esm.sh/chess.js@1.0.0';
+import { openStartGameDialog, normalizeOpponent } from '/static/start-game-dialog.js';
 
 let lastQuery = null;
 
@@ -287,16 +288,24 @@ async function findPositions() {
 }
 
 async function replayCatalogItem(item, btn) {
+    const norm = normalizeOpponent(item.opponent_type, item.opponent_strength);
+    const dot = item.side === 'w' ? '.' : '...';
+    const config = await openStartGameDialog({
+        title: `Replay ${item.move_number}${dot} ${item.san}`,
+        defaultColor: item.user_color || 'w',
+        defaultEngine: norm.engine,
+        defaultStrength: norm.strength,
+        defaultTier: norm.tier || 'medium',
+        confirmLabel: '▶ Start replay',
+    });
+    if (!config) return;
+
     const body = {
-        user_color: item.user_color,
-        opponent_engine: item.opponent_type || 'stockfish',
+        ...config,
         start_moves: Array.isArray(item.uci_prefix) ? item.uci_prefix : [],
     };
-    if (item.opponent_strength != null) {
-        body.opponent_strength = item.opponent_strength;
-    }
-    btn.disabled = true;
     const originalLabel = btn.textContent;
+    btn.disabled = true;
     btn.textContent = '▶ Starting…';
     try {
         const res = await fetch('/api/games', {
