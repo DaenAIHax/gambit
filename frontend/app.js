@@ -90,9 +90,9 @@ const BOARD_BRUSHES = {
     paleRed:   { key: 'paleRed',   color: '#882020', opacity: 0.15, lineWidth: 15 },
     paleGrey:  { key: 'paleGrey',  color: '#4a4a4a', opacity: 0.35, lineWidth: 15 },
     purple:    { key: 'purple',    color: '#68217a', opacity: 0.65, lineWidth: 10 },
-    hintOrigin:{ key: 'hintOrigin',color: '#4a90e2', opacity: 1.0,  lineWidth: 14 },
-    hintDest:  { key: 'hintDest',  color: '#e25555', opacity: 1.0,  lineWidth: 14 },
-    hintArrow: { key: 'hintArrow', color: '#4a90e2', opacity: 0.85, lineWidth: 14 },
+    hintOrigin:{ key: 'hintOrigin',color: '#3a82ff', opacity: 1.0,  lineWidth: 8 },
+    hintDest:  { key: 'hintDest',  color: '#ff3a3a', opacity: 1.0,  lineWidth: 8 },
+    hintArrow: { key: 'hintArrow', color: '#3a82ff', opacity: 0.9,  lineWidth: 12 },
 };
 
 // Auto-recolor user-drawn shapes (right-click) so they don't keep the
@@ -103,20 +103,6 @@ const BOARD_BRUSHES = {
 // Only the default "green" brush gets rewritten — ctrl/shift/alt
 // modifiers (which already pick blue/red/yellow) are left alone, so
 // the user can still force-pick a color via modifier keys.
-// A filled red square highlight (not a ring) for empty / opponent squares —
-// rendered via chessground's `customSvg` slot. The SVG is inserted inside a
-// 1×1-square `<svg viewBox="0 0 100 100">`, so a `<rect>` covering 0..100
-// in both axes paints the whole cell.
-function squareFillShape(orig, color, opacity) {
-    return {
-        orig,
-        customSvg: {
-            html: `<rect x="0" y="0" width="100" height="100" fill="${color}" opacity="${opacity}" />`,
-            center: 'orig',
-        },
-    };
-}
-
 function autoColorShape(shape, pieces, orientation) {
     if (shape.brush !== 'green' && shape.brush !== 'paleGreen') return shape;
     if (shape.dest) {
@@ -124,20 +110,17 @@ function autoColorShape(shape, pieces, orientation) {
     }
     const piece = pieces.get(shape.orig);
     if (piece && piece.color === orientation) {
-        // Own piece: keep the blue ring around it — the ring reads as
-        // "this piece" without obscuring the icon.
+        // Own piece: blue ring.
         return { ...shape, brush: 'hintOrigin' };
     }
-    // Empty or opponent square: flat red fill so it doesn't look like
-    // just-another-circle. Drops the brush so chessground only renders
-    // the customSvg layer (full-cell rectangle).
-    return squareFillShape(shape.orig, '#e25555', 0.4);
+    // Empty / opponent: red ring (same thin shape, distinct color).
+    return { ...shape, brush: 'hintDest' };
 }
 
 const HINT_BRUSHES = new Set(['hintOrigin', 'hintDest', 'hintArrow']);
 
 function isMyShape(s) {
-    return !!s.customSvg || (s.brush && HINT_BRUSHES.has(s.brush));
+    return s.brush && HINT_BRUSHES.has(s.brush);
 }
 
 function shapeKey(s) {
@@ -145,54 +128,63 @@ function shapeKey(s) {
 }
 
 let _recoloringShapes = false;
+let _lastShapeSnapshot = [];
 
 function makeDrawable() {
     return {
         enabled: true,
         brushes: BOARD_BRUSHES,
-        // Chessground's built-in toggle only removes a shape on second
-        // right-click if the new green shape matches an existing one
-        // exactly (orig+brush). Because we rewrite green → hintOrigin /
-        // hintDest / customSvg, the match breaks and shapes pile up
-        // instead of toggling off. Detect the toggle ourselves: a fresh
-        // green shape whose orig|dest key already has one of OUR shapes
-        // means the user is asking to clear it — drop both.
+        // Chessground's own click handler does: "find any shape at this
+        // (orig,dest); remove it; if its brush differed from the new one,
+        // also push the new shape". So a second right-click on our
+        // hintDest pops it AND pushes a fresh `green` — onChange sees
+        // [..., {green}] not the cleared state, and naively re-recoloring
+        // would resurrect the highlight forever.
+        //
+        // Fix: keep a snapshot of what we last emitted. If a new green's
+        // (orig,dest) matched one of our hint shapes in the snapshot,
+        // the user is toggling it off — drop the green without recoloring.
         onChange: (shapes) => {
             if (_recoloringShapes || !cg) return;
+
             const greenIndices = [];
-            const myShapesByKey = new Map();
             for (let i = 0; i < shapes.length; i++) {
                 const s = shapes[i];
                 if (s.brush === 'green' || s.brush === 'paleGreen') {
                     greenIndices.push(i);
-                } else if (isMyShape(s)) {
-                    myShapesByKey.set(shapeKey(s), i);
                 }
             }
-            if (!greenIndices.length) return;
 
-            const toRemove = new Set();
+            if (!greenIndices.length) {
+                _lastShapeSnapshot = shapes.slice();
+                return;
+            }
+
+            const lastByKey = new Map();
+            for (const s of _lastShapeSnapshot) {
+                if (isMyShape(s)) lastByKey.set(shapeKey(s), s);
+            }
+            const toggleKeys = new Set();
             for (const gi of greenIndices) {
-                const existing = myShapesByKey.get(shapeKey(shapes[gi]));
-                if (existing !== undefined) {
-                    toRemove.add(gi);
-                    toRemove.add(existing);
-                }
+                const k = shapeKey(shapes[gi]);
+                if (lastByKey.has(k)) toggleKeys.add(k);
             }
 
             const pieces = cg.state.pieces;
             const orientation = cg.state.orientation;
             const result = [];
-            for (let i = 0; i < shapes.length; i++) {
-                if (toRemove.has(i)) continue;
-                const s = shapes[i];
-                if (s.brush === 'green' || s.brush === 'paleGreen') {
+            for (const s of shapes) {
+                const k = shapeKey(s);
+                const isGreen = s.brush === 'green' || s.brush === 'paleGreen';
+                if (isGreen && toggleKeys.has(k)) continue;
+                if (isGreen) {
                     result.push(autoColorShape(s, pieces, orientation));
                 } else {
                     result.push(s);
                 }
             }
 
+            _lastShapeSnapshot = result.slice();
             _recoloringShapes = true;
             try {
                 if (typeof cg.setShapes === 'function') cg.setShapes(result);
