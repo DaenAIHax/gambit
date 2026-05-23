@@ -73,6 +73,28 @@ function turnFromFen(fen) {
     return fen.split(' ')[1] === 'w' ? 'white' : 'black';
 }
 
+// Drawable brushes — overrides chessground's lichess-green defaults with a
+// brighter blue/red palette for hint annotations:
+//   hintOrigin → solid blue ring on the square that holds the piece
+//   hintDest   → solid red ring on the empty target square
+//   hintArrow  → blue straight arrow between them
+// The standard built-ins (green / red / blue / yellow / pale*) are kept so
+// the user can still draw their own annotations with right-click as usual.
+const BOARD_BRUSHES = {
+    green:     { key: 'green',     color: '#15781B', opacity: 0.4,  lineWidth: 10 },
+    red:       { key: 'red',       color: '#882020', opacity: 0.8,  lineWidth: 10 },
+    blue:      { key: 'blue',      color: '#003088', opacity: 0.4,  lineWidth: 10 },
+    yellow:    { key: 'yellow',    color: '#e68f00', opacity: 0.7,  lineWidth: 10 },
+    paleBlue:  { key: 'paleBlue',  color: '#003088', opacity: 0.4,  lineWidth: 15 },
+    paleGreen: { key: 'paleGreen', color: '#15781B', opacity: 0.15, lineWidth: 15 },
+    paleRed:   { key: 'paleRed',   color: '#882020', opacity: 0.15, lineWidth: 15 },
+    paleGrey:  { key: 'paleGrey',  color: '#4a4a4a', opacity: 0.35, lineWidth: 15 },
+    purple:    { key: 'purple',    color: '#68217a', opacity: 0.65, lineWidth: 10 },
+    hintOrigin:{ key: 'hintOrigin',color: '#4a90e2', opacity: 1.0,  lineWidth: 14 },
+    hintDest:  { key: 'hintDest',  color: '#e25555', opacity: 1.0,  lineWidth: 14 },
+    hintArrow: { key: 'hintArrow', color: '#4a90e2', opacity: 0.85, lineWidth: 14 },
+};
+
 function buildConfig(s, opts = {}) {
     const userColor = colorWord(s.user_color);
     const turn = turnFromFen(s.fen);
@@ -90,6 +112,7 @@ function buildConfig(s, opts = {}) {
         },
         draggable: { showGhost: true },
         animation: { enabled: true, duration: 200 },
+        drawable: { enabled: true, brushes: BOARD_BRUSHES },
         ...(opts.lastMove ? { lastMove: opts.lastMove } : {}),
     };
 }
@@ -284,10 +307,13 @@ async function showHint() {
     }
 
     if (hintState === 'piece' && hintMove) {
-        // Second click: add arrow on top of the highlight.
+        // Second click: red destination ring + blue arrow on top of the
+        // origin's blue ring. Three cues stack: "this piece, that square,
+        // this move".
         drawHintShapes([
-            { orig: hintMove.from_square, brush: 'green' },
-            { orig: hintMove.from_square, dest: hintMove.to_square, brush: 'green' },
+            { orig: hintMove.from_square, brush: 'hintOrigin' },
+            { orig: hintMove.to_square, brush: 'hintDest' },
+            { orig: hintMove.from_square, dest: hintMove.to_square, brush: 'hintArrow' },
         ]);
         hintState = 'arrow';
         setHintLabel('Nascondi suggerimento');
@@ -306,7 +332,7 @@ async function showHint() {
             return;
         }
         hintMove = await res.json();
-        drawHintShapes([{ orig: hintMove.from_square, brush: 'green' }]);
+        drawHintShapes([{ orig: hintMove.from_square, brush: 'hintOrigin' }]);
         hintState = 'piece';
         setHintLabel('Mostra freccia');
     } catch (err) {
@@ -356,6 +382,7 @@ function mountPreGameBoard() {
         },
         draggable: { showGhost: true },
         animation: { enabled: true, duration: 200 },
+        drawable: { enabled: true, brushes: BOARD_BRUSHES },
     });
     state = null;
     resetTools();
