@@ -70,7 +70,7 @@ TURNING_POINT_TEMPLATE = """\
 - Move {move_label} {san_played} ({classification}, lost ~{cp_loss}cp)
   Position before: {fen_before}
   Better was: {best_san}  (line: {best_pv_san})
-  Played: {san_played}    (line: {actual_pv_san}){motifs_line}
+  Played: {san_played}    (line: {actual_pv_san}){tactical_block}
 """
 
 
@@ -100,7 +100,7 @@ Engine evaluation drop: ~{cp_loss}cp
 
 Engine's preferred move: {best_san}
 Best continuation: {best_pv_san}
-What actually happened: {actual_pv_san}{motifs_line}{maia_line}
+What actually happened: {actual_pv_san}{tactical_block}{maia_line}
 
 In 2-4 sentences, explain the idea the user missed.
 """
@@ -135,7 +135,7 @@ Side to move: {side_to_move}
 Engine evaluation: {eval_text} (depth {depth})
 
 Engine's top {n_pv} candidates (ranked):
-{candidates_block}{motifs_line}{maia_line}
+{candidates_block}{tactical_block}{maia_line}
 
 In ONE OR TWO sentences, name the idea or theme the user should look
 for in this position. DO NOT name the move. DO NOT give the variation.
@@ -166,7 +166,7 @@ Side to move: {side_to_move}
 Engine evaluation: {eval_text} (depth {depth})
 
 Engine's top {n_pv} candidates (ranked):
-{candidates_block}{motifs_line}{maia_line}
+{candidates_block}{tactical_block}{maia_line}
 
 In 2-3 sentences, tell the user the best move and why.
 """
@@ -201,7 +201,7 @@ Side to move: {side_to_move}
 Engine evaluation: {eval_text} (depth {depth})
 
 Engine's top {n_pv} candidates (ranked):
-{candidates_block}{motifs_line}{maia_line}
+{candidates_block}{tactical_block}{maia_line}
 
 Write the structured analysis now.
 """
@@ -256,7 +256,7 @@ POSITION BEFORE OPPONENT'S MOVE
 WHAT THE OPPONENT ACTUALLY PLAYED
 - Move: {san_played}
 - Eval after the move (from the user's side): {eval_after}
-- Eval shift vs the engine's preferred line: {eval_shift_text}{maia_line}
+- Eval shift vs the engine's preferred line: {eval_shift_text}{tactical_block}{maia_line}
 
 In 3-5 sentences, explain what the opponent is trying to do: the plan, the
 target, what they accept in exchange. If their move differs from the engine

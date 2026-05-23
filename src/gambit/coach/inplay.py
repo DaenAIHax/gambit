@@ -19,7 +19,8 @@ import chess
 import chess.engine
 
 from gambit.analysis.maia_judge import format_maia_line, judge_position
-from gambit.analysis.motifs import detect_motifs, format_motifs_line
+from gambit.analysis.motifs import detect_motifs, format_motifs_line  # legacy export
+from gambit.analysis.tactical_facts import build_tactical_facts, format_tactical_block
 
 from .llm import LLMClient
 from .persona import DEFAULT_PERSONA, CoachPersona
@@ -44,6 +45,7 @@ class InplayContext:
     persona: CoachPersona
     motifs: list[str]
     maia_line: str = ""
+    tactical_block: str = ""
 
 
 def _format_eval(cp: int | None, mate: int | None) -> str:
@@ -103,7 +105,9 @@ def build_inplay_context(
 ) -> InplayContext:
     # On-demand hints have no last_move context (the user is mid-think,
     # no move has just been played), so discovered_attack stays off here.
-    motifs = detect_motifs(board)
+    facts = build_tactical_facts(board)
+    motifs = facts.raw_labels
+    tactical_block = format_tactical_block(facts)
     maia_line = ""
     if user_rating is not None:
         try:
@@ -121,6 +125,7 @@ def build_inplay_context(
         persona=persona,
         motifs=motifs,
         maia_line=maia_line,
+        tactical_block=tactical_block,
     )
 
 
@@ -141,7 +146,7 @@ def _build_messages(
         depth=ctx.depth,
         n_pv=ctx.n_pv,
         candidates_block=ctx.candidates_block,
-        motifs_line=format_motifs_line(ctx.motifs),
+        tactical_block=ctx.tactical_block,
         maia_line=ctx.maia_line,
     )
     return [

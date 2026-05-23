@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Iterable
 import chess
 
 from gambit.analysis.maia_judge import format_maia_line, judge_position
-from gambit.analysis.motifs import format_motifs_line
+from gambit.analysis.motifs import format_motifs_line  # legacy export
+from gambit.analysis.tactical_facts import build_tactical_facts, format_tactical_block
 
 if TYPE_CHECKING:
     from gambit.db.models import Evaluation, Game, MoveFeature, Position
@@ -40,6 +41,7 @@ class TurningPoint:
     best_pv_san: list[str]
     actual_pv_san: list[str]
     motifs: list[str]
+    tactical_block: str = ""
 
 
 @dataclass
@@ -146,6 +148,25 @@ def find_turning_points(
         actual_pv_san = _uci_pv_to_san(prev_pos.fen, [u for u in actual_pv_uci if u])
 
         mover = "w" if pos.side_to_move == "b" else "b"
+        # Rich tactical facts for the prompt — replays the played move
+        # on a board built from fen_before so we can also surface
+        # discovered_attack details when present.
+        tactical_block = ""
+        try:
+            board_before_obj = chess.Board(prev_pos.fen)
+            board_after_obj = chess.Board(pos.fen)
+            mv_obj = (
+                chess.Move.from_uci(pos.move_uci) if pos.move_uci else None
+            )
+            facts = build_tactical_facts(
+                board_after_obj,
+                board_before=board_before_obj,
+                last_move=mv_obj,
+            )
+            tactical_block = format_tactical_block(facts)
+        except (ValueError, AssertionError):
+            tactical_block = ""
+
         candidates.append(
             TurningPoint(
                 move_number=prev_pos.move_number,
@@ -158,6 +179,7 @@ def find_turning_points(
                 best_pv_san=best_pv_san,
                 actual_pv_san=actual_pv_san,
                 motifs=list(mf.motifs or []),
+                tactical_block=tactical_block,
             )
         )
 
@@ -220,7 +242,7 @@ def build_review_messages(ctx: GameReviewContext) -> list[dict[str, str]]:
                 best_san=t.best_san,
                 best_pv_san=" ".join(t.best_pv_san) if t.best_pv_san else "(no line)",
                 actual_pv_san=" ".join(t.actual_pv_san) if t.actual_pv_san else "(no line)",
-                motifs_line=format_motifs_line(t.motifs),
+                tactical_block=t.tactical_block,
             )
             for t in tps
         )
@@ -269,6 +291,7 @@ class ReactiveHintContext:
     persona: CoachPersona
     motifs: list[str]
     maia_line: str = ""
+    tactical_block: str = ""
 
 
 def build_reactive_hint_context(
@@ -299,18 +322,21 @@ def build_reactive_hint_context(
     actual_full_uci = [user_move_uci] + list(actual_pv_uci_after[:4])
     actual_pv_san = _uci_pv_to_san(fen_before, [u for u in actual_full_uci if u])
 
-    # Compute motifs from the resulting position — needs board_before +
-    # the user move for discovered_attack detection.
+    # Compute rich tactical facts from the resulting position — needs
+    # board_before + the user move for discovered_attack detection.
+    # We also keep the flat motifs labels in the dataclass for callers
+    # that still touch them (DB writes, evals harness).
     motifs: list[str] = []
+    tactical_block = ""
     try:
-        from gambit.analysis.motifs import detect_motifs
-
         board_before_obj = chess.Board(fen_before)
         board_after_obj = chess.Board(fen_after)
         move = chess.Move.from_uci(user_move_uci) if user_move_uci else None
-        motifs = detect_motifs(
+        facts = build_tactical_facts(
             board_after_obj, board_before=board_before_obj, last_move=move
         )
+        motifs = facts.raw_labels
+        tactical_block = format_tactical_block(facts)
     except (ValueError, AssertionError):
         pass
 
@@ -333,6 +359,7 @@ def build_reactive_hint_context(
         persona=persona,
         motifs=motifs,
         maia_line=maia_line,
+        tactical_block=tactical_block,
     )
 
 
@@ -349,7 +376,7 @@ def build_reactive_messages(ctx: ReactiveHintContext) -> list[dict[str, str]]:
         best_san=ctx.best_san,
         best_pv_san=" ".join(ctx.best_pv_san) if ctx.best_pv_san else "(no line)",
         actual_pv_san=" ".join(ctx.actual_pv_san) if ctx.actual_pv_san else "(no line)",
-        motifs_line=format_motifs_line(ctx.motifs),
+        tactical_block=ctx.tactical_block,
         maia_line=ctx.maia_line,
     )
     return [

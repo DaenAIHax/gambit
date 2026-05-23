@@ -26,6 +26,7 @@ from dataclasses import dataclass
 import chess
 
 from gambit.analysis.maia_judge import format_maia_line, judge_position
+from gambit.analysis.tactical_facts import build_tactical_facts, format_tactical_block
 
 from .inplay import _candidate_block, _format_eval
 from .llm import LLMClient
@@ -131,6 +132,7 @@ class OpponentMoveContext:
     opponent: OpponentDescriptor
     persona: CoachPersona
     maia_line: str = ""
+    tactical_block: str = ""
 
 
 def _shift_text(
@@ -209,6 +211,20 @@ def build_opponent_move_context(
         played_mate=multipv_after.get("eval_mate"),
     )
 
+    # Rich tactical facts of the resulting position (after opponent's move),
+    # so the coach can ground its plan-explanation in what's literally on
+    # the board instead of guessing.
+    board_after = board_before.copy(stack=False)
+    board_after.push(move)
+    tactical_block = ""
+    try:
+        facts = build_tactical_facts(
+            board_after, board_before=board_before, last_move=move
+        )
+        tactical_block = format_tactical_block(facts)
+    except (ValueError, AssertionError):
+        tactical_block = ""
+
     # Maia-as-judge: for non-Maia opponents (Stockfish capped, Leela, free-form
     # bot), show what a human at the opponent's rating would naturally pick.
     # Skipped when the opponent IS Maia at the same rating — would be tautological.
@@ -238,6 +254,7 @@ def build_opponent_move_context(
         opponent=opponent,
         persona=persona,
         maia_line=maia_line,
+        tactical_block=tactical_block,
     )
 
 
@@ -258,6 +275,7 @@ def build_opponent_messages(ctx: OpponentMoveContext) -> list[dict[str, str]]:
         san_played=ctx.san_played,
         eval_after=ctx.eval_after_text,
         eval_shift_text=ctx.eval_shift_text,
+        tactical_block=ctx.tactical_block,
         maia_line=ctx.maia_line,
     )
     return [
