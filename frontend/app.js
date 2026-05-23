@@ -103,6 +103,20 @@ const BOARD_BRUSHES = {
 // Only the default "green" brush gets rewritten — ctrl/shift/alt
 // modifiers (which already pick blue/red/yellow) are left alone, so
 // the user can still force-pick a color via modifier keys.
+// A filled red square highlight (not a ring) for empty / opponent squares —
+// rendered via chessground's `customSvg` slot. The SVG is inserted inside a
+// 1×1-square `<svg viewBox="0 0 100 100">`, so a `<rect>` covering 0..100
+// in both axes paints the whole cell.
+function squareFillShape(orig, color, opacity) {
+    return {
+        orig,
+        customSvg: {
+            html: `<rect x="0" y="0" width="100" height="100" fill="${color}" opacity="${opacity}" />`,
+            center: 'orig',
+        },
+    };
+}
+
 function autoColorShape(shape, pieces, orientation) {
     if (shape.brush !== 'green' && shape.brush !== 'paleGreen') return shape;
     if (shape.dest) {
@@ -110,9 +124,14 @@ function autoColorShape(shape, pieces, orientation) {
     }
     const piece = pieces.get(shape.orig);
     if (piece && piece.color === orientation) {
+        // Own piece: keep the blue ring around it — the ring reads as
+        // "this piece" without obscuring the icon.
         return { ...shape, brush: 'hintOrigin' };
     }
-    return { ...shape, brush: 'hintDest' };
+    // Empty or opponent square: flat red fill so it doesn't look like
+    // just-another-circle. Drops the brush so chessground only renders
+    // the customSvg layer (full-cell rectangle).
+    return squareFillShape(shape.orig, '#e25555', 0.4);
 }
 
 let _recoloringShapes = false;
