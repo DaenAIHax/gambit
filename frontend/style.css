@@ -1056,3 +1056,33 @@ table tbody tr:hover { background: rgba(255,255,255,0.02); }
 .opening-eco  { font-family: monospace; background: #f3f3f3; padding: 2px 6px; border-radius: 3px; font-size: 12px; }
 .opening-name { font-weight: 600; }
 .opening-ply  { font-size: 12px; }
+
+/* drill-down: groups (1.e4, 1.d4 ...) and families list */
+.opening-breadcrumb { padding: 8px 24px 0; font-size: 13px; }
+.opening-breadcrumb .crumb { color: var(--accent, #6fa84a); text-decoration: none; cursor: pointer; }
+.opening-breadcrumb .crumb:hover { text-decoration: underline; }
+.opening-breadcrumb .crumb-current { color: inherit; }
+.openings-search + #opening-breadcrumb { padding-top: 4px; }
+
+.hidden { display: none !important; }
+
+.opening-groups, .opening-families { list-style: none; margin: 0; padding: 0 24px 24px; }
+.opening-group, .opening-family { margin: 8px 0; }
+.group-btn, .family-btn {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 1px solid #2c3036;
+    color: inherit;
+    padding: 14px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    font: inherit;
+}
+.group-btn:hover, .family-btn:hover { border-color: var(--accent, #6fa84a); }
+.group-label { font-size: 16px; font-weight: 600; }
+.group-count, .family-count { margin-left: auto; font-size: 12px; }
+.family-name { font-weight: 500; }

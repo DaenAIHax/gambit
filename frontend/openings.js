@@ -1,84 +1,167 @@
-// Openings picker: typeahead search → list of variations → click to spawn
-// a game already in that variation. No board on this page — the goal is
-// just to get the user from "I want to play the Caro-Kann Panov" to a
-// live game in two clicks.
+// Openings picker — three-level drill-down:
+//   groups (1.e4 / 1.d4 / 1.c4 / 1.Nf3 / other)
+//     -> families (Caro-Kann, Sicilian, ...)
+//       -> variations (specific lines)
+//         -> spawn a game with that variation as start_moves
+//
+// A search box short-circuits the drill-down for users who already
+// know the line they want.
 
-const SEARCH_URL = "/api/openings/search";
-const NEW_GAME_URL = "/api/games";
+const API = {
+    groups:    "/api/openings/groups",
+    families:  (group) => `/api/openings/families?group=${encodeURIComponent(group)}`,
+    variations: (family) => `/api/openings/variations?family=${encodeURIComponent(family)}&limit=200`,
+    search:    (q) => `/api/openings/search?q=${encodeURIComponent(q)}&limit=80`,
+    newGame:   "/api/games",
+};
 
 const $query = document.getElementById("opening-query");
 const $status = document.getElementById("opening-status");
+const $crumb = document.getElementById("opening-breadcrumb");
+const $groups = document.getElementById("opening-groups");
+const $families = document.getElementById("opening-families");
 const $results = document.getElementById("opening-results");
 const $userColor = document.getElementById("user-color");
 const $engine = document.getElementById("opponent-engine");
 const $strength = document.getElementById("opponent-strength");
 
+// Current navigation: 'groups' | { group: 'e4' } | { group, family: 'Caro-Kann Defense' } | { search: 'caro' }
+let view = "groups";
 let searchTimer = null;
-let lastQueryToken = 0;
+let searchToken = 0;
 
-$query.addEventListener("input", () => {
-    clearTimeout(searchTimer);
-    const q = $query.value.trim();
-    if (q.length < 2) {
-        $results.innerHTML = "";
-        $status.textContent = q.length === 0 ? "" : "Keep typing…";
-        return;
-    }
-    $status.textContent = "Searching…";
-    searchTimer = setTimeout(() => runSearch(q), 200);
-});
-
-async function runSearch(q) {
-    const token = ++lastQueryToken;
-    try {
-        const res = await fetch(`${SEARCH_URL}?q=${encodeURIComponent(q)}&limit=40`);
-        if (token !== lastQueryToken) return; // a newer search overtook us
-        if (res.status === 404) {
-            $results.innerHTML = "";
-            $status.textContent = `No openings match "${q}".`;
-            return;
-        }
-        if (!res.ok) {
-            $status.textContent = `Search failed (HTTP ${res.status}).`;
-            return;
-        }
-        const hits = await res.json();
-        renderResults(hits);
-        $status.textContent = `${hits.length} variation${hits.length === 1 ? "" : "s"}.`;
-    } catch (err) {
-        $status.textContent = `Search error: ${err.message}`;
+function show(...elements) {
+    for (const el of [$groups, $families, $results]) {
+        el.classList.toggle("hidden", !elements.includes(el));
     }
 }
 
-function renderResults(hits) {
+function renderBreadcrumb() {
+    $crumb.innerHTML = "";
+    const make = (label, onclick) => {
+        const a = document.createElement("a");
+        a.href = "#";
+        a.className = "crumb";
+        a.textContent = label;
+        a.addEventListener("click", (e) => { e.preventDefault(); onclick(); });
+        return a;
+    };
+    if (view === "groups" || (typeof view === "object" && view.search)) {
+        return;  // no crumb on root or search
+    }
+    $crumb.append(make("All groups", openGroups));
+    if (view.group) {
+        const groupLabel = window._groupLabels?.[view.group] || view.group;
+        if (view.family) {
+            $crumb.append(document.createTextNode(" / "));
+            $crumb.append(make(groupLabel, () => openGroup(view.group)));
+            $crumb.append(document.createTextNode(" / "));
+            const span = document.createElement("span");
+            span.className = "crumb-current";
+            span.textContent = view.family;
+            $crumb.append(span);
+        } else {
+            $crumb.append(document.createTextNode(" / "));
+            const span = document.createElement("span");
+            span.className = "crumb-current";
+            span.textContent = groupLabel;
+            $crumb.append(span);
+        }
+    }
+}
+
+async function openGroups() {
+    view = "groups";
+    show($groups);
+    renderBreadcrumb();
+    $status.textContent = "Loading groups…";
+    try {
+        const res = await fetch(API.groups);
+        const groups = await res.json();
+        window._groupLabels = Object.fromEntries(groups.map(g => [g.key, g.label]));
+        $groups.innerHTML = "";
+        for (const g of groups) {
+            const li = document.createElement("li");
+            li.className = "opening-group";
+            li.innerHTML = `
+                <button class="group-btn">
+                    <span class="group-label">${g.label}</span>
+                    <span class="group-count muted">${g.n_families} families</span>
+                </button>`;
+            li.querySelector("button").addEventListener("click", () => openGroup(g.key));
+            $groups.append(li);
+        }
+        $status.textContent = "Pick a first move to see opening families.";
+    } catch (err) {
+        $status.textContent = `Failed to load groups: ${err.message}`;
+    }
+}
+
+async function openGroup(groupKey) {
+    view = { group: groupKey };
+    show($families);
+    renderBreadcrumb();
+    $status.textContent = "Loading families…";
+    try {
+        const res = await fetch(API.families(groupKey));
+        if (!res.ok) {
+            $status.textContent = `No families under ${groupKey}.`;
+            return;
+        }
+        const families = await res.json();
+        $families.innerHTML = "";
+        for (const f of families) {
+            const li = document.createElement("li");
+            li.className = "opening-family";
+            li.innerHTML = `
+                <button class="family-btn">
+                    <span class="opening-eco">${f.eco}</span>
+                    <span class="family-name">${f.name}</span>
+                    <span class="family-count muted">${f.n_variations} variations</span>
+                </button>`;
+            li.querySelector("button").addEventListener("click", () => openFamily(groupKey, f.name));
+            $families.append(li);
+        }
+        $status.textContent = `${families.length} families.`;
+    } catch (err) {
+        $status.textContent = `Failed to load families: ${err.message}`;
+    }
+}
+
+async function openFamily(groupKey, familyName) {
+    view = { group: groupKey, family: familyName };
+    show($results);
+    renderBreadcrumb();
+    $status.textContent = "Loading variations…";
+    try {
+        const res = await fetch(API.variations(familyName));
+        if (!res.ok) {
+            $status.textContent = `No variations under ${familyName}.`;
+            $results.innerHTML = "";
+            return;
+        }
+        const hits = await res.json();
+        renderHits(hits);
+        $status.textContent = `${hits.length} variation${hits.length === 1 ? "" : "s"}.`;
+    } catch (err) {
+        $status.textContent = `Failed to load variations: ${err.message}`;
+    }
+}
+
+function renderHits(hits) {
     $results.innerHTML = "";
     for (const hit of hits) {
         const li = document.createElement("li");
         li.className = "opening-row";
-
-        const meta = document.createElement("div");
-        meta.className = "opening-meta";
-        const eco = document.createElement("span");
-        eco.className = "opening-eco";
-        eco.textContent = hit.eco;
-        const name = document.createElement("span");
-        name.className = "opening-name";
-        name.textContent = hit.name;
-        const ply = document.createElement("span");
-        ply.className = "opening-ply muted";
-        ply.textContent = `${hit.ply} ply`;
-        meta.append(eco, name, ply);
-
-        const pgn = document.createElement("div");
-        pgn.className = "opening-pgn muted";
-        pgn.textContent = hit.pgn;
-
-        const playBtn = document.createElement("button");
-        playBtn.className = "opening-play";
-        playBtn.textContent = "Play this →";
-        playBtn.addEventListener("click", () => spawnGame(hit));
-
-        li.append(meta, pgn, playBtn);
+        li.innerHTML = `
+            <div class="opening-meta">
+                <span class="opening-eco">${hit.eco}</span>
+                <span class="opening-name">${hit.name}</span>
+                <span class="opening-ply muted">${hit.ply} ply</span>
+            </div>
+            <div class="opening-pgn muted">${hit.pgn}</div>
+            <button class="opening-play">Play this →</button>`;
+        li.querySelector("button").addEventListener("click", () => spawnGame(hit));
         $results.append(li);
     }
 }
@@ -90,27 +173,60 @@ async function spawnGame(hit) {
         start_moves: hit.moves_uci,
     };
     const strength = parseInt($strength.value, 10);
-    if (!Number.isNaN(strength)) {
-        body.opponent_strength = strength;
-    }
+    if (!Number.isNaN(strength)) body.opponent_strength = strength;
     $status.textContent = `Starting "${hit.name}"…`;
     try {
-        const res = await fetch(NEW_GAME_URL, {
+        const res = await fetch(API.newGame, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         });
         if (!res.ok) {
-            const text = await res.text();
-            $status.textContent = `Could not start game (${res.status}): ${text}`;
+            $status.textContent = `Could not start (${res.status}): ${await res.text()}`;
             return;
         }
         const game = await res.json();
-        // Land on the live play page so the user can start moving immediately.
-        // (Same surface as a regular new game — the only difference is the
-        // board is already in the chosen variation.)
         window.location.href = `/?game=${encodeURIComponent(game.id)}`;
     } catch (err) {
         $status.textContent = `Network error: ${err.message}`;
     }
 }
+
+// Search overrides the drill-down view: results land directly in the
+// variations list (same shape as openFamily would render).
+$query.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const q = $query.value.trim();
+    if (q.length < 2) {
+        // empty search → fall back to current drill-down view
+        if (q.length === 0 && typeof view === "object" && view.search) {
+            openGroups();
+        }
+        return;
+    }
+    $status.textContent = "Searching…";
+    searchTimer = setTimeout(() => runSearch(q), 200);
+});
+
+async function runSearch(q) {
+    const token = ++searchToken;
+    view = { search: q };
+    show($results);
+    renderBreadcrumb();
+    try {
+        const res = await fetch(API.search(q));
+        if (token !== searchToken) return;
+        if (res.status === 404) {
+            $results.innerHTML = "";
+            $status.textContent = `No openings match "${q}".`;
+            return;
+        }
+        const hits = await res.json();
+        renderHits(hits);
+        $status.textContent = `${hits.length} hit${hits.length === 1 ? "" : "s"} for "${q}".`;
+    } catch (err) {
+        $status.textContent = `Search error: ${err.message}`;
+    }
+}
+
+openGroups();

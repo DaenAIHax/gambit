@@ -23,17 +23,6 @@
             </nav>
         </header>
 
-        <section class="openings-search">
-            <input
-                type="search"
-                id="opening-query"
-                placeholder="Search openings — e.g. Caro-Kann, Sicilian, Italian Game"
-                autocomplete="off"
-                autofocus
-            >
-            <div id="opening-status" class="muted"></div>
-        </section>
-
         <section class="openings-controls">
             <label>
                 Play as:
@@ -56,7 +45,24 @@
             </label>
         </section>
 
-        <ul id="opening-results" class="opening-results"></ul>
+        <section class="openings-search">
+            <input
+                type="search"
+                id="opening-query"
+                placeholder="Search by name — e.g. Caro-Kann, Sicilian Najdorf"
+                autocomplete="off"
+            >
+        </section>
+
+        <nav id="opening-breadcrumb" class="opening-breadcrumb"></nav>
+
+        <div id="opening-status" class="muted"></div>
+
+        <!-- Drill-down view: groups → families → variations. Only one
+             of the three lists is visible at a time. -->
+        <ul id="opening-groups" class="opening-groups"></ul>
+        <ul id="opening-families" class="opening-families hidden"></ul>
+        <ul id="opening-results" class="opening-results hidden"></ul>
     </div>
 
     <script src="/static/openings.js" defer></script>
