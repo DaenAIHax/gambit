@@ -1,0 +1,38 @@
+/* Board theme: chess.com classic green/cream squares */
+
+cg-board {
+  background-color: #ebecd0;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2' shape-rendering='crispEdges'><rect width='2' height='2' fill='%23ebecd0'/><rect width='1' height='1' fill='%23779556'/><rect x='1' y='1' width='1' height='1' fill='%23779556'/></svg>");
+  background-size: 25%;
+}
+
+cg-board square.last-move {
+  background-color: rgba(255, 230, 90, 0.45);
+}
+cg-board square.selected {
+  background-color: rgba(255, 220, 70, 0.55);
+}
+cg-board square.check {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 60, 60, 1) 0%,
+    rgba(220, 0, 0, 1) 25%,
+    rgba(160, 0, 0, 0) 89%,
+    rgba(140, 0, 0, 0) 100%
+  );
+}
+cg-board square.move-dest {
+  background: radial-gradient(rgba(0, 0, 0, 0.25) 22%, transparent 22%);
+}
+cg-board square.premove-dest {
+  background: radial-gradient(rgba(20, 30, 85, 0.4) 22%, transparent 22%);
+}
+cg-board square.oc.move-dest {
+  background: radial-gradient(transparent 0%, transparent 80%, rgba(0, 0, 0, 0.35) 80%);
+}
+cg-board square.oc.premove-dest {
+  background: radial-gradient(transparent 0%, transparent 80%, rgba(20, 30, 85, 0.3) 80%);
+}
+cg-board square.move-dest:hover {
+  background: rgba(0, 0, 0, 0.18);
+}

@@ -1,0 +1,547 @@
+/* Auto-generated piece-set themes — selected via body[data-piece-set="<name>"] */
+
+/* alpha */
+body[data-piece-set="alpha"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/alpha/wP.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/alpha/wN.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/alpha/wB.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/alpha/wR.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/alpha/wQ.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.king.white { background-image: url("/static/pieces/alpha/wK.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/alpha/bP.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/alpha/bN.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/alpha/bB.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/alpha/bR.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/alpha/bQ.svg"); }
+body[data-piece-set="alpha"] .cg-wrap piece.king.black { background-image: url("/static/pieces/alpha/bK.svg"); }
+
+/* anarcandy */
+body[data-piece-set="anarcandy"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/anarcandy/wP.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/anarcandy/wN.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/anarcandy/wB.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/anarcandy/wR.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/anarcandy/wQ.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.king.white { background-image: url("/static/pieces/anarcandy/wK.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/anarcandy/bP.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/anarcandy/bN.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/anarcandy/bB.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/anarcandy/bR.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/anarcandy/bQ.svg"); }
+body[data-piece-set="anarcandy"] .cg-wrap piece.king.black { background-image: url("/static/pieces/anarcandy/bK.svg"); }
+
+/* caliente */
+body[data-piece-set="caliente"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/caliente/wP.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/caliente/wN.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/caliente/wB.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/caliente/wR.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/caliente/wQ.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.king.white { background-image: url("/static/pieces/caliente/wK.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/caliente/bP.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/caliente/bN.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/caliente/bB.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/caliente/bR.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/caliente/bQ.svg"); }
+body[data-piece-set="caliente"] .cg-wrap piece.king.black { background-image: url("/static/pieces/caliente/bK.svg"); }
+
+/* california */
+body[data-piece-set="california"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/california/wP.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/california/wN.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/california/wB.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/california/wR.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/california/wQ.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.king.white { background-image: url("/static/pieces/california/wK.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/california/bP.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/california/bN.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/california/bB.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/california/bR.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/california/bQ.svg"); }
+body[data-piece-set="california"] .cg-wrap piece.king.black { background-image: url("/static/pieces/california/bK.svg"); }
+
+/* cardinal */
+body[data-piece-set="cardinal"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/cardinal/wP.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/cardinal/wN.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/cardinal/wB.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/cardinal/wR.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/cardinal/wQ.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.king.white { background-image: url("/static/pieces/cardinal/wK.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/cardinal/bP.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/cardinal/bN.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/cardinal/bB.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/cardinal/bR.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/cardinal/bQ.svg"); }
+body[data-piece-set="cardinal"] .cg-wrap piece.king.black { background-image: url("/static/pieces/cardinal/bK.svg"); }
+
+/* cburnett */
+body[data-piece-set="cburnett"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/cburnett/wP.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/cburnett/wN.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/cburnett/wB.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/cburnett/wR.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/cburnett/wQ.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.king.white { background-image: url("/static/pieces/cburnett/wK.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/cburnett/bP.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/cburnett/bN.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/cburnett/bB.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/cburnett/bR.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/cburnett/bQ.svg"); }
+body[data-piece-set="cburnett"] .cg-wrap piece.king.black { background-image: url("/static/pieces/cburnett/bK.svg"); }
+
+/* celtic */
+body[data-piece-set="celtic"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/celtic/wP.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/celtic/wN.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/celtic/wB.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/celtic/wR.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/celtic/wQ.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.king.white { background-image: url("/static/pieces/celtic/wK.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/celtic/bP.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/celtic/bN.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/celtic/bB.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/celtic/bR.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/celtic/bQ.svg"); }
+body[data-piece-set="celtic"] .cg-wrap piece.king.black { background-image: url("/static/pieces/celtic/bK.svg"); }
+
+/* chess7 */
+body[data-piece-set="chess7"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/chess7/wP.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/chess7/wN.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/chess7/wB.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/chess7/wR.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/chess7/wQ.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.king.white { background-image: url("/static/pieces/chess7/wK.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/chess7/bP.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/chess7/bN.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/chess7/bB.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/chess7/bR.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/chess7/bQ.svg"); }
+body[data-piece-set="chess7"] .cg-wrap piece.king.black { background-image: url("/static/pieces/chess7/bK.svg"); }
+
+/* chessnut */
+body[data-piece-set="chessnut"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/chessnut/wP.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/chessnut/wN.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/chessnut/wB.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/chessnut/wR.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/chessnut/wQ.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.king.white { background-image: url("/static/pieces/chessnut/wK.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/chessnut/bP.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/chessnut/bN.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/chessnut/bB.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/chessnut/bR.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/chessnut/bQ.svg"); }
+body[data-piece-set="chessnut"] .cg-wrap piece.king.black { background-image: url("/static/pieces/chessnut/bK.svg"); }
+
+/* companion */
+body[data-piece-set="companion"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/companion/wP.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/companion/wN.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/companion/wB.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/companion/wR.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/companion/wQ.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.king.white { background-image: url("/static/pieces/companion/wK.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/companion/bP.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/companion/bN.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/companion/bB.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/companion/bR.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/companion/bQ.svg"); }
+body[data-piece-set="companion"] .cg-wrap piece.king.black { background-image: url("/static/pieces/companion/bK.svg"); }
+
+/* cooke */
+body[data-piece-set="cooke"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/cooke/wP.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/cooke/wN.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/cooke/wB.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/cooke/wR.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/cooke/wQ.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.king.white { background-image: url("/static/pieces/cooke/wK.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/cooke/bP.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/cooke/bN.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/cooke/bB.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/cooke/bR.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/cooke/bQ.svg"); }
+body[data-piece-set="cooke"] .cg-wrap piece.king.black { background-image: url("/static/pieces/cooke/bK.svg"); }
+
+/* disguised */
+body[data-piece-set="disguised"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/disguised/wP.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/disguised/wN.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/disguised/wB.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/disguised/wR.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/disguised/wQ.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.king.white { background-image: url("/static/pieces/disguised/wK.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/disguised/bP.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/disguised/bN.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/disguised/bB.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/disguised/bR.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/disguised/bQ.svg"); }
+body[data-piece-set="disguised"] .cg-wrap piece.king.black { background-image: url("/static/pieces/disguised/bK.svg"); }
+
+/* dubrovny */
+body[data-piece-set="dubrovny"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/dubrovny/wP.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/dubrovny/wN.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/dubrovny/wB.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/dubrovny/wR.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/dubrovny/wQ.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.king.white { background-image: url("/static/pieces/dubrovny/wK.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/dubrovny/bP.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/dubrovny/bN.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/dubrovny/bB.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/dubrovny/bR.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/dubrovny/bQ.svg"); }
+body[data-piece-set="dubrovny"] .cg-wrap piece.king.black { background-image: url("/static/pieces/dubrovny/bK.svg"); }
+
+/* fantasy */
+body[data-piece-set="fantasy"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/fantasy/wP.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/fantasy/wN.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/fantasy/wB.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/fantasy/wR.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/fantasy/wQ.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.king.white { background-image: url("/static/pieces/fantasy/wK.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/fantasy/bP.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/fantasy/bN.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/fantasy/bB.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/fantasy/bR.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/fantasy/bQ.svg"); }
+body[data-piece-set="fantasy"] .cg-wrap piece.king.black { background-image: url("/static/pieces/fantasy/bK.svg"); }
+
+/* firi */
+body[data-piece-set="firi"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/firi/wP.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/firi/wN.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/firi/wB.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/firi/wR.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/firi/wQ.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.king.white { background-image: url("/static/pieces/firi/wK.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/firi/bP.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/firi/bN.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/firi/bB.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/firi/bR.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/firi/bQ.svg"); }
+body[data-piece-set="firi"] .cg-wrap piece.king.black { background-image: url("/static/pieces/firi/bK.svg"); }
+
+/* fresca */
+body[data-piece-set="fresca"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/fresca/wP.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/fresca/wN.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/fresca/wB.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/fresca/wR.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/fresca/wQ.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.king.white { background-image: url("/static/pieces/fresca/wK.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/fresca/bP.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/fresca/bN.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/fresca/bB.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/fresca/bR.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/fresca/bQ.svg"); }
+body[data-piece-set="fresca"] .cg-wrap piece.king.black { background-image: url("/static/pieces/fresca/bK.svg"); }
+
+/* gioco */
+body[data-piece-set="gioco"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/gioco/wP.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/gioco/wN.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/gioco/wB.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/gioco/wR.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/gioco/wQ.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.king.white { background-image: url("/static/pieces/gioco/wK.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/gioco/bP.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/gioco/bN.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/gioco/bB.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/gioco/bR.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/gioco/bQ.svg"); }
+body[data-piece-set="gioco"] .cg-wrap piece.king.black { background-image: url("/static/pieces/gioco/bK.svg"); }
+
+/* governor */
+body[data-piece-set="governor"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/governor/wP.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/governor/wN.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/governor/wB.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/governor/wR.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/governor/wQ.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.king.white { background-image: url("/static/pieces/governor/wK.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/governor/bP.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/governor/bN.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/governor/bB.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/governor/bR.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/governor/bQ.svg"); }
+body[data-piece-set="governor"] .cg-wrap piece.king.black { background-image: url("/static/pieces/governor/bK.svg"); }
+
+/* horsey */
+body[data-piece-set="horsey"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/horsey/wP.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/horsey/wN.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/horsey/wB.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/horsey/wR.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/horsey/wQ.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.king.white { background-image: url("/static/pieces/horsey/wK.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/horsey/bP.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/horsey/bN.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/horsey/bB.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/horsey/bR.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/horsey/bQ.svg"); }
+body[data-piece-set="horsey"] .cg-wrap piece.king.black { background-image: url("/static/pieces/horsey/bK.svg"); }
+
+/* icpieces */
+body[data-piece-set="icpieces"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/icpieces/wP.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/icpieces/wN.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/icpieces/wB.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/icpieces/wR.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/icpieces/wQ.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.king.white { background-image: url("/static/pieces/icpieces/wK.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/icpieces/bP.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/icpieces/bN.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/icpieces/bB.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/icpieces/bR.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/icpieces/bQ.svg"); }
+body[data-piece-set="icpieces"] .cg-wrap piece.king.black { background-image: url("/static/pieces/icpieces/bK.svg"); }
+
+/* kiwen-suwi */
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/kiwen-suwi/wP.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/kiwen-suwi/wN.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/kiwen-suwi/wB.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/kiwen-suwi/wR.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/kiwen-suwi/wQ.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.king.white { background-image: url("/static/pieces/kiwen-suwi/wK.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/kiwen-suwi/bP.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/kiwen-suwi/bN.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/kiwen-suwi/bB.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/kiwen-suwi/bR.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/kiwen-suwi/bQ.svg"); }
+body[data-piece-set="kiwen-suwi"] .cg-wrap piece.king.black { background-image: url("/static/pieces/kiwen-suwi/bK.svg"); }
+
+/* kosal */
+body[data-piece-set="kosal"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/kosal/wP.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/kosal/wN.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/kosal/wB.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/kosal/wR.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/kosal/wQ.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.king.white { background-image: url("/static/pieces/kosal/wK.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/kosal/bP.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/kosal/bN.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/kosal/bB.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/kosal/bR.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/kosal/bQ.svg"); }
+body[data-piece-set="kosal"] .cg-wrap piece.king.black { background-image: url("/static/pieces/kosal/bK.svg"); }
+
+/* leipzig */
+body[data-piece-set="leipzig"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/leipzig/wP.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/leipzig/wN.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/leipzig/wB.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/leipzig/wR.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/leipzig/wQ.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.king.white { background-image: url("/static/pieces/leipzig/wK.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/leipzig/bP.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/leipzig/bN.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/leipzig/bB.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/leipzig/bR.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/leipzig/bQ.svg"); }
+body[data-piece-set="leipzig"] .cg-wrap piece.king.black { background-image: url("/static/pieces/leipzig/bK.svg"); }
+
+/* letter */
+body[data-piece-set="letter"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/letter/wP.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/letter/wN.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/letter/wB.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/letter/wR.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/letter/wQ.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.king.white { background-image: url("/static/pieces/letter/wK.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/letter/bP.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/letter/bN.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/letter/bB.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/letter/bR.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/letter/bQ.svg"); }
+body[data-piece-set="letter"] .cg-wrap piece.king.black { background-image: url("/static/pieces/letter/bK.svg"); }
+
+/* maestro */
+body[data-piece-set="maestro"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/maestro/wP.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/maestro/wN.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/maestro/wB.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/maestro/wR.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/maestro/wQ.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.king.white { background-image: url("/static/pieces/maestro/wK.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/maestro/bP.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/maestro/bN.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/maestro/bB.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/maestro/bR.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/maestro/bQ.svg"); }
+body[data-piece-set="maestro"] .cg-wrap piece.king.black { background-image: url("/static/pieces/maestro/bK.svg"); }
+
+/* merida */
+body[data-piece-set="merida"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/merida/wP.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/merida/wN.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/merida/wB.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/merida/wR.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/merida/wQ.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.king.white { background-image: url("/static/pieces/merida/wK.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/merida/bP.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/merida/bN.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/merida/bB.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/merida/bR.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/merida/bQ.svg"); }
+body[data-piece-set="merida"] .cg-wrap piece.king.black { background-image: url("/static/pieces/merida/bK.svg"); }
+
+/* monarchy */
+body[data-piece-set="monarchy"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/monarchy/wP.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/monarchy/wN.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/monarchy/wB.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/monarchy/wR.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/monarchy/wQ.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.king.white { background-image: url("/static/pieces/monarchy/wK.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/monarchy/bP.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/monarchy/bN.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/monarchy/bB.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/monarchy/bR.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/monarchy/bQ.webp"); }
+body[data-piece-set="monarchy"] .cg-wrap piece.king.black { background-image: url("/static/pieces/monarchy/bK.webp"); }
+
+/* mpchess */
+body[data-piece-set="mpchess"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/mpchess/wP.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/mpchess/wN.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/mpchess/wB.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/mpchess/wR.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/mpchess/wQ.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.king.white { background-image: url("/static/pieces/mpchess/wK.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/mpchess/bP.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/mpchess/bN.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/mpchess/bB.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/mpchess/bR.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/mpchess/bQ.svg"); }
+body[data-piece-set="mpchess"] .cg-wrap piece.king.black { background-image: url("/static/pieces/mpchess/bK.svg"); }
+
+/* pirouetti */
+body[data-piece-set="pirouetti"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/pirouetti/wP.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/pirouetti/wN.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/pirouetti/wB.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/pirouetti/wR.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/pirouetti/wQ.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.king.white { background-image: url("/static/pieces/pirouetti/wK.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/pirouetti/bP.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/pirouetti/bN.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/pirouetti/bB.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/pirouetti/bR.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/pirouetti/bQ.svg"); }
+body[data-piece-set="pirouetti"] .cg-wrap piece.king.black { background-image: url("/static/pieces/pirouetti/bK.svg"); }
+
+/* pixel */
+body[data-piece-set="pixel"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/pixel/wP.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/pixel/wN.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/pixel/wB.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/pixel/wR.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/pixel/wQ.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.king.white { background-image: url("/static/pieces/pixel/wK.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/pixel/bP.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/pixel/bN.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/pixel/bB.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/pixel/bR.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/pixel/bQ.svg"); }
+body[data-piece-set="pixel"] .cg-wrap piece.king.black { background-image: url("/static/pieces/pixel/bK.svg"); }
+
+/* reillycraig */
+body[data-piece-set="reillycraig"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/reillycraig/wP.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/reillycraig/wN.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/reillycraig/wB.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/reillycraig/wR.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/reillycraig/wQ.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.king.white { background-image: url("/static/pieces/reillycraig/wK.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/reillycraig/bP.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/reillycraig/bN.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/reillycraig/bB.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/reillycraig/bR.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/reillycraig/bQ.svg"); }
+body[data-piece-set="reillycraig"] .cg-wrap piece.king.black { background-image: url("/static/pieces/reillycraig/bK.svg"); }
+
+/* rhosgfx */
+body[data-piece-set="rhosgfx"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/rhosgfx/wP.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/rhosgfx/wN.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/rhosgfx/wB.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/rhosgfx/wR.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/rhosgfx/wQ.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.king.white { background-image: url("/static/pieces/rhosgfx/wK.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/rhosgfx/bP.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/rhosgfx/bN.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/rhosgfx/bB.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/rhosgfx/bR.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/rhosgfx/bQ.svg"); }
+body[data-piece-set="rhosgfx"] .cg-wrap piece.king.black { background-image: url("/static/pieces/rhosgfx/bK.svg"); }
+
+/* riohacha */
+body[data-piece-set="riohacha"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/riohacha/wP.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/riohacha/wN.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/riohacha/wB.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/riohacha/wR.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/riohacha/wQ.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.king.white { background-image: url("/static/pieces/riohacha/wK.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/riohacha/bP.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/riohacha/bN.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/riohacha/bB.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/riohacha/bR.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/riohacha/bQ.svg"); }
+body[data-piece-set="riohacha"] .cg-wrap piece.king.black { background-image: url("/static/pieces/riohacha/bK.svg"); }
+
+/* shahi-ivory-brown */
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/shahi-ivory-brown/wP.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/shahi-ivory-brown/wN.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/shahi-ivory-brown/wB.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/shahi-ivory-brown/wR.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/shahi-ivory-brown/wQ.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.king.white { background-image: url("/static/pieces/shahi-ivory-brown/wK.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/shahi-ivory-brown/bP.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/shahi-ivory-brown/bN.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/shahi-ivory-brown/bB.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/shahi-ivory-brown/bR.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/shahi-ivory-brown/bQ.svg"); }
+body[data-piece-set="shahi-ivory-brown"] .cg-wrap piece.king.black { background-image: url("/static/pieces/shahi-ivory-brown/bK.svg"); }
+
+/* shapes */
+body[data-piece-set="shapes"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/shapes/wP.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/shapes/wN.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/shapes/wB.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/shapes/wR.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/shapes/wQ.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.king.white { background-image: url("/static/pieces/shapes/wK.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/shapes/bP.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/shapes/bN.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/shapes/bB.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/shapes/bR.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/shapes/bQ.svg"); }
+body[data-piece-set="shapes"] .cg-wrap piece.king.black { background-image: url("/static/pieces/shapes/bK.svg"); }
+
+/* spatial */
+body[data-piece-set="spatial"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/spatial/wP.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/spatial/wN.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/spatial/wB.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/spatial/wR.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/spatial/wQ.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.king.white { background-image: url("/static/pieces/spatial/wK.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/spatial/bP.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/spatial/bN.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/spatial/bB.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/spatial/bR.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/spatial/bQ.svg"); }
+body[data-piece-set="spatial"] .cg-wrap piece.king.black { background-image: url("/static/pieces/spatial/bK.svg"); }
+
+/* staunty */
+body[data-piece-set="staunty"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/staunty/wP.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/staunty/wN.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/staunty/wB.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/staunty/wR.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/staunty/wQ.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.king.white { background-image: url("/static/pieces/staunty/wK.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/staunty/bP.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/staunty/bN.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/staunty/bB.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/staunty/bR.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/staunty/bQ.svg"); }
+body[data-piece-set="staunty"] .cg-wrap piece.king.black { background-image: url("/static/pieces/staunty/bK.svg"); }
+
+/* tatiana */
+body[data-piece-set="tatiana"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/tatiana/wP.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/tatiana/wN.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/tatiana/wB.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/tatiana/wR.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/tatiana/wQ.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.king.white { background-image: url("/static/pieces/tatiana/wK.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/tatiana/bP.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/tatiana/bN.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/tatiana/bB.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/tatiana/bR.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/tatiana/bQ.svg"); }
+body[data-piece-set="tatiana"] .cg-wrap piece.king.black { background-image: url("/static/pieces/tatiana/bK.svg"); }
+
+/* xkcd */
+body[data-piece-set="xkcd"] .cg-wrap piece.pawn.white { background-image: url("/static/pieces/xkcd/wP.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.knight.white { background-image: url("/static/pieces/xkcd/wN.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.bishop.white { background-image: url("/static/pieces/xkcd/wB.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.rook.white { background-image: url("/static/pieces/xkcd/wR.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.queen.white { background-image: url("/static/pieces/xkcd/wQ.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.king.white { background-image: url("/static/pieces/xkcd/wK.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.pawn.black { background-image: url("/static/pieces/xkcd/bP.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.knight.black { background-image: url("/static/pieces/xkcd/bN.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.bishop.black { background-image: url("/static/pieces/xkcd/bB.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.rook.black { background-image: url("/static/pieces/xkcd/bR.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.queen.black { background-image: url("/static/pieces/xkcd/bQ.svg"); }
+body[data-piece-set="xkcd"] .cg-wrap piece.king.black { background-image: url("/static/pieces/xkcd/bK.svg"); }
