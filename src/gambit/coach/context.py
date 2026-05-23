@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Iterable
 
 import chess
 
+from gambit.analysis.maia_judge import format_maia_line, judge_position
 from gambit.analysis.motifs import format_motifs_line
 
 if TYPE_CHECKING:
@@ -267,6 +268,7 @@ class ReactiveHintContext:
     actual_pv_san: list[str]
     persona: CoachPersona
     motifs: list[str]
+    maia_line: str = ""
 
 
 def build_reactive_hint_context(
@@ -280,6 +282,7 @@ def build_reactive_hint_context(
     user_move_uci: str,
     actual_pv_uci_after: list[str],
     persona: CoachPersona,
+    user_rating: int | None = None,
 ) -> ReactiveHintContext:
     """Convert raw UCI inputs into a ReactiveHintContext (SAN-rendered)."""
     try:
@@ -311,6 +314,14 @@ def build_reactive_hint_context(
     except (ValueError, AssertionError):
         pass
 
+    maia_line = ""
+    if user_rating is not None:
+        try:
+            cands = judge_position(fen_before, user_rating, k=3)
+            maia_line = format_maia_line(cands, user_rating, role="you")
+        except Exception:  # noqa: BLE001 — maia is best-effort, never block the hint
+            maia_line = ""
+
     return ReactiveHintContext(
         fen_before=fen_before,
         san_played=san_played,
@@ -321,6 +332,7 @@ def build_reactive_hint_context(
         actual_pv_san=actual_pv_san,
         persona=persona,
         motifs=motifs,
+        maia_line=maia_line,
     )
 
 
@@ -338,6 +350,7 @@ def build_reactive_messages(ctx: ReactiveHintContext) -> list[dict[str, str]]:
         best_pv_san=" ".join(ctx.best_pv_san) if ctx.best_pv_san else "(no line)",
         actual_pv_san=" ".join(ctx.actual_pv_san) if ctx.actual_pv_san else "(no line)",
         motifs_line=format_motifs_line(ctx.motifs),
+        maia_line=ctx.maia_line,
     )
     return [
         {"role": "system", "content": system},

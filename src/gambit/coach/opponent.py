@@ -25,6 +25,8 @@ from dataclasses import dataclass
 
 import chess
 
+from gambit.analysis.maia_judge import format_maia_line, judge_position
+
 from .inplay import _candidate_block, _format_eval
 from .llm import LLMClient
 from .persona import DEFAULT_PERSONA, CoachPersona
@@ -35,6 +37,7 @@ from .prompts import OPPONENT_MOVE_SYSTEM, OPPONENT_MOVE_USER_TEMPLATE
 class OpponentDescriptor:
     label: str          # short human label e.g. "Maia 1500", "Leela (medium)"
     context_block: str  # multi-line block describing how this opponent plays
+    rating: int | None = None  # extracted from opponent_type when numeric
 
 
 def describe_opponent(
@@ -57,6 +60,10 @@ def describe_opponent(
 
     if raw.startswith("stockfish"):
         elo = raw.split("-", 1)[1] if "-" in raw else "full strength"
+        try:
+            numeric_rating = int(elo)
+        except ValueError:
+            numeric_rating = None
         return OpponentDescriptor(
             label=f"Stockfish ({elo})",
             context_block=(
@@ -66,9 +73,14 @@ def describe_opponent(
                 "  pick at full strength are usually the result of the strength cap,\n"
                 "  not a stylistic choice."
             ),
+            rating=numeric_rating,
         )
     if raw.startswith("maia"):
         rating = raw.split("-", 1)[1] if "-" in raw else "?"
+        try:
+            numeric_rating = int(rating)
+        except ValueError:
+            numeric_rating = None
         return OpponentDescriptor(
             label=f"Maia {rating}",
             context_block=(
@@ -78,6 +90,7 @@ def describe_opponent(
                 "  possible. Picks moves a real player at that level would pick,\n"
                 "  including the typical human inaccuracies for that bracket."
             ),
+            rating=numeric_rating,
         )
     if raw.startswith("leela"):
         tier = raw.split("-", 1)[1] if "-" in raw else "medium"
@@ -117,6 +130,7 @@ class OpponentMoveContext:
     candidates_block: str
     opponent: OpponentDescriptor
     persona: CoachPersona
+    maia_line: str = ""
 
 
 def _shift_text(
@@ -152,6 +166,7 @@ def build_opponent_move_context(
     multipv_after: dict,
     opponent: OpponentDescriptor,
     persona: CoachPersona = DEFAULT_PERSONA,
+    opponent_rating: int | None = None,
 ) -> OpponentMoveContext:
     """Assemble everything the LLM needs. Caller is responsible for running
     Stockfish twice (before and after the opponent's move) and passing the
@@ -194,6 +209,21 @@ def build_opponent_move_context(
         played_mate=multipv_after.get("eval_mate"),
     )
 
+    # Maia-as-judge: for non-Maia opponents (Stockfish capped, Leela, free-form
+    # bot), show what a human at the opponent's rating would naturally pick.
+    # Skipped when the opponent IS Maia at the same rating — would be tautological.
+    rating_for_judge = opponent_rating if opponent_rating is not None else opponent.rating
+    maia_line = ""
+    if (
+        rating_for_judge is not None
+        and not opponent.label.lower().startswith("maia")
+    ):
+        try:
+            cands = judge_position(board_before.fen(), rating_for_judge, k=3)
+            maia_line = format_maia_line(cands, rating_for_judge, role="the opponent")
+        except Exception:  # noqa: BLE001 — best-effort, never block the explanation
+            maia_line = ""
+
     return OpponentMoveContext(
         fen_before=board_before.fen(),
         san_played=san_played,
@@ -207,6 +237,7 @@ def build_opponent_move_context(
         candidates_block=_candidate_block(board_before, mpv_before),
         opponent=opponent,
         persona=persona,
+        maia_line=maia_line,
     )
 
 
@@ -227,6 +258,7 @@ def build_opponent_messages(ctx: OpponentMoveContext) -> list[dict[str, str]]:
         san_played=ctx.san_played,
         eval_after=ctx.eval_after_text,
         eval_shift_text=ctx.eval_shift_text,
+        maia_line=ctx.maia_line,
     )
     return [
         {"role": "system", "content": system},

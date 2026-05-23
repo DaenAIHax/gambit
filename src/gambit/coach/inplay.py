@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import chess
 import chess.engine
 
+from gambit.analysis.maia_judge import format_maia_line, judge_position
 from gambit.analysis.motifs import detect_motifs, format_motifs_line
 
 from .llm import LLMClient
@@ -42,6 +43,7 @@ class InplayContext:
     candidates_block: str
     persona: CoachPersona
     motifs: list[str]
+    maia_line: str = ""
 
 
 def _format_eval(cp: int | None, mate: int | None) -> str:
@@ -97,10 +99,18 @@ def build_inplay_context(
     multipv_data: dict,
     *,
     persona: CoachPersona = DEFAULT_PERSONA,
+    user_rating: int | None = None,
 ) -> InplayContext:
     # On-demand hints have no last_move context (the user is mid-think,
     # no move has just been played), so discovered_attack stays off here.
     motifs = detect_motifs(board)
+    maia_line = ""
+    if user_rating is not None:
+        try:
+            cands = judge_position(board.fen(), user_rating, k=3)
+            maia_line = format_maia_line(cands, user_rating, role="you")
+        except Exception:  # noqa: BLE001 — best-effort, must not block the hint
+            maia_line = ""
     return InplayContext(
         fen=board.fen(),
         side_to_move="white" if board.turn == chess.WHITE else "black",
@@ -110,6 +120,7 @@ def build_inplay_context(
         candidates_block=_candidate_block(board, multipv_data.get("multipv") or []),
         persona=persona,
         motifs=motifs,
+        maia_line=maia_line,
     )
 
 
@@ -131,6 +142,7 @@ def _build_messages(
         n_pv=ctx.n_pv,
         candidates_block=ctx.candidates_block,
         motifs_line=format_motifs_line(ctx.motifs),
+        maia_line=ctx.maia_line,
     )
     return [
         {"role": "system", "content": system},

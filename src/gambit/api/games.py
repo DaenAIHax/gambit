@@ -47,6 +47,18 @@ from gambit.coach.inplay import (
 from gambit.coach.review import generate_post_game_review
 from gambit.db import SessionLocal
 from gambit.db.models import Evaluation, Game, GameReview, MoveFeature, Position
+from gambit.profile.elo_estimate import estimate_user_elo
+
+
+def _user_rating_for_coach() -> int | None:
+    """Best-effort user ELO estimate. Returns None when there's no
+    analyzed history yet (cold-start) or anything in the estimator
+    fails — the coach prompt just skips the Maia block in that case."""
+    try:
+        est = estimate_user_elo(phase="all")
+        return est.estimated_rating
+    except Exception:  # noqa: BLE001 — never block the coach on profile errors
+        return None
 from gambit.engines import (
     LEELA_TIERS,
     MAIA_RATINGS,
@@ -588,6 +600,7 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
                         user_move_uci=user_move.uci(),
                         actual_pv_uci_after=actual_pv_after,
                         persona=DEFAULT_PERSONA,
+                        user_rating=_user_rating_for_coach(),
                     )
 
             last_engine_uci: str | None = None
@@ -951,6 +964,7 @@ def explain_opponent_move(
         multipv_before=multipv_before,
         multipv_after=multipv_after,
         opponent=descriptor,
+        opponent_rating=game.opponent_strength,
     )
     text = generate_opponent_explanation(ctx, llm)
 
@@ -1197,7 +1211,12 @@ def _run_inplay_coach(
         multipv_data = _analyse_multipv(
             sess.analyzer, sess.board, depth=depth, multipv=COACH_INPLAY_MULTIPV
         )
-        ctx = build_inplay_context(sess.board, multipv_data, persona=DEFAULT_PERSONA)
+        ctx = build_inplay_context(
+            sess.board,
+            multipv_data,
+            persona=DEFAULT_PERSONA,
+            user_rating=_user_rating_for_coach(),
+        )
         text_out = generator(ctx, llm)
     return CoachInplayResponse(
         model=llm.model_name,
