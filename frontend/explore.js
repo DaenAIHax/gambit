@@ -184,7 +184,7 @@ function renderAnalysis(data, stageLabel = null, deeperInFlight = false) {
         pane.innerHTML = '<div class="muted">Game over — no legal moves.</div>'
             + '<div class="explore-actions">'
             + '  <button id="btn-analyze" class="analyze-btn">Re-analyze</button>'
-            + '  <button id="btn-setup" class="analyze-btn">Setup…</button>'
+            + '  <button id="btn-setup" class="analyze-btn">Explore position</button>'
             + '</div>';
         document.getElementById('btn-analyze').addEventListener('click', analyze);
         document.getElementById('btn-setup').addEventListener('click', enterSetupMode);
@@ -368,6 +368,12 @@ function ensureSetupStyle() {
     style.id = 'setup-style';
     style.textContent = `
         .setup-panel { display: flex; flex-direction: column; gap: 0.7rem; }
+        .setup-title {
+            margin: 0;
+            font-size: 1.05rem;
+            font-weight: 600;
+            color: #f0f3f7;
+        }
         .setup-palette {
             display: grid;
             grid-template-columns: repeat(6, 1fr);
@@ -444,6 +450,7 @@ function renderSetupPanel() {
     }
     pane.innerHTML = `
         <div class="setup-panel">
+            <h3 class="setup-title">Explore position</h3>
             <div class="setup-palette">${rows.join('')}</div>
             <div class="setup-hint">Click a piece, then click a square. Click again to remove. Use the buttons below to start over.</div>
             <div class="setup-row">
