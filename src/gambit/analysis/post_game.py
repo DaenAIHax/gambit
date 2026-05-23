@@ -18,10 +18,21 @@ from .phase import classify_phase
 
 logger = logging.getLogger(__name__)
 
-POST_GAME_DEPTH = 25
-POST_GAME_MULTIPV = 3
-POST_GAME_THREADS = 1
-POST_GAME_HASH_MB = 64
+# Analysis presets. "balanced" is the default — it's ~10-20x faster than
+# the old depth=25/threads=1 setting while keeping coach-quality lines.
+# "deep" reproduces the old behaviour. "quick" trades a bit more accuracy
+# for snappy first-look reviews.
+ANALYSIS_PRESETS: dict[str, dict[str, int]] = {
+    "quick":    {"depth": 15, "multipv": 2, "threads": 4, "hash_mb": 256},
+    "balanced": {"depth": 18, "multipv": 3, "threads": 4, "hash_mb": 256},
+    "deep":     {"depth": 25, "multipv": 3, "threads": 4, "hash_mb": 512},
+}
+DEFAULT_PRESET = "balanced"
+
+POST_GAME_DEPTH = ANALYSIS_PRESETS[DEFAULT_PRESET]["depth"]
+POST_GAME_MULTIPV = ANALYSIS_PRESETS[DEFAULT_PRESET]["multipv"]
+POST_GAME_THREADS = ANALYSIS_PRESETS[DEFAULT_PRESET]["threads"]
+POST_GAME_HASH_MB = ANALYSIS_PRESETS[DEFAULT_PRESET]["hash_mb"]
 PV_CAP = 8  # store at most N plies of each PV line
 
 

@@ -21,12 +21,20 @@ from gambit.analysis import (
     compute_move_features,
     run_batch_analysis,
 )
-from gambit.analysis.post_game import _analyse_multipv
+from gambit.analysis.post_game import (
+    ANALYSIS_PRESETS,
+    DEFAULT_PRESET,
+    _analyse_multipv,
+)
 from gambit.coach import (
     DEFAULT_PERSONA,
     REACTIVE_CP_LOSS_THRESHOLD,
     LLMClient,
+    LLMRouter,
     MockLLMClient,
+    build_opponent_move_context,
+    describe_opponent,
+    generate_opponent_explanation,
 )
 from gambit.coach.context import build_reactive_hint_context
 from gambit.coach.hint import generate_reactive_hint
@@ -39,7 +47,20 @@ from gambit.coach.inplay import (
 from gambit.coach.review import generate_post_game_review
 from gambit.db import SessionLocal
 from gambit.db.models import Evaluation, Game, GameReview, MoveFeature, Position
-from gambit.engines.stockfish import analyze_position, open_stockfish, play_move
+from gambit.engines import (
+    LEELA_TIERS,
+    MAIA_RATINGS,
+    analyze_position,
+    leela_available,
+    leela_installed_tiers,
+    leela_play_move,
+    maia_available,
+    maia_play_move,
+    open_leela,
+    open_maia,
+    open_stockfish,
+    play_move,
+)
 from gambit.openings import classify_pgn
 from gambit.orchestrator import session as session_module
 
@@ -54,18 +75,23 @@ _analysis_progress: dict[uuid.UUID, AnalysisProgress] = {}
 # only one batch may run at a time (CPU-bound, single shared resource)
 _batch_progress: BatchProgress | None = None
 
-# default LLM client — the Ollama agent will swap this for a real backend
-_llm_client: LLMClient = MockLLMClient()
+# Single LLMRouter holds the current backend. The user can swap it from
+# /settings (Anthropic, Gemini, OpenAI, Ollama) and every dependency that
+# resolved Depends(get_llm) keeps working — no restart needed.
+_llm_router: LLMRouter = LLMRouter(MockLLMClient())
 
 
 def get_llm() -> LLMClient:
-    return _llm_client
+    return _llm_router
+
+
+def get_llm_router() -> LLMRouter:
+    return _llm_router
 
 
 def set_llm(client: LLMClient) -> None:
-    """Hook for the Ollama agent (or tests) to inject a real LLM backend."""
-    global _llm_client
-    _llm_client = client
+    """Swap the underlying LLM client at runtime."""
+    _llm_router.swap(client)
 
 
 def get_db():
@@ -78,7 +104,16 @@ def get_db():
 
 class NewGameRequest(BaseModel):
     user_color: Literal["w", "b"] = "w"
-    opponent_strength: int | None = None  # ignored for now (full strength)
+    # 'stockfish' = current default; opponent_strength then maps to UCI_Elo
+    # (None = full strength). 'maia' = Lc0 with Maia weights; opponent_strength
+    # picks the rating bucket and MUST be one of MAIA_RATINGS. 'leela' = Lc0
+    # with a strong Leela network; opponent_tier picks small/medium/big.
+    opponent_engine: Literal["stockfish", "maia", "leela"] = "stockfish"
+    opponent_strength: int | None = None
+    opponent_tier: str | None = None  # only used when opponent_engine == "leela"
+    # Move budget for neural engines that benefit from time-based search.
+    # Ignored by Stockfish (uses depth) and Maia (always 1 node).
+    leela_move_time_s: float = 1.0
     coach_mode: Literal["silent", "reactive", "socratic"] = "silent"
 
 
@@ -171,7 +206,7 @@ def _persist_session(
     game = Game(
         id=sess.game_id,
         user_color=user_color_str,
-        opponent_type="stockfish",
+        opponent_type=sess.opponent_label,
         opponent_strength=sess.opponent_strength,
         source="in-app",
         pgn=_build_pgn(sess.board, sess.user_color),
@@ -380,6 +415,61 @@ def list_games(
     ]
 
 
+def _open_opponent(req: NewGameRequest):
+    """Resolve the opponent engine choice → (engine, kind, label).
+
+    `kind` drives runtime move dispatch. `label` is what we store in
+    Game.opponent_type so the games list can show 'maia-1500' etc.
+    """
+    if req.opponent_engine == "maia":
+        if not maia_available():
+            raise HTTPException(
+                503,
+                "Maia is not available — start the API from the nix devShell "
+                "(it must include lc0) and ensure .data/maia/*.pb.gz exist.",
+            )
+        rating = req.opponent_strength
+        if rating is None or rating not in MAIA_RATINGS:
+            raise HTTPException(
+                400,
+                f"Maia requires opponent_strength in {list(MAIA_RATINGS)}",
+            )
+        return open_maia(rating), "maia", f"maia-{rating}"
+    if req.opponent_engine == "leela":
+        if not leela_available():
+            raise HTTPException(
+                503,
+                "Leela is not available — start the API from the nix devShell "
+                "(it must include lc0) and run scripts/leela/fetch-weights.sh.",
+            )
+        tier = req.opponent_tier or "medium"
+        if tier not in LEELA_TIERS:
+            raise HTTPException(
+                400, f"opponent_tier must be one of {list(LEELA_TIERS)}"
+            )
+        if tier not in leela_installed_tiers():
+            raise HTTPException(
+                503,
+                f"Leela tier '{tier}' weights are not installed — "
+                f"run scripts/leela/fetch-weights.sh {tier}",
+            )
+        return open_leela(tier, threads=2), "leela", f"leela-{tier}"
+    return (
+        open_stockfish(uci_elo=req.opponent_strength),
+        "stockfish",
+        "stockfish",
+    )
+
+
+def _opponent_play(sess: session_module.GameSession, board: chess.Board) -> chess.Move:
+    """Dispatch a move request to whichever engine kind the session uses."""
+    if sess.opponent_kind == "maia":
+        return maia_play_move(sess.opponent, board)
+    if sess.opponent_kind == "leela":
+        return leela_play_move(sess.opponent, board, time=sess.leela_move_time_s)
+    return play_move(sess.opponent, board, depth=OPPONENT_DEPTH)
+
+
 @router.post("", response_model=GameStateResponse)
 def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
     """Start a new game in memory only; the DB row is materialized lazily on
@@ -388,8 +478,8 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
     board = chess.Board()
     user_color = chess.WHITE if req.user_color == "w" else chess.BLACK
 
-    # opponent gets the rating cap (if any); analyzer always plays full strength
-    opponent = open_stockfish(uci_elo=req.opponent_strength)
+    opponent, kind, label = _open_opponent(req)
+    # analyzer always Stockfish at full strength regardless of opponent
     analyzer = open_stockfish()
     sess = session_module.GameSession(
         game_id=uuid.uuid4(),
@@ -398,6 +488,9 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
         opponent=opponent,
         analyzer=analyzer,
         opponent_strength=req.opponent_strength,
+        opponent_kind=kind,
+        opponent_label=label,
+        leela_move_time_s=req.leela_move_time_s,
         coach_mode=req.coach_mode,
     )
 
@@ -408,7 +501,7 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
     last_engine_uci: str | None = None
 
     if user_color == chess.BLACK:
-        engine_move = play_move(opponent, board, depth=OPPONENT_DEPTH)
+        engine_move = _opponent_play(sess, board)
         san = board.san(engine_move)
         board.push(engine_move)
         eval_data = analyze_position(analyzer, board, depth=ANALYZER_DEPTH)
@@ -450,90 +543,118 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
         )
         prev_eval = db.get(Evaluation, prev_pos.id) if prev_pos else None
 
-        # apply user move
-        user_san = sess.board.san(user_move)
-        sess.board.push(user_move)
-        eval_data = analyze_position(sess.analyzer, sess.board, depth=ANALYZER_DEPTH)
-        fen_after = sess.board.fen()
-        _persist_position(db, game_id, sess.board, user_move, user_san, eval_data)
+        # Snapshot the move-stack depth so we can roll back in-memory state
+        # if the engine fails partway (e.g. Leela TimeoutError). Without this
+        # rollback, sess.board advances but the client never sees the new
+        # position and every subsequent move comes back "illegal".
+        prev_move_count = len(sess.board.move_stack)
 
-        # cp_loss for the user's move (reset hint state every move)
-        sess.last_hint_ctx = None
-        sess.last_user_cp_loss = None
-        if (
-            prev_eval is not None
-            and prev_eval.eval_cp is not None
-            and eval_data["eval_cp"] is not None
-            and prev_eval.eval_mate is None
-            and eval_data["eval_mate"] is None
-        ):
-            sess.last_user_cp_loss = max(
-                prev_eval.eval_cp + eval_data["eval_cp"], 0
-            )
-            if (
-                sess.coach_mode == "reactive"
-                and sess.last_user_cp_loss >= REACTIVE_CP_LOSS_THRESHOLD
-            ):
-                actual_pv_after = []
-                if isinstance(eval_data.get("multipv"), list) and eval_data["multipv"]:
-                    # in-game analyzer doesn't fill multipv, but stay forward-compatible
-                    actual_pv_after = list(eval_data["multipv"][0].get("pv", []))
-                sess.last_hint_ctx = build_reactive_hint_context(
-                    fen_before=fen_before,
-                    san_played=user_san,
-                    fen_after=fen_after,
-                    cp_loss=sess.last_user_cp_loss,
-                    best_move_uci=prev_eval.best_move_uci or "",
-                    best_pv_uci=[],  # depth-18 in-game eval is single-line
-                    user_move_uci=user_move.uci(),
-                    actual_pv_uci_after=actual_pv_after,
-                    persona=DEFAULT_PERSONA,
-                )
-
-        last_engine_uci: str | None = None
-
-        # engine reply
-        if not sess.board.is_game_over(claim_draw=True):
-            engine_move = play_move(sess.opponent, sess.board, depth=OPPONENT_DEPTH)
-            engine_san = sess.board.san(engine_move)
-            sess.board.push(engine_move)
+        try:
+            # apply user move
+            user_san = sess.board.san(user_move)
+            sess.board.push(user_move)
             eval_data = analyze_position(sess.analyzer, sess.board, depth=ANALYZER_DEPTH)
-            _persist_position(db, game_id, sess.board, engine_move, engine_san, eval_data)
-            last_engine_uci = engine_move.uci()
+            fen_after = sess.board.fen()
+            _persist_position(db, game_id, sess.board, user_move, user_san, eval_data)
 
-        game = db.get(Game, game_id)
-        if game is None:
-            raise HTTPException(500, "game record missing")
-        game.pgn = _build_pgn(sess.board, sess.user_color)
-        term = _termination(sess.board)
-        if term is not None:
-            game.result, game.termination = term
+            # cp_loss for the user's move (reset hint state every move)
+            sess.last_hint_ctx = None
+            sess.last_user_cp_loss = None
+            if (
+                prev_eval is not None
+                and prev_eval.eval_cp is not None
+                and eval_data["eval_cp"] is not None
+                and prev_eval.eval_mate is None
+                and eval_data["eval_mate"] is None
+            ):
+                sess.last_user_cp_loss = max(
+                    prev_eval.eval_cp + eval_data["eval_cp"], 0
+                )
+                if (
+                    sess.coach_mode == "reactive"
+                    and sess.last_user_cp_loss >= REACTIVE_CP_LOSS_THRESHOLD
+                ):
+                    actual_pv_after = []
+                    if isinstance(eval_data.get("multipv"), list) and eval_data["multipv"]:
+                        # in-game analyzer doesn't fill multipv, but stay forward-compatible
+                        actual_pv_after = list(eval_data["multipv"][0].get("pv", []))
+                    sess.last_hint_ctx = build_reactive_hint_context(
+                        fen_before=fen_before,
+                        san_played=user_san,
+                        fen_after=fen_after,
+                        cp_loss=sess.last_user_cp_loss,
+                        best_move_uci=prev_eval.best_move_uci or "",
+                        best_pv_uci=[],  # depth-18 in-game eval is single-line
+                        user_move_uci=user_move.uci(),
+                        actual_pv_uci_after=actual_pv_after,
+                        persona=DEFAULT_PERSONA,
+                    )
 
-        db.commit()
+            last_engine_uci: str | None = None
 
-        response = _state_response(sess, game, db, last_user=user_move.uci(), last_engine=last_engine_uci)
+            # engine reply
+            if not sess.board.is_game_over(claim_draw=True):
+                engine_move = _opponent_play(sess, sess.board)
+                engine_san = sess.board.san(engine_move)
+                sess.board.push(engine_move)
+                eval_data = analyze_position(sess.analyzer, sess.board, depth=ANALYZER_DEPTH)
+                _persist_position(db, game_id, sess.board, engine_move, engine_san, eval_data)
+                last_engine_uci = engine_move.uci()
 
-        if response.is_game_over:
-            # Populate move_features from the depth-18 evals already
-            # persisted during play, so cp_loss / classification show up
-            # in the profile and replay immediately. The user can still
-            # click "Analyze game" later for the depth-25 multipv pass.
-            try:
-                compute_move_features(game_id, db)
-            except Exception:
-                # never let a feature-computation failure mask the move response
-                logger.exception("auto compute_move_features failed for %s", game_id)
-            if game.eco_code is None:
+            game = db.get(Game, game_id)
+            if game is None:
+                raise HTTPException(500, "game record missing")
+            game.pgn = _build_pgn(sess.board, sess.user_color)
+            term = _termination(sess.board)
+            if term is not None:
+                game.result, game.termination = term
+
+            db.commit()
+
+            response = _state_response(sess, game, db, last_user=user_move.uci(), last_engine=last_engine_uci)
+
+            if response.is_game_over:
+                # Populate move_features from the depth-18 evals already
+                # persisted during play, so cp_loss / classification show up
+                # in the profile and replay immediately. The user can still
+                # click "Analyze game" later for the depth-25 multipv pass.
                 try:
-                    match = classify_pgn(game.pgn, db)
-                    if match is not None:
-                        game.eco_code, game.opening_name = match
-                        db.commit()
+                    compute_move_features(game_id, db)
                 except Exception:
-                    logger.exception("opening classification failed for %s", game_id)
-            session_module.remove(game_id)
+                    # never let a feature-computation failure mask the move response
+                    logger.exception("auto compute_move_features failed for %s", game_id)
+                if game.eco_code is None:
+                    try:
+                        match = classify_pgn(game.pgn, db)
+                        if match is not None:
+                            game.eco_code, game.opening_name = match
+                            db.commit()
+                    except Exception:
+                        logger.exception("opening classification failed for %s", game_id)
+                session_module.remove(game_id)
 
-        return response
+            return response
+        except HTTPException:
+            # Typed error: keep status code, but unwind in-memory + DB.
+            while len(sess.board.move_stack) > prev_move_count:
+                sess.board.pop()
+            db.rollback()
+            raise
+        except Exception as exc:
+            # Engine crash/timeout, persistence error, anything else.
+            # Roll the in-memory board and the DB back to the pre-move state
+            # so the next client request sees the same position the user is
+            # looking at. Without this, a Leela TimeoutError leaves sess.board
+            # one move ahead and every retry comes back "illegal move".
+            logger.exception("make_move failed for game %s", game_id)
+            while len(sess.board.move_stack) > prev_move_count:
+                sess.board.pop()
+            db.rollback()
+            raise HTTPException(
+                503,
+                f"engine error ({type(exc).__name__}): your move was rolled back. "
+                "Try again, or pick a faster engine (lower Leela tier / shorter move time / Stockfish).",
+            ) from exc
 
 
 @router.get("/{game_id}", response_model=GameStateResponse)
@@ -579,11 +700,18 @@ class AnalyzeStatusResponse(BaseModel):
     completed_at: str | None = None
 
 
+class AnalyzeRequest(BaseModel):
+    # Frontend sends the preset name; backend resolves it to engine params.
+    # Unknown / missing → DEFAULT_PRESET (currently "balanced").
+    preset: str | None = None
+
+
 @router.post("/{game_id}/analyze")
 def trigger_analysis(
     game_id: uuid.UUID,
     background_tasks: BackgroundTasks,
     db: DbSession = Depends(get_db),
+    req: AnalyzeRequest | None = None,
 ):
     if db.get(Game, game_id) is None:
         raise HTTPException(404, "game not found")
@@ -592,14 +720,17 @@ def trigger_analysis(
     if existing is not None and existing.status == "running":
         raise HTTPException(409, "analysis already in progress")
 
+    preset_name = (req.preset if req else None) or DEFAULT_PRESET
+    params = ANALYSIS_PRESETS.get(preset_name) or ANALYSIS_PRESETS[DEFAULT_PRESET]
+
     progress = AnalysisProgress(game_id=game_id)
     _analysis_progress[game_id] = progress
 
     def _run() -> None:
-        analyze_game(game_id, progress)
+        analyze_game(game_id, progress, **params)
 
     background_tasks.add_task(_run)
-    return {"status": "started", "game_id": str(game_id)}
+    return {"status": "started", "game_id": str(game_id), "preset": preset_name}
 
 
 @router.get("/{game_id}/analyze/status", response_model=AnalyzeStatusResponse)
@@ -737,6 +868,100 @@ def get_latest_review(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
     if review is None:
         raise HTTPException(404, "no review for this game")
     return _review_to_response(review)
+
+
+class ExplainOpponentResponse(BaseModel):
+    game_id: str
+    ply: int
+    san_played: str
+    eval_before: int | None
+    eval_after: int | None
+    explanation: str
+
+
+def _opponent_descriptor_for_game(game: Game):
+    """Map a Game row to an OpponentDescriptor for the coach prompt."""
+    strength = getattr(game, "opponent_strength", None)
+    engine = getattr(game, "opponent_engine", None) or "stockfish"
+    key = f"{engine}-{strength}" if strength is not None else engine
+    return describe_opponent(key)
+
+
+@router.post(
+    "/{game_id}/explain-opponent",
+    response_model=ExplainOpponentResponse,
+)
+def explain_opponent_move(
+    game_id: uuid.UUID,
+    ply: int,
+    db: DbSession = Depends(get_db),
+    llm: LLMClient = Depends(get_llm),
+):
+    """Coach explanation of the opponent's move at half-move index `ply`
+    (the move that *led to* positions[ply] in the recorded game)."""
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+
+    positions = (
+        db.query(Position)
+        .filter(Position.game_id == game_id)
+        .order_by(Position.id.asc())
+        .all()
+    )
+    if ply < 1 or ply >= len(positions):
+        raise HTTPException(400, f"ply {ply} out of range (1..{len(positions) - 1})")
+
+    pos_after = positions[ply]
+    pos_before = positions[ply - 1]
+    if not pos_after.move_uci:
+        raise HTTPException(400, "no move recorded at that ply")
+
+    mover = "w" if pos_after.side_to_move == "b" else "b"
+    if mover == game.user_color:
+        raise HTTPException(
+            400,
+            "that ply was played by the user, not the opponent — "
+            "use the reactive-hint endpoint instead",
+        )
+
+    try:
+        board_before = chess.Board(pos_before.fen)
+        move = chess.Move.from_uci(pos_after.move_uci)
+    except (ValueError, AssertionError) as exc:
+        raise HTTPException(500, f"bad stored position: {exc}") from exc
+
+    engine = open_stockfish(threads=2)
+    try:
+        multipv_before = _analyse_multipv(
+            engine, board_before, depth=ANALYZER_DEPTH, multipv=3
+        )
+        board_after = board_before.copy(stack=False)
+        board_after.push(move)
+        multipv_after = _analyse_multipv(
+            engine, board_after, depth=ANALYZER_DEPTH, multipv=1
+        )
+    finally:
+        engine.quit()
+
+    descriptor = _opponent_descriptor_for_game(game)
+    ctx = build_opponent_move_context(
+        board_before=board_before,
+        move=move,
+        multipv_before=multipv_before,
+        multipv_after=multipv_after,
+        opponent=descriptor,
+    )
+    text = generate_opponent_explanation(ctx, llm)
+
+    return ExplainOpponentResponse(
+        game_id=str(game_id),
+        ply=ply,
+        san_played=ctx.san_played,
+        eval_before=multipv_before.get("eval_cp"),
+        eval_after=multipv_after.get("eval_cp"),
+        explanation=text,
+    )
 
 
 class MoveListItem(BaseModel):

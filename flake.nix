@@ -82,6 +82,7 @@
             python311
             uv
             stockfish
+            lc0
             postgresql_16
             redis
             nodejs_20

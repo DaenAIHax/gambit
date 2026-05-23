@@ -20,6 +20,13 @@ class GameSession:
     opponent: chess.engine.SimpleEngine
     analyzer: chess.engine.SimpleEngine
     opponent_strength: int | None = None
+    opponent_kind: str = "stockfish"  # "stockfish" | "maia" | "leela"
+    # Label stored in DB Game.opponent_type, e.g. "stockfish", "maia-1500",
+    # "leela-medium". Computed once in _open_opponent so persistence doesn't
+    # need to re-derive it.
+    opponent_label: str = "stockfish"
+    # Move time for time-budgeted neural engines (Leela). Unused otherwise.
+    leela_move_time_s: float = 1.0
     coach_mode: str = "silent"
     # latest user-move stats — populated by make_move regardless of mode
     last_user_cp_loss: int | None = None
