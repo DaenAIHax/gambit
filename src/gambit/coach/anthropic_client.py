@@ -44,6 +44,13 @@ class AnthropicClient:
         max_tokens: int = 2000,
     ) -> str:
         # Anthropic expects system as a top-level field, not in `messages`.
+        # We pass it as a single text block tagged with `cache_control`
+        # so consecutive calls within the 5-minute TTL get a cache hit
+        # on the (identical) system prompt. Note: Anthropic only actually
+        # caches prompts above its minimum-tokens threshold (~1024 for
+        # Sonnet 4.x, ~2048 for Haiku/Opus); below that, the tag is a
+        # no-op and we get billed full price. Tagging anyway is harmless
+        # and lights up automatically the day prompts grow past the cap.
         system_parts = [m["content"] for m in messages if m["role"] == "system"]
         chat = [m for m in messages if m["role"] != "system"]
         payload = {
@@ -55,7 +62,13 @@ class AnthropicClient:
             ],
         }
         if system_parts:
-            payload["system"] = "\n\n".join(system_parts)
+            payload["system"] = [
+                {
+                    "type": "text",
+                    "text": "\n\n".join(system_parts),
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ]
 
         try:
             with httpx.Client(timeout=self._timeout) as c:
@@ -75,6 +88,21 @@ class AnthropicClient:
                 data = resp.json()
         except httpx.HTTPError as exc:
             raise RuntimeError(f"Anthropic request failed: {exc}") from exc
+
+        # Visibility on prompt-cache effectiveness — fired only when
+        # caching actually engaged (skipped silently when the prompt
+        # was below the minimum-cacheable size).
+        usage = data.get("usage") or {}
+        cache_created = int(usage.get("cache_creation_input_tokens") or 0)
+        cache_read = int(usage.get("cache_read_input_tokens") or 0)
+        if cache_created or cache_read:
+            logger.info(
+                "anthropic cache: read=%d created=%d input=%d output=%d",
+                cache_read,
+                cache_created,
+                int(usage.get("input_tokens") or 0),
+                int(usage.get("output_tokens") or 0),
+            )
 
         blocks = data.get("content") or []
         text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
