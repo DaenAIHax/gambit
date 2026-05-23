@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from typing import Literal
 
@@ -29,6 +30,7 @@ from gambit.analysis.post_game import (
 from gambit.coach import (
     DEFAULT_PERSONA,
     REACTIVE_CP_LOSS_THRESHOLD,
+    AnthropicClient,
     LLMClient,
     LLMRouter,
     MockLLMClient,
@@ -46,7 +48,7 @@ from gambit.coach.inplay import (
 )
 from gambit.coach.review import generate_post_game_review
 from gambit.db import SessionLocal
-from gambit.db.models import Evaluation, Game, GameReview, MoveFeature, Position
+from gambit.db.models import AppSetting, Evaluation, Game, GameReview, MoveFeature, Position
 from gambit.profile.elo_estimate import estimate_user_elo
 
 
@@ -59,6 +61,48 @@ def _user_rating_for_coach() -> int | None:
         return est.estimated_rating
     except Exception:  # noqa: BLE001 — never block the coach on profile errors
         return None
+
+
+# Default upgrade for post-game review: Sonnet is dramatically less
+# hallucinatory than Haiku on multi-paragraph structured analysis. The
+# cost delta is ~10c per review vs ~3c — worth it given how visible
+# this output is. Override via env GAMBIT_REVIEW_MODEL.
+_REVIEW_MODEL_UPGRADE = {
+    "anthropic": "claude-sonnet-4-6",
+}
+
+
+def _review_llm(default_llm: LLMClient) -> LLMClient:
+    """Pick the LLM to use for a post-game review.
+
+    Strategy: keep the cheap default model for in-game stuff, upgrade
+    to a stronger model only when the user reaches the review screen.
+    Reads the saved provider/key from app_settings; if anything is off
+    (no key, unknown provider) falls back to the default LLM without
+    failing the request.
+    """
+    override = os.environ.get("GAMBIT_REVIEW_MODEL", "").strip() or None
+    db = SessionLocal()
+    try:
+        row = db.get(AppSetting, "llm")
+        cfg = dict(row.value or {}) if row else {}
+    finally:
+        db.close()
+    provider = (cfg.get("provider") or "").lower()
+    api_key = cfg.get("api_key")
+    upgrade = override or _REVIEW_MODEL_UPGRADE.get(provider)
+    if not (provider == "anthropic" and api_key and upgrade):
+        return default_llm
+    try:
+        return AnthropicClient(api_key=api_key, model=upgrade)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "review model upgrade to %s failed (%s); using default %s",
+            upgrade,
+            exc,
+            default_llm.model_name,
+        )
+        return default_llm
 from gambit.engines import (
     LEELA_TIERS,
     MAIA_RATINGS,
@@ -898,7 +942,7 @@ def create_review(
 ):
     if db.get(Game, game_id) is None:
         raise HTTPException(404, "game not found")
-    review = generate_post_game_review(game_id, llm)
+    review = generate_post_game_review(game_id, _review_llm(llm))
     return _review_to_response(review)
 
 

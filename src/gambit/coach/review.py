@@ -8,9 +8,14 @@ from sqlalchemy.orm import Session as DbSession
 from gambit.db import SessionLocal
 from gambit.db.models import Evaluation, Game, GameReview, MoveFeature, Position
 
-from .context import GameReviewContext, build_review_messages
+from .context import GameReviewContext, build_review_messages, find_turning_points
 from .llm import LLMClient
 from .persona import DEFAULT_PERSONA, CoachPersona
+from .validate import (
+    build_retry_user_message,
+    collect_allowed_san,
+    validate_review_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +61,26 @@ def generate_post_game_review(
             persona=persona,
         )
         messages = build_review_messages(ctx)
+        tps = find_turning_points(ctx)
+        allowed_san = collect_allowed_san(ctx, tps)
+
         review_text = llm.generate(messages)
+        validation = validate_review_text(review_text, allowed_san)
+        retried = False
+        first_issues: list[str] = []
+        if not validation.ok:
+            first_issues = [iss.detail for iss in validation.issues]
+            logger.info(
+                "post-game review failed validation for game %s (%d issue(s)); retrying once",
+                game_id,
+                len(validation.issues),
+            )
+            retry_msgs = list(messages) + [
+                {"role": "assistant", "content": review_text},
+                {"role": "user", "content": build_retry_user_message(validation.issues)},
+            ]
+            review_text = llm.generate(retry_msgs)
+            retried = True
 
         review = GameReview(
             game_id=game.id,
@@ -64,6 +88,10 @@ def generate_post_game_review(
             persona=persona.name,
             prompt=messages,
             review=review_text,
+            extra={
+                "validation_retried": retried,
+                "first_attempt_issues": first_issues,
+            } if retried else None,
         )
         db.add(review)
         db.commit()
