@@ -18,8 +18,24 @@ set -euo pipefail
 PROJECT_ROOT="${GAMBIT_ROOT:-$HOME/projects/gambit}"
 cd "$PROJECT_ROOT"
 
-PORT="${GAMBIT_PORT:-8000}"
+# Find the first free port starting from $GAMBIT_PORT (default 8000).
+# Without this, clicking the launcher while a dev uvicorn is on 8000
+# silently fails — uvicorn can't bind, the wait loop times out, exit.
+START_PORT="${GAMBIT_PORT:-8000}"
+PORT="$START_PORT"
+for _ in $(seq 0 20); do
+    if ! (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then
+        # connect failed → nothing listening → port is free
+        break
+    fi
+    exec 3<&- 2>/dev/null || true
+    exec 3>&- 2>/dev/null || true
+    PORT=$((PORT + 1))
+done
 URL="http://127.0.0.1:${PORT}"
+if [[ "$PORT" != "$START_PORT" ]]; then
+    printf '[gambit-app] port %s busy, using %s instead\n' "$START_PORT" "$PORT"
+fi
 
 # Per-launch state directory (PIDs, logs, isolated Brave profile).
 RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/gambit-app"
