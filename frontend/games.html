@@ -48,6 +48,11 @@
                     <div class="table-card-meta" id="games-meta"></div>
                 </div>
                 <div class="filters">
+                    <div class="kind-tabs" role="tablist" aria-label="Kind">
+                        <button type="button" class="kind-tab active" data-kind="" role="tab" aria-selected="true">All</button>
+                        <button type="button" class="kind-tab" data-kind="played" role="tab" aria-selected="false">Played</button>
+                        <button type="button" class="kind-tab" data-kind="study" role="tab" aria-selected="false">Study</button>
+                    </div>
                     <label>
                         Source
                         <select id="filter-source">
@@ -178,6 +183,13 @@
                 <div class="import-row">
                     <label for="import-username">Your name in the PGN <span class="muted small">(optional, defaults to white)</span></label>
                     <input id="import-username" type="text" placeholder="e.g. Daniele" autocomplete="off">
+                </div>
+                <div class="import-row">
+                    <span>Import as</span>
+                    <div class="kind-radios">
+                        <label><input type="radio" name="import-kind" value="played" checked> <strong>Played</strong> <span class="muted small">— counts for Elo / accuracy</span></label>
+                        <label><input type="radio" name="import-kind" value="study"> <strong>Study</strong> <span class="muted small">— coach material, no Elo impact</span></label>
+                    </div>
                 </div>
                 <div class="import-row">
                     <label for="import-file">File</label>

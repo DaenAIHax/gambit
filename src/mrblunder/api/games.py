@@ -422,6 +422,7 @@ class GameListItem(BaseModel):
     id: str
     played_at: str
     source: str
+    kind: str
     user_color: str
     opponent_type: str
     opponent_strength: int | None
@@ -440,9 +441,12 @@ def list_games(
     limit: int = 200,
     offset: int = 0,
     source: str | None = None,
+    kind: str | None = None,
     min_moves: int = 5,
     collection_id: str | None = None,
 ):
+    if kind is not None and kind not in ("played", "study"):
+        raise HTTPException(400, f"kind must be 'played' or 'study', got {kind!r}")
     sql = """
         WITH per_game AS (
             SELECT p.game_id,
@@ -462,7 +466,7 @@ def list_games(
             WHERE p.move_uci IS NOT NULL
             GROUP BY p.game_id
         )
-        SELECT g.id, g.played_at, g.source, g.user_color, g.opponent_type,
+        SELECT g.id, g.played_at, g.source, g.kind, g.user_color, g.opponent_type,
                g.opponent_strength, g.time_control, g.result, g.termination,
                g.eco_code, g.opening_name,
                per_game.avg_user_cp_loss,
@@ -484,6 +488,9 @@ def list_games(
     if source is not None:
         sql += " AND g.source = :source"
         params["source"] = source
+    if kind is not None:
+        sql += " AND g.kind = :kind"
+        params["kind"] = kind
     sql += " ORDER BY g.played_at DESC LIMIT :limit OFFSET :offset"
     rows = db.execute(text(sql), params).all()
     return [
@@ -491,16 +498,17 @@ def list_games(
             id=str(r[0]),
             played_at=r[1].isoformat(),
             source=r[2],
-            user_color=r[3],
-            opponent_type=r[4],
-            opponent_strength=r[5],
-            time_control=r[6],
-            result=r[7],
-            termination=r[8],
-            eco_code=r[9],
-            opening_name=r[10],
-            mean_user_cp_loss=float(r[11]) if r[11] is not None else None,
-            n_user_moves_with_cpl=int(r[12]),
+            kind=r[3],
+            user_color=r[4],
+            opponent_type=r[5],
+            opponent_strength=r[6],
+            time_control=r[7],
+            result=r[8],
+            termination=r[9],
+            eco_code=r[10],
+            opening_name=r[11],
+            mean_user_cp_loss=float(r[12]) if r[12] is not None else None,
+            n_user_moves_with_cpl=int(r[13]),
         )
         for r in rows
     ]

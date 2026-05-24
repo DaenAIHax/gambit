@@ -41,6 +41,12 @@ class Game(Base):
     termination: Mapped[str | None] = mapped_column(Text)
     pgn: Mapped[str] = mapped_column(Text, nullable=False, default="")
     source: Mapped[str] = mapped_column(Text, nullable=False)
+    # 'played' (user played or imported as their own — counts for Elo /
+    # accuracy aggregation) vs 'study' (coach material — reviewable but
+    # excluded from personal stats).
+    kind: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="played", default="played"
+    )
     extra: Mapped[dict | None] = mapped_column("metadata", JSONB)
     # When the row was added to mrblunder. For in-app games this ~= played_at;
     # for PGN/chess.com/lichess imports this is the upload time.
@@ -56,6 +62,7 @@ class Game(Base):
         Index("idx_games_played_at", played_at.desc()),
         Index("idx_games_eco", "eco_code"),
         Index("idx_games_opponent", "opponent_type", "opponent_strength"),
+        Index("idx_games_kind", "kind"),
     )
 
 

@@ -430,6 +430,62 @@ body.pre-game .in-game-only { display: none; }
     font-size: 0.82rem;
     margin-left: 0.4rem;
 }
+
+/* kind tabs: All / Played / Study */
+.kind-tabs {
+    display: inline-flex;
+    border: 1px solid var(--panel-border);
+    border-radius: 5px;
+    overflow: hidden;
+}
+.kind-tab {
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    padding: 0.3rem 0.85rem;
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+    border-right: 1px solid var(--panel-border);
+}
+.kind-tab:last-child { border-right: 0; }
+.kind-tab:hover { color: var(--fg); }
+.kind-tab.active {
+    background: var(--accent, #4a9eff);
+    color: #fff;
+}
+
+/* kind badge on game rows (Study only — Played is the default, no badge) */
+.kind-badge {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.62rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    vertical-align: middle;
+}
+.kind-badge-study {
+    background: rgba(150, 100, 200, 0.18);
+    color: #c0a0d8;
+    border: 1px solid rgba(150, 100, 200, 0.35);
+}
+
+/* radio group for import-as in the PGN upload dialog */
+.kind-radios {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-top: 0.25rem;
+}
+.kind-radios label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    cursor: pointer;
+}
 .hint-line {
     margin: 0 0 0.5rem;
     font-size: 0.78rem;

@@ -86,9 +86,12 @@ function renderRows() {
             : (r.n_user_moves_with_cpl > 0 ? fmtNum(r.mean_user_cp_loss, 1, ' cp') : '—');
         const checked = selectedIds.has(r.id) ? 'checked' : '';
         if (checked) tr.classList.add('is-selected');
+        const kindBadge = r.kind === 'study'
+            ? '<span class="kind-badge kind-badge-study" title="Study material — excluded from Elo">Study</span>'
+            : '';
         tr.innerHTML = `
             <td class="select-cell"><input type="checkbox" class="row-select" data-game-id="${r.id}" aria-label="Select" ${checked}></td>
-            <td class="num date">${fmtDate(r.played_at)}</td>
+            <td class="num date">${fmtDate(r.played_at)}${kindBadge}</td>
             <td class="num date muted small" title="When you uploaded this into Mr Blunder">${fmtDate(r.created_at)}</td>
             <td>${r.user_color === 'w' ? '♔ White' : '♚ Black'}</td>
             <td>${r.opponent_type || '—'}</td>
@@ -455,6 +458,8 @@ async function deleteGame(row) {
     }
 }
 
+let currentKind = '';  // '' = all, 'played', or 'study'
+
 async function loadGames() {
     const meta = document.getElementById('games-meta');
     const tbody = document.getElementById('games-tbody');
@@ -462,12 +467,14 @@ async function loadGames() {
     try {
         const params = new URLSearchParams({ limit: '500' });
         if (source) params.set('source', source);
+        if (currentKind) params.set('kind', currentKind);
         if (currentCollectionId) params.set('collection_id', currentCollectionId);
         const res = await fetch(`/api/games?${params.toString()}`);
         if (!res.ok) throw new Error(await res.text());
         allRows = await res.json();
         const withCpl = allRows.filter(r => r.mean_user_cp_loss != null).length;
-        meta.textContent = `${allRows.length} games · ${withCpl} analyzed · click headers to sort`;
+        const kindLabel = currentKind ? ` · ${currentKind} only` : '';
+        meta.textContent = `${allRows.length} games · ${withCpl} analyzed${kindLabel} · click headers to sort`;
         sortRows();
         renderRows();
     } catch (err) {
@@ -476,6 +483,21 @@ async function loadGames() {
 }
 
 document.getElementById('filter-source').addEventListener('change', loadGames);
+
+// Kind tabs: All / Played / Study. Re-fetches with kind param applied.
+document.querySelectorAll('.kind-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        if (btn.classList.contains('active')) return;
+        document.querySelectorAll('.kind-tab').forEach((b) => {
+            b.classList.remove('active');
+            b.setAttribute('aria-selected', 'false');
+        });
+        btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
+        currentKind = btn.dataset.kind || '';
+        loadGames();
+    });
+});
 loadCollections();
 loadGames();
 
@@ -522,6 +544,8 @@ importSubmit.addEventListener('click', async () => {
         };
         const username = importUsername.value.trim();
         if (username) headers['X-Username'] = username;
+        const kindRadio = document.querySelector('input[name="import-kind"]:checked');
+        if (kindRadio && kindRadio.value) headers['X-Kind'] = kindRadio.value;
         const res = await fetch('/api/ingest/pgn', {
             method: 'POST',
             headers,
