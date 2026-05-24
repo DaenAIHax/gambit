@@ -1,4 +1,4 @@
-from gambit.coach.llm import MockLLMClient
+from mrblunder.coach.llm import MockLLMClient
 
 
 def test_mock_reports_message_counts():

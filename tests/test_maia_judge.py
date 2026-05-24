@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import chess
 
-from gambit.analysis.maia_judge import (
+from mrblunder.analysis.maia_judge import (
     MaiaCandidate,
     closest_rating,
     format_maia_line,
     judge_position,
     rank_of_move,
 )
-from gambit.coach.opponent import describe_opponent
+from mrblunder.coach.opponent import describe_opponent
 
 
 def test_closest_rating_exact_match():

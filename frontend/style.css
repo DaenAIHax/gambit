@@ -1176,43 +1176,43 @@ table tbody tr:hover { background: rgba(var(--accent-rgb), 0.05); }
 .llm-status { padding-left: 152px; font-size: 0.82rem; min-height: 1.2em; }
 
 /* ---- piece-set settings widget (legacy, no longer rendered) ---- */
-.gambit-settings { position: fixed; right: 16px; top: 16px; z-index: 1000; font-family: inherit; }
-.gambit-settings .gs-toggle {
+.mrblunder-settings { position: fixed; right: 16px; top: 16px; z-index: 1000; font-family: inherit; }
+.mrblunder-settings .gs-toggle {
   width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.18);
   background: rgba(20,22,26,0.85); color: #d8d8d8; cursor: pointer; display: grid; place-items: center;
   box-shadow: 0 4px 14px rgba(0,0,0,0.35); backdrop-filter: blur(4px); transition: transform 0.15s, color 0.15s;
 }
-.gambit-settings .gs-toggle:hover { color: #fff; transform: rotate(40deg); }
-.gambit-settings .gs-panel {
+.mrblunder-settings .gs-toggle:hover { color: #fff; transform: rotate(40deg); }
+.mrblunder-settings .gs-panel {
   position: absolute; top: 46px; right: 0; width: 380px; max-height: 70vh; overflow: hidden;
   background: #1a1c20; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
   box-shadow: 0 12px 40px rgba(0,0,0,0.55); display: flex; flex-direction: column;
 }
-.gambit-settings .gs-panel-head {
+.mrblunder-settings .gs-panel-head {
   display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
   border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 13px; letter-spacing: 0.05em;
   text-transform: uppercase; opacity: 0.85; color: #ddd;
 }
-.gambit-settings .gs-close {
+.mrblunder-settings .gs-close {
   background: none; border: none; color: #aaa; font-size: 22px; line-height: 1; cursor: pointer; padding: 0 4px;
 }
-.gambit-settings .gs-close:hover { color: #fff; }
-.gambit-settings .gs-grid {
+.mrblunder-settings .gs-close:hover { color: #fff; }
+.mrblunder-settings .gs-grid {
   display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 12px; overflow-y: auto;
 }
-.gambit-settings .gs-card {
+.mrblunder-settings .gs-card {
   display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px;
   background: #232529; border: 2px solid transparent; border-radius: 8px; cursor: pointer; color: #ddd;
   font: inherit; text-align: left; transition: border-color 0.12s, background 0.12s;
 }
-.gambit-settings .gs-card:hover { background: #2a2d31; }
-.gambit-settings .gs-card.is-active { border-color: #6fa84a; background: #2a2d31; }
-.gambit-settings .gs-thumb { display: grid; grid-template-columns: 1fr 1fr; height: 56px; border-radius: 4px; overflow: hidden; }
-.gambit-settings .gs-sq { position: relative; }
-.gambit-settings .gs-sq.light { background: #ebecd0; }
-.gambit-settings .gs-sq.dark  { background: #779556; }
-.gambit-settings .gs-sq img { position: absolute; inset: 4%; width: 92%; height: 92%; object-fit: contain; }
-.gambit-settings .gs-name { font-size: 12px; opacity: 0.85; text-align: center; }
+.mrblunder-settings .gs-card:hover { background: #2a2d31; }
+.mrblunder-settings .gs-card.is-active { border-color: #6fa84a; background: #2a2d31; }
+.mrblunder-settings .gs-thumb { display: grid; grid-template-columns: 1fr 1fr; height: 56px; border-radius: 4px; overflow: hidden; }
+.mrblunder-settings .gs-sq { position: relative; }
+.mrblunder-settings .gs-sq.light { background: #ebecd0; }
+.mrblunder-settings .gs-sq.dark  { background: #779556; }
+.mrblunder-settings .gs-sq img { position: absolute; inset: 4%; width: 92%; height: 92%; object-fit: contain; }
+.mrblunder-settings .gs-name { font-size: 12px; opacity: 0.85; text-align: center; }
 
 /* ---- openings picker ---- */
 .openings-search { padding: 16px 24px; }

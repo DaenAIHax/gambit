@@ -1,6 +1,6 @@
 # Personal Chess Studio — Design Document
 
-**Project codename:** TBD (working name: `gambit`)
+**Project codename:** TBD (chosen name: `mrblunder`, display "Mr Blunder")
 **Author:** Daniele
 **Status:** Initial design, pre-implementation
 **Target:** Local-first personal chess training environment with engine play, LLM coaching, and longitudinal player profiling.
@@ -455,14 +455,14 @@ Estimates assume directed work via Claude Code, not from-scratch hand-coding.
 ## 11. Repository Structure (Proposed)
 
 ```
-gambit/
+mrblunder/
 ├── DESIGN.md                  # this document
 ├── README.md
 ├── docker-compose.yml
 ├── pyproject.toml
 ├── alembic/                   # DB migrations
 ├── src/
-│   ├── gambit/
+│   ├── mrblunder/
 │   │   ├── api/              # FastAPI routes
 │   │   ├── engines/          # UCI wrappers, engine pool
 │   │   ├── coach/            # LLM prompt templates, coach modes
@@ -491,7 +491,7 @@ gambit/
 
 The project is successful (for its single user) when:
 
-1. The user prefers playing in `gambit` over Chess.com for casual training
+1. The user prefers playing in Mr Blunder over Chess.com for casual training
 2. The post-game review surfaces at least one insight per game that the user finds non-obvious
 3. The longitudinal profile correctly identifies at least three distinct weakness patterns the user recognizes as real
 4. Targeted training sessions feel meaningfully different from generic puzzle drills

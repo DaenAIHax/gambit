@@ -1,7 +1,7 @@
 import pytest
 
-from gambit.evals import checks as checks_mod
-from gambit.evals.checks import (
+from mrblunder.evals import checks as checks_mod
+from mrblunder.evals.checks import (
     SAN_PATTERN,
     llm_judge,
     max_words,

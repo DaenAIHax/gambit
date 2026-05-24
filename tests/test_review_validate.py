@@ -6,7 +6,7 @@ were never in the analysis fail with a useful detail string.
 
 from __future__ import annotations
 
-from gambit.coach.validate import (
+from mrblunder.coach.validate import (
     _strip_san_decorations,
     build_retry_user_message,
     validate_review_text,
@@ -76,7 +76,7 @@ def test_validate_review_caps_surfaced_unlisted_list():
 
 
 def test_build_retry_user_message_includes_each_issue_detail():
-    from gambit.coach.validate import ValidationIssue
+    from mrblunder.coach.validate import ValidationIssue
 
     issues = [
         ValidationIssue("san_not_in_analysis", "cited Nf7+ and Rxd8 which aren't there"),

@@ -8,7 +8,7 @@ in the openings table into the UCI list the games endpoint accepts.
 
 from __future__ import annotations
 
-from gambit.api.openings import _pgn_san_to_uci
+from mrblunder.api.openings import _pgn_san_to_uci
 
 
 def test_pgn_san_to_uci_caro_kann_advance():

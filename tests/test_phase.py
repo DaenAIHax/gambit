@@ -1,6 +1,6 @@
 import chess
 
-from gambit.analysis.phase import classify_phase, material_total, queens_present
+from mrblunder.analysis.phase import classify_phase, material_total, queens_present
 
 
 def test_starting_position_is_opening():

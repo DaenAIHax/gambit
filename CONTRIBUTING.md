@@ -1,11 +1,11 @@
-# Contributing to gambit
+# Contributing to Mr Blunder
 
 Thanks for considering a contribution. A few practical notes before you
 open a PR.
 
 ## License + relicensing (please read)
 
-gambit is licensed under [AGPLv3](LICENSE). By submitting a contribution
+Mr Blunder is licensed under [AGPLv3](LICENSE). By submitting a contribution
 (pull request, patch, or any code/text in this repository) you agree
 that:
 
@@ -33,10 +33,10 @@ runtime as a self-contained environment.
 
 ```bash
 nix develop                  # enter the dev shell
-.venv/bin/uvicorn gambit.main:app --reload --app-dir src --host 127.0.0.1 --port 8000
+.venv/bin/uvicorn mrblunder.main:app --reload --app-dir src --host 127.0.0.1 --port 8000
 ```
 
-If you don't have Nix and just want to try gambit, use the
+If you don't have Nix and just want to try Mr Blunder, use the
 [Docker quick-start](README.md#quick-start-docker) — it doesn't need
 this setup.
 
@@ -47,7 +47,7 @@ uv sync                      # or: pip install -e .
 # you'll need postgres, redis, stockfish installed yourself
 export DATABASE_URL=postgresql://...
 alembic upgrade head
-uvicorn gambit.main:app --reload --app-dir src
+uvicorn mrblunder.main:app --reload --app-dir src
 ```
 
 ## What's worth working on
@@ -57,7 +57,7 @@ uvicorn gambit.main:app --reload --app-dir src
   `scripts/install-engines.sh` once it exists) is the next big DX gap.
 - **Translations** — UI is mostly Italian today; English is the obvious
   next pass. Strings live in the HTML files under `frontend/`.
-- **Coach quality** — the LLM coach pipeline (`src/gambit/coach/`) is
+- **Coach quality** — the LLM coach pipeline (`src/mrblunder/coach/`) is
   where the real differentiation lives. Few-shot examples, better
   validators, new motif detectors all welcome.
 

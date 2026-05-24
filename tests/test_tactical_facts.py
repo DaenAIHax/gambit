@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import chess
 
-from gambit.analysis.tactical_facts import (
+from mrblunder.analysis.tactical_facts import (
     TacticalFacts,
     build_tactical_facts,
     detect_forks,

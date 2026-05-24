@@ -10,7 +10,7 @@ SAN move sequence to *play* a variation against the engine from the
 opening picker, so add the column and let the loader backfill it.
 
 `pgn` is nullable while old rows are migrated; the loader rewrites the
-table on `python -m gambit.openings`, after which every row has a value.
+table on `python -m mrblunder.openings`, after which every row has a value.
 """
 from typing import Sequence, Union
 

@@ -6,8 +6,8 @@ mate-in-N as `#K` / `#-K`); the parsers live in the two modules but
 should agree on the lexical layer.
 """
 
-from gambit.ingest.chesscom import _parse_eval_token as cc_parse
-from gambit.ingest.lichess_dump import _parse_eval_token as li_parse
+from mrblunder.ingest.chesscom import _parse_eval_token as cc_parse
+from mrblunder.ingest.lichess_dump import _parse_eval_token as li_parse
 
 
 def test_positive_centipawn():

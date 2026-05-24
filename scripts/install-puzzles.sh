@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Download the Lichess Puzzle Database and ingest it into Postgres.
 #
-# Intended to run *inside the gambit app container*:
+# Intended to run *inside the mrblunder app container*:
 #   docker compose exec app /app/scripts/install-puzzles.sh
 #
 # The dump is ~280MB compressed (~5M puzzles). On first run we fetch it
@@ -46,6 +46,6 @@ else
 fi
 
 echo "[install-puzzles] ingesting into Postgres (this can take a few minutes)..."
-python -m gambit.puzzles ingest
+python -m mrblunder.puzzles ingest
 
 echo "[install-puzzles] done. Visit /puzzles to start solving."

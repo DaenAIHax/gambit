@@ -1,4 +1,4 @@
-# gambit V1 image — Stockfish-only.
+# mrblunder V1 image — Stockfish-only.
 # Maia + Leela require lc0 + neural weights; we ship them as an opt-in
 # "engine pack" so the base image stays lean (~350 MB instead of ~2 GB).
 # See README.md "Engine pack" for the installer.
@@ -26,8 +26,8 @@ RUN apt-get update \
 WORKDIR /app
 
 # Copy everything that the wheel build needs BEFORE installing — hatchling
-# needs `src/gambit/` present to package the code. Otherwise `pip install .`
-# silently builds an empty wheel (the deps install fine but `import gambit`
+# needs `src/mrblunder/` present to package the code. Otherwise `pip install .`
+# silently builds an empty wheel (the deps install fine but `import mrblunder`
 # fails at runtime).
 COPY pyproject.toml ./
 COPY src ./src
@@ -50,4 +50,4 @@ RUN chmod +x /app/scripts/install-puzzles.sh
 EXPOSE 8000
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["uvicorn", "gambit.main:app", "--host", "0.0.0.0", "--port", "8000", "--app-dir", "src"]
+CMD ["uvicorn", "mrblunder.main:app", "--host", "0.0.0.0", "--port", "8000", "--app-dir", "src"]

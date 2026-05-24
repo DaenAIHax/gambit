@@ -1,5 +1,5 @@
 # Quick start:
-#   ./gambit.sh             # or:  docker compose up -d && open http://localhost:8000
+#   ./mrblunder.sh          # or:  docker compose up -d && open http://localhost:8000
 #
 # Three services:
 #   - db     Postgres for games, evaluations, profile aggregates
@@ -13,13 +13,13 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_DB: gambit
-      POSTGRES_USER: gambit
-      POSTGRES_PASSWORD: gambit
+      POSTGRES_DB: mrblunder
+      POSTGRES_USER: mrblunder
+      POSTGRES_PASSWORD: mrblunder
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U gambit -d gambit"]
+      test: ["CMD-SHELL", "pg_isready -U mrblunder -d mrblunder"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -34,11 +34,11 @@ services:
 
   app:
     build: .
-    image: gambit:latest
+    image: mrblunder:latest
     ports:
-      - "${GAMBIT_PORT:-8000}:8000"
+      - "${MRBLUNDER_PORT:-8000}:8000"
     environment:
-      DATABASE_URL: postgresql://gambit:gambit@db:5432/gambit
+      DATABASE_URL: postgresql://mrblunder:mrblunder@db:5432/mrblunder
       REDIS_URL: redis://redis:6379/0
       # Reach Ollama running on the host (Linux). On macOS/Windows
       # Docker Desktop, host.docker.internal is the right hostname.

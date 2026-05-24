@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entrypoint for the gambit Docker image. Two responsibilities:
+# Entrypoint for the mrblunder Docker image. Two responsibilities:
 #   1) Wait for Postgres to accept connections (compose's depends_on
 #      only waits for the container to start, not for the server to be
 #      ready, so the first migration call would otherwise race).

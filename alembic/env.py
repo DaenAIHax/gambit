@@ -4,9 +4,9 @@ from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 
-from gambit.config import settings
-from gambit.db import Base
-from gambit.db import models  # noqa: F401  -- ensure models register on metadata
+from mrblunder.config import settings
+from mrblunder.db import Base
+from mrblunder.db import models  # noqa: F401  -- ensure models register on metadata
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.sqlalchemy_url)

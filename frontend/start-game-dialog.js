@@ -78,7 +78,7 @@ async function applyEngineGating($engine, $hint, onChange) {
         $hint.style.display = '';
         $hint.innerHTML =
             `${missing.map(m => m === 'maia' ? 'Maia' : 'Leela').join(' / ')} not installed. ` +
-            `<a href="https://github.com/daenaihax/gambit#engine-pack" target="_blank" rel="noreferrer">How to enable them</a>.`;
+            `<a href="https://github.com/DaenAIHax/mrblunder#engine-pack" target="_blank" rel="noreferrer">How to enable them</a>.`;
     }
 }
 
@@ -192,7 +192,7 @@ export function openStartGameDialog(opts = {}) {
         $engine.addEventListener('change', updateEngineUI);
 
         // Disable opponent options whose engine isn't installed in this
-        // gambit instance (Maia/Leela are off in the lean Stockfish-only
+        // Mr Blunder instance (Maia/Leela are off in the lean Stockfish-only
         // Docker build until the user runs the engine-pack installer).
         const $hint = overlay.querySelector('.sgd-engine-hint');
         applyEngineGating($engine, $hint, () => {

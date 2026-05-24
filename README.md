@@ -1,6 +1,6 @@
-# gambit
+# Mr Blunder
 
-**Personal chess studio. Local-first. Open source. Your LLM coach, your API key, your data.**
+**Your local chess coach. Open source. Your LLM, your API key, your data.**
 
 Play against Stockfish (and optionally [Maia](https://maiachess.com) for human-like sparring). Get post-game review in natural language, grounded on Stockfish — never on the LLM's own chess "intuition". Explore variations on the review board. Track your performance over time. No accounts, no telemetry, no paywall — everything runs on your machine.
 
@@ -15,9 +15,9 @@ Built as the open alternative to [Take Take Take](https://taketaketake.chess) an
 The fastest path. Requires [Docker](https://docs.docker.com/get-docker/) (Desktop on Mac/Windows, `docker.io` + `docker-compose-plugin` on Linux).
 
 ```bash
-git clone https://github.com/daenaihax/gambit.git
-cd gambit
-./gambit.sh
+git clone https://github.com/DaenAIHax/mrblunder.git
+cd mrblunder
+./mrblunder.sh
 ```
 
 First build takes ~2 minutes (downloads Postgres, Redis, installs Python deps, installs Stockfish). Subsequent starts are ~5 seconds.
@@ -25,8 +25,8 @@ First build takes ~2 minutes (downloads Postgres, Redis, installs Python deps, i
 The launcher boots the app and opens `http://localhost:8000` in your browser.
 
 ```bash
-./gambit.sh stop    # tear down (your games persist)
-./gambit.sh reset   # tear down AND wipe DB volume
+./mrblunder.sh stop    # tear down (your games persist)
+./mrblunder.sh reset   # tear down AND wipe DB volume
 ```
 
 ### Configure the LLM coach
@@ -70,14 +70,14 @@ This downloads ~280 MB once, ingests into Postgres (~3 minutes), and persists in
 
 ## What makes the coach different
 
-Most LLM "chess coaches" just dump a position into a prompt and let the model wing it. Gambit's coach is engineered to *never* claim something the engine didn't say. Four-layer defense:
+Most LLM "chess coaches" just dump a position into a prompt and let the model wing it. Mr Blunder's coach is engineered to *never* claim something the engine didn't say. Four-layer defense:
 
 1. **Tactical pre-compute** — Forks/pins/hanging pieces are detected by deterministic code on each position. The prompt receives "Nd6 forks Qf7 + Ke8" as text, not a board the LLM has to "see".
 2. **Maia-as-judge** — The model gets the top human moves at your rating bucket alongside the engine's best, so explanations are calibrated ("plausible for a 1500 but loses an exchange to Bxh7+").
 3. **Validator + retry** — The post-game review is parsed for SAN tokens; if it cites moves that aren't in the analysis, it's re-prompted with the actual move list.
 4. **Routing** — Cheap model (Haiku) for in-game hints, strong model (Sonnet 4.6) for the post-game review. The cost difference is ~3¢ per analyzed game.
 
-If you want to replicate this in your own LLM chess tool, the entire pipeline lives in `src/gambit/coach/`. All open.
+If you want to replicate this in your own LLM chess tool, the entire pipeline lives in `src/mrblunder/coach/`. All open.
 
 ---
 
@@ -89,7 +89,7 @@ Maia (the human-style neural opponent) and Leela require `lc0` + neural weights.
 
 ```bash
 # Coming in v0.2
-docker exec gambit-app /app/scripts/install-engines.sh
+docker exec mrblunder-app /app/scripts/install-engines.sh
 ```
 
 In the meantime, the New Game dialog shows them as "non installato" with a link back here. If you want them today, use the [developer setup](#developer-setup-nix) below — Nix handles all of this automatically.
@@ -101,10 +101,10 @@ In the meantime, the New Game dialog shows them as "non installato" with a link 
 This is what the maintainer uses. Installs Postgres, Redis, Stockfish, lc0, Maia/Leela weights, and the Python runtime in a hermetic shell.
 
 ```bash
-git clone https://github.com/daenaihax/gambit.git
-cd gambit
+git clone https://github.com/DaenAIHax/mrblunder.git
+cd mrblunder
 nix develop
-.venv/bin/uvicorn gambit.main:app --reload --app-dir src --host 127.0.0.1 --port 8000
+.venv/bin/uvicorn mrblunder.main:app --reload --app-dir src --host 127.0.0.1 --port 8000
 ```
 
 For non-Nix dev install, see `CONTRIBUTING.md`.
@@ -123,7 +123,7 @@ For non-Nix dev install, see `CONTRIBUTING.md`.
 
 ## License
 
-[AGPLv3](LICENSE). If you fork gambit and run it as a hosted service, you must publish your modifications. This is intentional — the goal is to keep the open ecosystem open. See `CONTRIBUTING.md` for contributor terms.
+[AGPLv3](LICENSE). If you fork Mr Blunder and run it as a hosted service, you must publish your modifications. This is intentional — the goal is to keep the open ecosystem open. See `CONTRIBUTING.md` for contributor terms.
 
 ---
 

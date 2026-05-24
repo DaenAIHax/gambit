@@ -1,4 +1,4 @@
-from gambit.analysis.post_game import _cp_loss
+from mrblunder.analysis.post_game import _cp_loss
 
 
 def test_no_loss_when_player_played_best():

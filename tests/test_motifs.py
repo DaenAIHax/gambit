@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import chess
 
-from gambit.analysis.motifs import detect_motifs, format_motifs_line
+from mrblunder.analysis.motifs import detect_motifs, format_motifs_line
 
 
 def _detect(fen: str) -> list[str]:

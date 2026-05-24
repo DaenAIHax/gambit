@@ -1,4 +1,4 @@
-from gambit.profile.elo_estimate import BandStat, _band_midpoint, _interpolate
+from mrblunder.profile.elo_estimate import BandStat, _band_midpoint, _interpolate
 
 
 def test_band_midpoint_under():

@@ -89,7 +89,7 @@ function renderRows() {
         tr.innerHTML = `
             <td class="select-cell"><input type="checkbox" class="row-select" data-game-id="${r.id}" aria-label="Select" ${checked}></td>
             <td class="num date">${fmtDate(r.played_at)}</td>
-            <td class="num date muted small" title="When you uploaded this into gambit">${fmtDate(r.created_at)}</td>
+            <td class="num date muted small" title="When you uploaded this into Mr Blunder">${fmtDate(r.created_at)}</td>
             <td>${r.user_color === 'w' ? '♔ White' : '♚ Black'}</td>
             <td>${r.opponent_type || '—'}</td>
             <td class="num">${r.opponent_strength ?? '—'}</td>

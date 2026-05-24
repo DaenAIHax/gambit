@@ -47,7 +47,7 @@ const PIECE_SETS = [
 ];
 
 const DEFAULT_SET = 'maestro';
-const LS_KEY = 'gambit.pieceSet';
+const LS_KEY = 'mrblunder.pieceSet';
 
 function getCurrent() {
   return localStorage.getItem(LS_KEY) || DEFAULT_SET;
@@ -71,7 +71,7 @@ window.gambitPieceSets = { PIECE_SETS, getCurrent, setCurrent, DEFAULT_SET };
 // so we keep this list loose.
 const ANALYSIS_PRESETS = ['quick', 'balanced', 'deep'];
 const DEFAULT_PRESET = 'balanced';
-const PRESET_LS_KEY = 'gambit.analysisPreset';
+const PRESET_LS_KEY = 'mrblunder.analysisPreset';
 
 function getAnalysisPreset() {
   const v = localStorage.getItem(PRESET_LS_KEY);

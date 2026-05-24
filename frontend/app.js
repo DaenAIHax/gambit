@@ -688,20 +688,20 @@ function refreshEngineUI() {
     stockfishRow.classList.toggle('hidden', engine !== 'stockfish');
     maiaRow.classList.toggle('hidden', engine !== 'maia');
     leelaRow.classList.toggle('hidden', engine !== 'leela');
-    localStorage.setItem('gambit.engine', engine);
+    localStorage.setItem('mrblunder.engine', engine);
 }
-const savedEngine = localStorage.getItem('gambit.engine') || 'stockfish';
+const savedEngine = localStorage.getItem('mrblunder.engine') || 'stockfish';
 const savedEngineRadio = document.querySelector(`input[name="engine"][value="${savedEngine}"]`);
 if (savedEngineRadio) savedEngineRadio.checked = true;
-const savedMaia = localStorage.getItem('gambit.maia_rating');
+const savedMaia = localStorage.getItem('mrblunder.maia_rating');
 if (savedMaia) maiaRating.value = savedMaia;
-maiaRating.addEventListener('change', () => localStorage.setItem('gambit.maia_rating', maiaRating.value));
-const savedLeelaTier = localStorage.getItem('gambit.leela_tier');
+maiaRating.addEventListener('change', () => localStorage.setItem('mrblunder.maia_rating', maiaRating.value));
+const savedLeelaTier = localStorage.getItem('mrblunder.leela_tier');
 if (savedLeelaTier) leelaTier.value = savedLeelaTier;
-leelaTier.addEventListener('change', () => localStorage.setItem('gambit.leela_tier', leelaTier.value));
-const savedLeelaTime = localStorage.getItem('gambit.leela_move_time');
+leelaTier.addEventListener('change', () => localStorage.setItem('mrblunder.leela_tier', leelaTier.value));
+const savedLeelaTime = localStorage.getItem('mrblunder.leela_move_time');
 if (savedLeelaTime) leelaMoveTime.value = savedLeelaTime;
-leelaMoveTime.addEventListener('change', () => localStorage.setItem('gambit.leela_move_time', leelaMoveTime.value));
+leelaMoveTime.addEventListener('change', () => localStorage.setItem('mrblunder.leela_move_time', leelaMoveTime.value));
 document.querySelectorAll('input[name="engine"]').forEach(r => r.addEventListener('change', refreshEngineUI));
 refreshEngineUI();
 
@@ -744,7 +744,7 @@ refreshEngineUI();
                 hint.style.cssText = 'font-size:0.72rem;color:var(--muted);padding:0.2rem 0;';
                 hint.innerHTML =
                     `${missing.map(m => m[0].toUpperCase() + m.slice(1)).join(' / ')} not installed. ` +
-                    `<a href="https://github.com/daenaihax/gambit#engine-pack" target="_blank" rel="noreferrer" style="color:var(--accent);text-decoration:none;">How to enable them</a>`;
+                    `<a href="https://github.com/DaenAIHax/mrblunder#engine-pack" target="_blank" rel="noreferrer" style="color:var(--accent);text-decoration:none;">How to enable them</a>`;
                 engineRow.insertAdjacentElement('afterend', hint);
             }
         }
@@ -763,18 +763,18 @@ function refreshStrengthUI() {
     strengthSlider.disabled = strengthFull.checked;
 }
 
-const savedStrength = localStorage.getItem('gambit.strength');
+const savedStrength = localStorage.getItem('mrblunder.strength');
 if (savedStrength) strengthSlider.value = savedStrength;
-const savedFull = localStorage.getItem('gambit.strength_full') === '1';
+const savedFull = localStorage.getItem('mrblunder.strength_full') === '1';
 strengthFull.checked = savedFull;
 refreshStrengthUI();
 
 strengthSlider.addEventListener('input', () => {
-    localStorage.setItem('gambit.strength', strengthSlider.value);
+    localStorage.setItem('mrblunder.strength', strengthSlider.value);
     refreshStrengthUI();
 });
 strengthFull.addEventListener('change', () => {
-    localStorage.setItem('gambit.strength_full', strengthFull.checked ? '1' : '0');
+    localStorage.setItem('mrblunder.strength_full', strengthFull.checked ? '1' : '0');
     refreshStrengthUI();
 });
 

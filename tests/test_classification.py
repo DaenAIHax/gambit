@@ -1,4 +1,4 @@
-from gambit.analysis.classification import classify_cp_loss
+from mrblunder.analysis.classification import classify_cp_loss
 
 
 def test_zero_loss_is_best():
