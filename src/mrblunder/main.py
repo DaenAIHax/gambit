@@ -34,16 +34,34 @@ from mrblunder.api.openings import router as openings_router
 from mrblunder.api.packs import router as packs_router
 from mrblunder.api.profile import router as profile_router
 from mrblunder.api.puzzles import router as puzzles_router
+from mrblunder.api.search import router as search_router
 from mrblunder.api.training import router as training_router
 from mrblunder.coach import OllamaClient, make_llm_client
 from mrblunder.config import settings
 from mrblunder.db import SessionLocal
+from mrblunder.db.bootstrap import ensure_schema
 from mrblunder.db.models import AppSetting
 from mrblunder.orchestrator import session as session_module
 
 logger = logging.getLogger(__name__)
 
-FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+def _resolve_frontend_dir() -> Path:
+    """Find the static frontend tree.
+
+    Two layouts: dev (source checkout) puts files at `<repo>/frontend`;
+    the PyInstaller bundle re-extracts them under `sys._MEIPASS/frontend`.
+    `mrblunder.desktop.paths.frontend_dir` handles both cases without
+    pulling in pywebview, so we can use it here even from the Docker
+    image (where pywebview isn't installed).
+    """
+    try:
+        from mrblunder.desktop.paths import frontend_dir
+        return frontend_dir()
+    except Exception:
+        return Path(__file__).resolve().parents[2] / "frontend"
+
+
+FRONTEND_DIR = _resolve_frontend_dir()
 
 
 def _wire_llm() -> None:
@@ -105,6 +123,10 @@ def _wire_llm() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Bring SQLite installs up to schema on first boot. Postgres
+    # installs are already migrated by the Docker entrypoint and this
+    # call is a no-op for them.
+    ensure_schema()
     _wire_llm()
     yield
     session_module.shutdown_all()
@@ -123,6 +145,7 @@ app.include_router(openings_router, prefix="/api/openings", tags=["openings"])
 app.include_router(collections_router, prefix="/api/collections", tags=["collections"])
 app.include_router(packs_router, prefix="/api/packs", tags=["packs"])
 app.include_router(analysis_router, prefix="/api/analysis", tags=["analysis"])
+app.include_router(search_router, prefix="/api/search", tags=["search"])
 
 
 @app.get("/", include_in_schema=False)
@@ -168,6 +191,11 @@ def settings_page() -> FileResponse:
 @app.get("/openings", include_in_schema=False)
 def openings_page() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "openings.html")
+
+
+@app.get("/search", include_in_schema=False)
+def search_page() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "search.html")
 
 
 app.mount("/static", NoCacheStaticFiles(directory=FRONTEND_DIR), name="static")

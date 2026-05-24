@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Mr Blunder · search</title>
+    <link rel="stylesheet" href="https://unpkg.com/chessground@9.0.4/assets/chessground.base.css">
+    <link rel="stylesheet" href="/static/board.css">
+    <link rel="stylesheet" href="/static/pieces.css">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/settings.js" defer></script>
+    <style>
+        .search-layout {
+            display: grid;
+            grid-template-columns: minmax(280px, 380px) 1fr;
+            gap: 1.2rem;
+            align-items: start;
+        }
+        .search-board-col { display: flex; flex-direction: column; gap: 0.7rem; }
+        .search-board-actions {
+            display: flex; flex-wrap: wrap; gap: 0.4rem;
+        }
+        .search-board-actions button {
+            flex: 1; min-width: 80px;
+            padding: 0.4rem 0.6rem; font: inherit; font-size: 0.82rem; font-weight: 600;
+            border-radius: 5px; cursor: pointer;
+            border: 1px solid #2a2d32; background: rgba(255,255,255,0.04); color: #c8cdd4;
+        }
+        .search-board-actions button:hover { background: rgba(255,255,255,0.08); }
+        .search-fen-line {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.72rem; color: #9aa4b1;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid #2a2d32; border-radius: 5px;
+            padding: 0.4rem 0.55rem;
+            word-break: break-all;
+        }
+        .filters-card {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid #2a2d32; border-radius: 8px;
+            padding: 0.9rem 1rem;
+            display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem 1rem;
+        }
+        .filters-card .full { grid-column: 1 / -1; }
+        .filters-card label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: #9aa4b1; }
+        .filters-card select, .filters-card input[type="text"], .filters-card input[type="date"] {
+            font: inherit; font-size: 0.85rem;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid #2a2d32; border-radius: 5px;
+            padding: 0.35rem 0.5rem; color: #f0f3f7;
+        }
+        .filters-card button.search-go {
+            grid-column: 1 / -1;
+            padding: 0.6rem 0.8rem;
+            font: inherit; font-size: 0.9rem; font-weight: 600;
+            border-radius: 6px; cursor: pointer;
+            color: #f0f3f7;
+            background: linear-gradient(180deg, #5689c9 0%, #3f6fae 100%);
+            border: 1px solid #6c9ee0;
+        }
+        .filters-card button.search-go:hover { filter: brightness(1.12); }
+        .filters-card button.search-go:disabled { opacity: 0.6; cursor: progress; }
+        .results-meta {
+            font-size: 0.82rem; color: #9aa4b1;
+            margin: 0.6rem 0 0.4rem 0;
+        }
+        .results-table {
+            width: 100%; border-collapse: collapse; font-size: 0.85rem;
+        }
+        .results-table th, .results-table td {
+            text-align: left; padding: 0.4rem 0.55rem;
+            border-bottom: 1px solid #1f2126;
+        }
+        .results-table th {
+            font-weight: 600; color: #9aa4b1;
+            background: rgba(255,255,255,0.02);
+        }
+        .results-table tr:hover td { background: rgba(255,255,255,0.03); }
+        .results-table a.game-link {
+            color: #b0d2ff; text-decoration: none;
+        }
+        .results-table a.game-link:hover { text-decoration: underline; }
+        .res-empty {
+            padding: 1.2rem; text-align: center; color: #9aa4b1;
+            background: rgba(255,255,255,0.02);
+            border: 1px dashed #2a2d32; border-radius: 8px;
+        }
+        .res-color-w { color: #e6e9ee; }
+        .res-color-b { color: #8a8f96; }
+        .res-result { font-weight: 600; }
+        .res-result.win { color: #62d29a; }
+        .res-result.loss { color: #e07b7b; }
+        .res-result.draw { color: #c7b073; }
+    </style>
+</head>
+<body>
+    <div class="review-page">
+        <header class="profile-header review-header">
+            <a href="/" class="back-link">← back to play</a>
+            <h1>Search positions</h1>
+            <nav class="page-tabs">
+                <a href="/profile">By opening</a>
+                <a href="/games">All games</a>
+                <a href="/explore">Explore</a>
+                <a href="/search" class="active">Search</a>
+                <a href="/train">Train</a>
+                <a href="/puzzles">Puzzles</a>
+                <a href="/openings">Openings</a>
+                <a href="/settings">Settings</a>
+            </nav>
+            <div class="review-meta">find every game where a position appeared</div>
+        </header>
+
+        <div class="search-layout">
+            <div class="search-board-col">
+                <div id="board" class="cg-wrap"></div>
+                <div class="search-board-actions">
+                    <button id="btn-from-fen">Paste FEN…</button>
+                    <button id="btn-start-pos">Starting pos</button>
+                    <button id="btn-flip">Flip</button>
+                </div>
+                <div id="fen-line" class="search-fen-line">—</div>
+            </div>
+            <div>
+                <div class="filters-card">
+                    <label>Game kind
+                        <select id="f-kind">
+                            <option value="">any</option>
+                            <option value="played">played by me</option>
+                            <option value="study">study material</option>
+                        </select>
+                    </label>
+                    <label>My color
+                        <select id="f-color">
+                            <option value="">any</option>
+                            <option value="w">white</option>
+                            <option value="b">black</option>
+                        </select>
+                    </label>
+                    <label>Result
+                        <select id="f-result">
+                            <option value="">any</option>
+                            <option value="1-0">1–0</option>
+                            <option value="0-1">0–1</option>
+                            <option value="1/2">½–½</option>
+                        </select>
+                    </label>
+                    <label>ECO prefix
+                        <input id="f-eco" type="text" maxlength="3" placeholder="e.g. B or B22">
+                    </label>
+                    <label>From date
+                        <input id="f-from" type="date">
+                    </label>
+                    <label>To date
+                        <input id="f-to" type="date">
+                    </label>
+                    <button id="btn-search" class="search-go" type="button">Search</button>
+                </div>
+                <div id="results-meta" class="results-meta"></div>
+                <div id="results-wrap"></div>
+            </div>
+        </div>
+    </div>
+    <script type="module" src="/static/search.js"></script>
+</body>
+</html>

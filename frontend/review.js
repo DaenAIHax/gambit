@@ -5,6 +5,11 @@ import { openStartGameDialog, normalizeOpponent } from '/static/start-game-dialo
 let game = null;
 let cg = null;
 let currentPly = 0; // 0 = starting position; 1 = after move 1; etc.
+// Annotated tree from /api/games/{id}/pgn-tree — { mainline:[], variations:[] }.
+// Mainline entries carry { ply, san, nags, comment }; variations carry
+// { id, after_ply, moves[] }. Used to overlay NAG glyphs / comment markers
+// on the moves list and render saved variations underneath.
+let pgnTree = null;
 
 // branchState lets you "explore" a multipv variation without leaving the review.
 // shape:
@@ -294,9 +299,31 @@ function renderHeader() {
         `${date} · You ${youRated} vs ${opp} · ${result}${tc ? ' · ' + tc : ''}`;
 }
 
+// Map move-quality NAG codes to their printable glyphs (PGN standard).
+const NAG_GLYPHS = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!' };
+
+function nagGlyphsFor(nags) {
+    if (!nags || !nags.length) return '';
+    return nags.map(n => NAG_GLYPHS[n] || '').join('');
+}
+
+function annotationByPly() {
+    // Build a ply→{nags, comment} map from pgnTree.mainline for fast lookup
+    // inside renderMoves. Returns an empty Map when the tree isn't loaded.
+    const m = new Map();
+    if (!pgnTree || !pgnTree.mainline) return m;
+    for (const node of pgnTree.mainline) {
+        if (node.nags && node.nags.length || node.comment) {
+            m.set(node.ply, { nags: node.nags || [], comment: node.comment || null });
+        }
+    }
+    return m;
+}
+
 function renderMoves() {
     const ol = document.getElementById('moves-list');
     ol.innerHTML = '';
+    const ann = annotationByPly();
     let userBest = 0, userInacc = 0, userMist = 0, userBlund = 0;
     for (const m of game.moves) {
         const li = document.createElement('li');
@@ -305,12 +332,22 @@ function renderMoves() {
         const cls = m.classification ? `cls-${m.classification}` : '';
         const dot = m.side === 'w' ? '.' : '...';
         const cpl = m.centipawn_loss != null ? `−${m.centipawn_loss}` : '';
+        const a = ann.get(m.ply);
+        const nagHtml = a && a.nags.length
+            ? `<span class="move-nag">${nagGlyphsFor(a.nags)}</span>` : '';
+        const cmtHtml = a && a.comment
+            ? `<span class="move-comment" title="${a.comment.replace(/"/g, '&quot;')}">💬</span>` : '';
         li.innerHTML = `
             <span class="ply-num">${m.move_number}${dot}</span>
-            <span class="move-label ${cls}">${m.san || '?'}</span>
+            <span class="move-label ${cls}">${m.san || '?'}${nagHtml}</span>
             <span class="cpl">${cpl}</span>
+            ${cmtHtml}
         `;
         li.addEventListener('click', () => goTo(m.ply));
+        li.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            openAnnotationMenu(li, m.ply, a);
+        });
         ol.appendChild(li);
 
         if (m.by_user) {
@@ -322,6 +359,268 @@ function renderMoves() {
     }
     document.getElementById('moves-summary').textContent =
         `${game.moves.length} moves · you: ${userBest} best · ${userInacc} inacc · ${userMist} mistake · ${userBlund} blunder`;
+
+    renderVariationsList();
+}
+
+function renderVariationsList() {
+    const ol = document.getElementById('moves-list');
+    if (!pgnTree || !pgnTree.variations || !pgnTree.variations.length) return;
+    const wrap = document.createElement('li');
+    wrap.className = 'variations-section';
+    wrap.innerHTML = `<div class="variations-header">Variations (${pgnTree.variations.length})</div>`;
+    for (const v of pgnTree.variations) {
+        const moves = v.moves.map(mv => {
+            const dot = mv.side === 'w' ? '.' : '...';
+            const num = mv.side === 'w' ? `${mv.move_number}.` : `${mv.move_number}…`;
+            const nag = mv.nags && mv.nags.length ? NAG_GLYPHS[mv.nags[0]] || '' : '';
+            return `<span class="var-move">${num}${mv.san}${nag}</span>`;
+        }).join(' ');
+        const afterMove = game.moves[v.after_ply - 1];
+        const departLabel = afterMove
+            ? `from ${afterMove.move_number}${afterMove.side === 'w' ? '.' : '...'} ${afterMove.san}`
+            : (v.after_ply === 0 ? 'from start' : `from ply ${v.after_ply}`);
+        const firstComment = v.moves[0] && v.moves[0].comment
+            ? ` <span class="var-comment">— ${v.moves[0].comment}</span>` : '';
+        const block = document.createElement('div');
+        block.className = 'variation-block';
+        block.dataset.varId = v.id;
+        block.innerHTML = `
+            <div class="variation-meta">↳ ${departLabel}${firstComment}
+                <button class="variation-del" title="Delete this variation">✕</button>
+            </div>
+            <div class="variation-moves">${moves}</div>
+        `;
+        block.querySelector('.variation-del').addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteVariationApi(v.id);
+        });
+        wrap.appendChild(block);
+    }
+    ol.appendChild(wrap);
+}
+
+// ---------- Annotation context menu ----------
+
+let activeMenu = null;
+
+function closeAnnotationMenu() {
+    if (activeMenu) {
+        activeMenu.remove();
+        activeMenu = null;
+        document.removeEventListener('click', _onDocClickCloseMenu, true);
+    }
+}
+
+function _onDocClickCloseMenu(e) {
+    if (activeMenu && !activeMenu.contains(e.target)) closeAnnotationMenu();
+}
+
+function openAnnotationMenu(anchorEl, ply, currentAnn) {
+    closeAnnotationMenu();
+    ensureAnnotationMenuStyle();
+    const currentNag = currentAnn && currentAnn.nags && currentAnn.nags[0];
+    const currentComment = (currentAnn && currentAnn.comment) || '';
+    const menu = document.createElement('div');
+    menu.className = 'annotation-menu';
+    menu.innerHTML = `
+        <div class="annotation-menu-title">Annotate move ${ply}</div>
+        <div class="annotation-nag-row">
+            ${[3, 1, 5, 6, 2, 4].map(n => {
+                const active = n === currentNag ? ' active' : '';
+                return `<button class="nag-btn${active}" data-nag="${n}" title="${NAG_GLYPHS[n]}">${NAG_GLYPHS[n]}</button>`;
+            }).join('')}
+            <button class="nag-btn nag-clear" data-nag="0" title="Clear NAG">✕</button>
+        </div>
+        <textarea class="annotation-comment" placeholder="Comment (optional)" rows="3">${currentComment.replace(/</g, '&lt;')}</textarea>
+        <div class="annotation-menu-actions">
+            <button class="annotation-cancel">Cancel</button>
+            <button class="annotation-save primary">Save</button>
+        </div>
+    `;
+    document.body.appendChild(menu);
+    activeMenu = menu;
+
+    // position near the anchor
+    const rect = anchorEl.getBoundingClientRect();
+    const top = Math.min(window.innerHeight - 220, rect.bottom + 4);
+    const left = Math.min(window.innerWidth - 280, rect.left);
+    menu.style.top = `${top + window.scrollY}px`;
+    menu.style.left = `${left + window.scrollX}px`;
+
+    let pendingNag = currentNag != null ? currentNag : null;
+    menu.querySelectorAll('.nag-btn').forEach(b => {
+        b.addEventListener('click', () => {
+            const n = parseInt(b.dataset.nag, 10);
+            pendingNag = n;
+            menu.querySelectorAll('.nag-btn').forEach(x => x.classList.toggle('active', parseInt(x.dataset.nag, 10) === n));
+        });
+    });
+    menu.querySelector('.annotation-cancel').addEventListener('click', closeAnnotationMenu);
+    menu.querySelector('.annotation-save').addEventListener('click', async () => {
+        const newComment = menu.querySelector('.annotation-comment').value;
+        await saveAnnotation(ply, pendingNag, newComment);
+        closeAnnotationMenu();
+    });
+
+    // Defer the click-outside listener so this click doesn't immediately close us.
+    setTimeout(() => document.addEventListener('click', _onDocClickCloseMenu, true), 0);
+}
+
+function ensureAnnotationMenuStyle() {
+    if (document.getElementById('annotation-menu-style')) return;
+    const style = document.createElement('style');
+    style.id = 'annotation-menu-style';
+    style.textContent = `
+        .annotation-menu {
+            position: absolute;
+            z-index: 200;
+            background: #1e2025;
+            border: 1px solid #2a2d32;
+            border-radius: 7px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+            padding: 0.7rem;
+            min-width: 250px;
+            display: flex; flex-direction: column; gap: 0.5rem;
+        }
+        .annotation-menu-title { font-size: 0.8rem; color: #9aa4b1; }
+        .annotation-nag-row { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+        .nag-btn {
+            min-width: 38px; padding: 0.35rem 0.5rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-weight: 600; font-size: 0.95rem;
+            color: #e0e3e7; background: rgba(255,255,255,0.05);
+            border: 1px solid #2a2d32; border-radius: 4px; cursor: pointer;
+        }
+        .nag-btn:hover { background: rgba(255,255,255,0.1); }
+        .nag-btn.active { background: rgba(108,158,224,0.25); border-color: #6c9ee0; color: #f0f3f7; }
+        .nag-btn.nag-clear { color: #9aa4b1; }
+        .annotation-comment {
+            font: inherit; font-size: 0.85rem;
+            background: rgba(255,255,255,0.04); color: #f0f3f7;
+            border: 1px solid #2a2d32; border-radius: 5px;
+            padding: 0.4rem 0.5rem; resize: vertical; min-height: 60px;
+        }
+        .annotation-menu-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
+        .annotation-menu-actions button {
+            padding: 0.35rem 0.7rem;
+            font: inherit; font-size: 0.82rem; font-weight: 600;
+            border-radius: 5px; cursor: pointer;
+            border: 1px solid #2a2d32; background: rgba(255,255,255,0.04); color: #c8cdd4;
+        }
+        .annotation-menu-actions .primary {
+            color: #f0f3f7;
+            background: linear-gradient(180deg, #5689c9 0%, #3f6fae 100%);
+            border-color: #6c9ee0;
+        }
+        .move-nag {
+            color: #f5cf5e; font-weight: 700; margin-left: 0.15rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+        .move-comment { margin-left: 0.25rem; cursor: help; opacity: 0.85; }
+        .variations-section {
+            list-style: none; margin-top: 0.7rem; padding-top: 0.5rem;
+            border-top: 1px dashed #2a2d32;
+        }
+        .variations-header { font-size: 0.78rem; color: #9aa4b1; padding: 0.15rem 0.3rem 0.35rem; }
+        .variation-block {
+            background: rgba(255,255,255,0.03);
+            border-left: 2px solid #5689c9;
+            padding: 0.4rem 0.55rem; margin: 0.25rem 0;
+            border-radius: 0 4px 4px 0;
+        }
+        .variation-meta { font-size: 0.74rem; color: #9aa4b1; display: flex; align-items: center; gap: 0.4rem; }
+        .variation-meta .variation-del {
+            margin-left: auto;
+            background: transparent; border: none;
+            color: #6f747c; cursor: pointer; font-size: 0.85rem;
+            padding: 0 0.25rem;
+        }
+        .variation-meta .variation-del:hover { color: #e07b7b; }
+        .variation-comment { color: #c8cdd4; font-style: italic; }
+        .variation-moves {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.82rem; color: #c8cdd4; margin-top: 0.2rem;
+        }
+        .var-move { display: inline-block; margin-right: 0.4rem; }
+        .branch-save-btn {
+            margin-left: 0.5rem;
+            padding: 0.2rem 0.55rem;
+            font: inherit; font-size: 0.78rem; font-weight: 600;
+            background: rgba(108,158,224,0.2);
+            color: #b0d2ff;
+            border: 1px solid rgba(108,158,224,0.5);
+            border-radius: 4px; cursor: pointer;
+        }
+        .branch-save-btn:hover { background: rgba(108,158,224,0.35); }
+        .branch-save-btn:disabled { opacity: 0.55; cursor: progress; }
+    `;
+    document.head.appendChild(style);
+}
+
+async function saveAnnotation(ply, nag, comment) {
+    if (!game) return;
+    const body = {};
+    if (nag !== null && nag !== undefined) body.nag = nag;
+    if (comment !== null && comment !== undefined) body.comment = comment;
+    try {
+        const r = await fetch(`/api/games/${game.id}/annotations/${ply}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (!r.ok) {
+            const txt = await r.text();
+            alert(`Could not save annotation: ${txt}`);
+            return;
+        }
+        pgnTree = await r.json();
+        renderMoves();
+    } catch (err) {
+        alert(`Error: ${err.message}`);
+    }
+}
+
+async function deleteVariationApi(varId) {
+    if (!game) return;
+    if (!confirm('Delete this variation?')) return;
+    try {
+        const r = await fetch(`/api/games/${game.id}/variations/${varId}`, {
+            method: 'DELETE',
+        });
+        if (!r.ok) {
+            alert(`Could not delete: ${await r.text()}`);
+            return;
+        }
+        await refreshPgnTree();
+    } catch (err) {
+        alert(`Error: ${err.message}`);
+    }
+}
+
+async function saveBranchAsVariation() {
+    if (!branchState || !game) return;
+    const ucis = branchState.plies.map(p => p.uci);
+    const comment = prompt('Optional comment for this variation', '');
+    try {
+        const r = await fetch(`/api/games/${game.id}/variations`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                after_ply: branchState.startPly - 1,
+                moves_uci: ucis,
+                comment: comment || null,
+            }),
+        });
+        if (!r.ok) {
+            alert(`Could not save variation: ${await r.text()}`);
+            return;
+        }
+        exitBranch();
+        await refreshPgnTree();
+    } catch (err) {
+        alert(`Error: ${err.message}`);
+    }
 }
 
 function goTo(ply) {
@@ -679,12 +978,19 @@ function renderBranchBanner() {
         <span class="branch-moves">${pliesHtml}</span>
         <button id="btn-branch-prev" title="Prev (←)">◀</button>
         <button id="btn-branch-next" title="Next (→)">▶</button>
+        <button id="btn-branch-save" class="branch-save-btn" title="Save as variation">Save variation</button>
         <button id="btn-return" class="btn-return" title="Esc">return to game</button>
     `;
 
     document.getElementById('btn-return').addEventListener('click', exitBranch);
     document.getElementById('btn-branch-prev').addEventListener('click', () => goToBranch(branchState.position - 1));
     document.getElementById('btn-branch-next').addEventListener('click', () => goToBranch(branchState.position + 1));
+    document.getElementById('btn-branch-save').addEventListener('click', () => {
+        const btn = document.getElementById('btn-branch-save');
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+        saveBranchAsVariation();
+    });
     banner.querySelectorAll('.branch-ply').forEach(el => {
         el.addEventListener('click', () => goToBranch(parseInt(el.dataset.idx, 10)));
     });
@@ -971,9 +1277,14 @@ function fitBoard() {
 async function load() {
     const id = window.location.pathname.split('/').filter(Boolean).pop();
     try {
-        const res = await fetch(`/api/games/${id}/full`);
-        if (!res.ok) throw new Error(await res.text());
-        game = await res.json();
+        const [resFull, resTree] = await Promise.all([
+            fetch(`/api/games/${id}/full`),
+            fetch(`/api/games/${id}/pgn-tree`),
+        ]);
+        if (!resFull.ok) throw new Error(await resFull.text());
+        game = await resFull.json();
+        // pgn-tree may fail on malformed PGNs; degrade gracefully.
+        pgnTree = resTree.ok ? await resTree.json() : { mainline: [], variations: [] };
         renderHeader();
         cg = Chessground(document.getElementById('board'), {
             fen: game.starting_fen,
@@ -981,6 +1292,7 @@ async function load() {
             viewOnly: true,
             animation: { enabled: true, duration: 200 },
         });
+        ensureAnnotationMenuStyle();
         renderMoves();
         renderStats();
         renderEvalGraph();
@@ -1086,6 +1398,16 @@ async function refreshGameData(id) {
     renderEvalGraph();
     renderDetail();
     updateEvalBar();
+}
+
+async function refreshPgnTree() {
+    if (!game) return;
+    try {
+        const r = await fetch(`/api/games/${game.id}/pgn-tree`);
+        if (!r.ok) return;
+        pgnTree = await r.json();
+        renderMoves();
+    } catch (_) { /* keep current tree */ }
 }
 
 async function ensureAnalyzed(id) {

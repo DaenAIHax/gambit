@@ -4,7 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session as DbSession
 
 from mrblunder.db import SessionLocal
@@ -286,8 +286,13 @@ def replay_catalog(
         raise HTTPException(400, f"limit must be 1..{CATALOG_MAX_LIMIT}")
     classes = classifications or list(DEFAULT_CLASSIFICATIONS)
 
+    # Two-query pattern instead of a Postgres `array_agg` subquery:
+    # first fetch the mistake rows, then fetch each game's move prefix
+    # in one batch. Keeps the SQL portable across Postgres and SQLite
+    # (no `array_agg`, no `= ANY(:array)`, no `::cast`).
     sql = """
-        SELECT p_after.game_id::text AS game_id,
+        SELECT CAST(p_after.game_id AS TEXT) AS game_id,
+               p_after.id AS p_after_id,
                p_after.move_number AS move_number,
                CASE WHEN p_after.side_to_move = 'w' THEN 'b' ELSE 'w' END AS side,
                p_after.move_san AS san,
@@ -298,27 +303,21 @@ def replay_catalog(
                g.played_at AS played_at,
                g.opponent_type AS opponent_type,
                g.opponent_strength AS opponent_strength,
-               g.user_color AS user_color,
-               (
-                   SELECT COALESCE(array_agg(p.move_uci ORDER BY p.id ASC), ARRAY[]::text[])
-                   FROM positions p
-                   WHERE p.game_id = p_after.game_id
-                     AND p.id < p_after.id
-                     AND p.move_uci IS NOT NULL
-               ) AS uci_prefix
+               g.user_color AS user_color
         FROM move_features mf
         JOIN positions p_after ON p_after.id = mf.position_id
         JOIN games g ON g.id = p_after.game_id
         WHERE p_after.move_uci IS NOT NULL
           AND p_after.side_to_move <> g.user_color
-          AND mf.classification = ANY(:classes)
-          AND (CAST(:eco AS text) IS NULL OR g.eco_code = :eco)
-          AND (CAST(:phase AS text) IS NULL OR mf.phase = :phase)
+          AND mf.classification IN :classes
+          AND (CAST(:eco AS TEXT) IS NULL OR g.eco_code = :eco)
+          AND (CAST(:phase AS TEXT) IS NULL OR mf.phase = :phase)
         ORDER BY g.played_at DESC, p_after.id ASC
         LIMIT :limit
     """
+    stmt = text(sql).bindparams(bindparam("classes", expanding=True))
     rows = db.execute(
-        text(sql),
+        stmt,
         {
             "classes": classes,
             "eco": eco,
@@ -327,21 +326,47 @@ def replay_catalog(
         },
     ).all()
 
-    return [
-        ReplayCatalogItem(
-            game_id=r.game_id,
-            move_number=int(r.move_number),
-            side=r.side,
-            san=r.san or "?",
-            classification=r.classification,
-            centipawn_loss=int(r.centipawn_loss) if r.centipawn_loss is not None else None,
-            source_eco=r.source_eco,
-            source_opening=r.source_opening,
-            played_at=r.played_at.isoformat(),
-            opponent_type=r.opponent_type,
-            opponent_strength=int(r.opponent_strength) if r.opponent_strength is not None else None,
-            user_color=r.user_color,
-            uci_prefix=list(r.uci_prefix or []),
+    if not rows:
+        return []
+
+    # One round-trip for the move prefixes. Group by game; for each row
+    # we slice the in-memory list up to its `p_after_id` cutoff.
+    game_ids = list({r.game_id for r in rows})
+    prefix_stmt = text(
+        """
+        SELECT CAST(game_id AS TEXT) AS game_id, id, move_uci
+        FROM positions
+        WHERE CAST(game_id AS TEXT) IN :gids
+          AND move_uci IS NOT NULL
+        ORDER BY game_id ASC, id ASC
+        """
+    ).bindparams(bindparam("gids", expanding=True))
+    moves_by_game: dict[str, list[tuple[int, str]]] = {}
+    for m in db.execute(prefix_stmt, {"gids": game_ids}).all():
+        moves_by_game.setdefault(m.game_id, []).append((int(m.id), m.move_uci))
+
+    out: list[ReplayCatalogItem] = []
+    for r in rows:
+        all_moves = moves_by_game.get(r.game_id, [])
+        prefix = [uci for (pid, uci) in all_moves if pid < int(r.p_after_id)]
+        out.append(
+            ReplayCatalogItem(
+                game_id=r.game_id,
+                move_number=int(r.move_number),
+                side=r.side,
+                san=r.san or "?",
+                classification=r.classification,
+                centipawn_loss=int(r.centipawn_loss) if r.centipawn_loss is not None else None,
+                source_eco=r.source_eco,
+                source_opening=r.source_opening,
+                # SQLite raw-text returns datetime as ISO string already;
+                # Postgres returns datetime objects.
+                played_at=r.played_at if isinstance(r.played_at, str)
+                          else r.played_at.isoformat(),
+                opponent_type=r.opponent_type,
+                opponent_strength=int(r.opponent_strength) if r.opponent_strength is not None else None,
+                user_color=r.user_color,
+                uci_prefix=prefix,
+            )
         )
-        for r in rows
-    ]
+    return out

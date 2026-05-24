@@ -15,3 +15,13 @@ result-*
 apikey.txt
 *.apikey
 .gstack/
+
+# Desktop build artefacts: Stockfish binaries are fetched per-OS at
+# build time (see scripts/pyinstaller/fetch-stockfish.sh), and the
+# PyInstaller output lands in dist/ (already ignored above).
+resources/stockfish/linux/stockfish
+resources/stockfish/macos/stockfish
+resources/stockfish/windows/stockfish.exe
+MrBlunder-*.tar.gz
+MrBlunder-*.dmg
+MrBlunder-*.exe

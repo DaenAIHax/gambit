@@ -15,17 +15,17 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
+from .types import BigIntPk, Json, StringArray, Uuid
 
 
 class Game(Base):
     __tablename__ = "games"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     played_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -47,7 +47,7 @@ class Game(Base):
     kind: Mapped[str] = mapped_column(
         Text, nullable=False, server_default="played", default="played"
     )
-    extra: Mapped[dict | None] = mapped_column("metadata", JSONB)
+    extra: Mapped[dict | None] = mapped_column("metadata", Json)
     # When the row was added to mrblunder. For in-app games this ~= played_at;
     # for PGN/chess.com/lichess imports this is the upload time.
     created_at: Mapped[datetime] = mapped_column(
@@ -69,15 +69,20 @@ class Game(Base):
 class Position(Base):
     __tablename__ = "positions"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     game_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("games.id", ondelete="CASCADE"),
         nullable=False,
     )
     move_number: Mapped[int] = mapped_column(Integer, nullable=False)
     side_to_move: Mapped[str] = mapped_column(CHAR(1), nullable=False)
     fen: Mapped[str] = mapped_column(Text, nullable=False)
+    # Canonical position identity: first 4 FEN fields (board / side /
+    # castling / en-passant). Same form as `board.epd()` minus ops.
+    # Indexed for cross-game position search; the full `fen` keeps the
+    # halfmove/fullmove counters for replay/display.
+    position_key: Mapped[str] = mapped_column(Text, nullable=False)
     # the move that LED TO this position (i.e. the last move played);
     # NULL only on the initial position of a game
     move_san: Mapped[str | None] = mapped_column(Text)
@@ -96,7 +101,10 @@ class Position(Base):
             "game_id", "move_number", "side_to_move", name="uq_positions_game_move"
         ),
         Index("idx_positions_game", "game_id"),
-        Index("idx_positions_fen", "fen", postgresql_using="hash"),
+        # Default B-tree index. On Postgres a hash index would be ~10%
+        # faster on equality lookups, but B-tree works on every dialect
+        # and supports range scans we might use later.
+        Index("idx_positions_position_key", "position_key"),
     )
 
 
@@ -112,7 +120,7 @@ class Evaluation(Base):
     eval_cp: Mapped[int | None] = mapped_column(Integer)
     eval_mate: Mapped[int | None] = mapped_column(Integer)
     best_move_uci: Mapped[str] = mapped_column(Text, nullable=False)
-    multipv: Mapped[list | None] = mapped_column(JSONB)
+    multipv: Mapped[list | None] = mapped_column(Json)
     engine: Mapped[str] = mapped_column(Text, nullable=False)
     analyzed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -132,7 +140,7 @@ class MoveFeature(Base):
     centipawn_loss: Mapped[int | None] = mapped_column(Integer)
     classification: Mapped[str | None] = mapped_column(Text)
     phase: Mapped[str] = mapped_column(Text, nullable=False)
-    motifs: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    motifs: Mapped[list[str] | None] = mapped_column(StringArray)
     pawn_structure: Mapped[str | None] = mapped_column(Text)
     material_balance: Mapped[int | None] = mapped_column(Integer)
     time_spent_ms: Mapped[int | None] = mapped_column(Integer)
@@ -141,14 +149,17 @@ class MoveFeature(Base):
 
     __table_args__ = (
         Index("idx_move_features_classification", "classification"),
-        Index("idx_move_features_motifs", "motifs", postgresql_using="gin"),
+        # GIN-on-array dropped: the `motifs` column is JSON text on
+        # SQLite (no array operators). No query in the codebase filters
+        # by motif content today — when we add one it'll need a
+        # dialect-portable predicate (see db.types.string_array_contains).
     )
 
 
 class EloBaseline(Base):
     __tablename__ = "elo_baselines"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     rating_band: Mapped[str] = mapped_column(Text, nullable=False)  # e.g. '1200-1399'
     phase: Mapped[str] = mapped_column(Text, nullable=False)  # 'all'|'opening'|'middlegame'|'endgame'
     n_games: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -193,9 +204,9 @@ class Opening(Base):
 class GameReview(Base):
     __tablename__ = "game_reviews"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     game_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("games.id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -205,9 +216,9 @@ class GameReview(Base):
     model: Mapped[str] = mapped_column(Text, nullable=False)
     persona: Mapped[str | None] = mapped_column(Text)
     # the full messages list sent to the LLM (system + user)
-    prompt: Mapped[list | None] = mapped_column(JSONB)
+    prompt: Mapped[list | None] = mapped_column(Json)
     review: Mapped[str] = mapped_column(Text, nullable=False)
-    extra: Mapped[dict | None] = mapped_column("metadata", JSONB)
+    extra: Mapped[dict | None] = mapped_column("metadata", Json)
 
     game: Mapped[Game] = relationship()
 
@@ -220,16 +231,18 @@ class TrainingSession(Base):
 
     __tablename__ = "training_sessions"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     name: Mapped[str | None] = mapped_column(Text)
-    filter_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
-    position_ids: Mapped[list[int]] = mapped_column(
-        ARRAY(BigInteger), nullable=False
-    )
+    filter_json: Mapped[dict] = mapped_column(Json, nullable=False)
+    # Stored as a JSON list[int] so the column ports between dialects
+    # (Postgres ARRAY isn't supported on SQLite). Sessions are small
+    # (5-15 puzzle ids) and never queried by element, so the slower
+    # JSON encoding is invisible to the user.
+    position_ids: Mapped[list[int]] = mapped_column(Json, nullable=False)
 
 
 class Puzzle(Base):
@@ -246,24 +259,25 @@ class Puzzle(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)  # e.g. "00sHx"
     fen: Mapped[str] = mapped_column(Text, nullable=False)
-    moves: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    moves: Mapped[list[str]] = mapped_column(StringArray, nullable=False)
     rating: Mapped[int] = mapped_column(Integer, nullable=False)
     rating_deviation: Mapped[int | None] = mapped_column(Integer)
     popularity: Mapped[int | None] = mapped_column(Integer)
     nb_plays: Mapped[int | None] = mapped_column(Integer)
-    themes: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
-    opening_tags: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    themes: Mapped[list[str] | None] = mapped_column(StringArray)
+    opening_tags: Mapped[list[str] | None] = mapped_column(StringArray)
 
     __table_args__ = (
         Index("idx_puzzles_rating", "rating"),
-        Index("idx_puzzles_themes", "themes", postgresql_using="gin"),
+        # See note on idx_move_features_motifs: GIN-on-array isn't
+        # portable. Theme filtering currently uses LIKE on the JSON text.
     )
 
 
 class PuzzleAttempt(Base):
     __tablename__ = "puzzle_attempts"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     puzzle_id: Mapped[str] = mapped_column(
         Text, ForeignKey("puzzles.id", ondelete="CASCADE"), nullable=False
     )
@@ -299,7 +313,7 @@ class PuzzleUserState(Base):
 class TrainingAttempt(Base):
     __tablename__ = "training_attempts"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
     session_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("training_sessions.id", ondelete="CASCADE"),
@@ -330,10 +344,46 @@ class AppSetting(Base):
     __tablename__ = "app_settings"
 
     key: Mapped[str] = mapped_column(Text, primary_key=True)
-    value: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    value: Mapped[dict] = mapped_column(Json, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+# Cache table for the by-opening profile aggregates. Used to be a
+# Postgres MATERIALIZED VIEW; matviews don't exist on SQLite, so the
+# desktop bundle uses a regular table refreshed via DELETE +
+# INSERT…SELECT (see profile/aggregates.py).
+#
+# Declared as a bare `Table` (not a declarative class) for two reasons:
+# (1) it has no natural primary key — the original MV had none — and
+# SQLAlchemy's ORM mapper requires one for class-mapped tables;
+# (2) nothing in the codebase queries this table via ORM, only via raw
+# `text(…)` SQL, so the ORM class would be dead weight.
+#
+# Registered against `Base.metadata` so `metadata.create_all()` picks
+# it up during the SQLite bootstrap path. Postgres installs created
+# the same shape via the f8a9b0c1d2e3 migration.
+from sqlalchemy import Column as _Column, Table as _Table  # local to keep
+                                                            # public model
+                                                            # imports clean
+
+player_profile_by_opening = _Table(
+    "player_profile_by_opening",
+    Base.metadata,
+    _Column("eco_code", CHAR(3)),
+    _Column("opening_name", Text),
+    _Column("user_color", CHAR(1)),
+    _Column("games_played", Integer, nullable=False),
+    _Column("wins", Integer, nullable=False),
+    _Column("draws", Integer, nullable=False),
+    _Column("losses", Integer, nullable=False),
+    _Column("mean_user_cp_loss", Numeric(10, 2)),
+    _Column("games_with_cp_loss", Integer, nullable=False),
+    _Column("first_played_at", DateTime(timezone=True)),
+    _Column("last_played_at", DateTime(timezone=True)),
+    Index("idx_ppo_eco_color", "eco_code", "user_color"),
+)
 
 
 class Collection(Base):
@@ -345,7 +395,7 @@ class Collection(Base):
     __tablename__ = "collections"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     color: Mapped[str | None] = mapped_column(CHAR(7))
@@ -367,12 +417,12 @@ class GameCollection(Base):
     __tablename__ = "game_collections"
 
     collection_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("collections.id", ondelete="CASCADE"),
         primary_key=True,
     )
     game_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("games.id", ondelete="CASCADE"),
         primary_key=True,
     )

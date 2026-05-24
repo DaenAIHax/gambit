@@ -17,6 +17,17 @@ dependencies = [
     "zstandard>=0.22",
 ]
 
+[project.optional-dependencies]
+# Desktop bundle dependencies. NOT pulled in by the Docker image
+# (where the user already has a real browser) so the base install
+# stays slim. PyInstaller is build-time only — it goes here so that
+# `pip install -e '.[desktop]'` produces a runnable dev build that
+# can also be packaged.
+desktop = [
+    "pywebview>=5.0",
+    "pyinstaller>=6.3",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
