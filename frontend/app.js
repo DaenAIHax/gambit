@@ -238,13 +238,81 @@ function renderStatus(s) {
         document.getElementById('pgn').textContent = s.pgn || '';
         pgnDetail.classList.remove('hidden');
         document.getElementById('btn-analyze').disabled = false;
+        showGameOverBanner(s);
     } else {
         const sideName = turnFromFen(s.fen) === 'white' ? 'White' : 'Black';
         const who = s.user_to_move ? 'Your turn' : 'Engine thinking…';
         el.textContent = `${sideName} to move · ${who}`;
         el.className = 'status active';
         pgnDetail.classList.add('hidden');
+        hideGameOverBanner();
     }
+}
+
+// Map our internal termination strings (set by the orchestrator from
+// python-chess's `Outcome.termination`) to a human-readable phrase.
+// Falls back to the raw value if we don't have a translation.
+const TERMINATION_LABEL = {
+    checkmate: 'by checkmate',
+    stalemate: 'by stalemate',
+    insufficient_material: 'by insufficient material',
+    fifty_moves: 'by the 50-move rule',
+    threefold_repetition: 'by threefold repetition',
+    fivefold_repetition: 'by fivefold repetition',
+    seventyfive_moves: 'by the 75-move rule',
+    variant_win: 'variant win',
+    variant_loss: 'variant loss',
+    variant_draw: 'variant draw',
+};
+
+function classifyResultForUser(result, userColor) {
+    if (result === '1/2' || result === '1/2-1/2') return 'draw';
+    if (result === '1-0') return userColor === 'w' ? 'win' : 'loss';
+    if (result === '0-1') return userColor === 'b' ? 'win' : 'loss';
+    return 'draw';  // unknown — neutral colour
+}
+
+function showGameOverBanner(s) {
+    const banner = document.getElementById('game-over-banner');
+    if (!banner) return;
+    const titleEl = document.getElementById('gob-title');
+    const subEl = document.getElementById('gob-subtitle');
+    const outcome = classifyResultForUser(s.result, s.user_color);
+
+    // Big title: who won + the score. Win-vs-loss copy is from the
+    // user's POV ("You won") so the banner reads as feedback, not as
+    // a neutral game report.
+    let title;
+    if (outcome === 'win') title = 'You won';
+    else if (outcome === 'loss') title = 'You lost';
+    else title = 'Draw';
+    titleEl.textContent = title;
+    titleEl.className = `gob-title ${outcome}`;
+
+    const score = s.result === '1/2' ? '½–½' : (s.result || '');
+    const term = TERMINATION_LABEL[s.termination] || (s.termination || '').replace(/_/g, ' ');
+    subEl.textContent = [score, term].filter(Boolean).join(' · ');
+
+    banner.classList.remove('hidden');
+
+    // Wire the buttons once per show (idempotent: replace the listeners
+    // each time so the latest game_id is captured).
+    const reviewBtn = document.getElementById('gob-review');
+    const newBtn = document.getElementById('gob-new');
+    reviewBtn.onclick = () => {
+        if (s.id) window.location.href = `/games/${s.id}`;
+    };
+    newBtn.onclick = () => {
+        hideGameOverBanner();
+        const dialog = document.getElementById('newgame-dialog');
+        if (dialog && typeof dialog.showModal === 'function') dialog.showModal();
+        else document.getElementById('btn-open-newgame')?.click();
+    };
+}
+
+function hideGameOverBanner() {
+    const banner = document.getElementById('game-over-banner');
+    if (banner) banner.classList.add('hidden');
 }
 
 function applyState(s) {

@@ -1908,3 +1908,73 @@ tr.is-selected {
     line-height: 1.45;
 }
 .delete-warning strong { color: #e8a0a0; font-weight: 600; }
+
+/* ---------- Game-over banner ----------
+   Overlays the board after checkmate / stalemate / time-out. The
+   wrap is position:relative so the absolute-positioned banner anchors
+   to the board area, not to the viewport. */
+.board-wrap { position: relative; }
+.game-over-banner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 50;
+    min-width: min(420px, 78vw);
+    padding: 1.3rem 1.6rem 1.1rem;
+    background: rgba(28, 30, 34, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    text-align: center;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    animation: gob-pop 240ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.game-over-banner.hidden { display: none; }
+@keyframes gob-pop {
+    from { opacity: 0; transform: translate(-50%, -48%) scale(0.96); }
+    to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+.gob-title {
+    font-family: "Fraunces", serif;
+    font-size: 2.4rem;
+    font-weight: 600;
+    line-height: 1.05;
+    margin-bottom: 0.2rem;
+    color: #f0f3f7;
+    letter-spacing: -0.01em;
+}
+.gob-title.win { color: #7ed09a; }
+.gob-title.loss { color: #e07b7b; }
+.gob-title.draw { color: #d4b85d; }
+.gob-subtitle {
+    font-size: 0.92rem;
+    color: #9aa4b1;
+    margin-bottom: 1rem;
+}
+.gob-actions {
+    display: flex;
+    gap: 0.6rem;
+    justify-content: center;
+}
+.gob-btn {
+    padding: 0.55rem 1.1rem;
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #c8cdd4;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 120ms ease, transform 80ms ease;
+}
+.gob-btn:hover { background: rgba(255, 255, 255, 0.1); }
+.gob-btn:active { transform: translateY(1px); }
+.gob-btn.primary {
+    color: #f0f3f7;
+    background: linear-gradient(180deg, #5689c9 0%, #3f6fae 100%);
+    border-color: #6c9ee0;
+}
+.gob-btn.primary:hover { filter: brightness(1.1); }
