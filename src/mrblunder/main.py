@@ -31,6 +31,7 @@ from mrblunder.api.games import router as games_router
 from mrblunder.api.games import set_llm
 from mrblunder.api.ingest import router as ingest_router
 from mrblunder.api.openings import router as openings_router
+from mrblunder.api.packs import router as packs_router
 from mrblunder.api.profile import router as profile_router
 from mrblunder.api.puzzles import router as puzzles_router
 from mrblunder.api.training import router as training_router
@@ -120,6 +121,7 @@ app.include_router(coach_router, prefix="/api/coach", tags=["coach"])
 app.include_router(app_settings_router, prefix="/api/settings", tags=["settings"])
 app.include_router(openings_router, prefix="/api/openings", tags=["openings"])
 app.include_router(collections_router, prefix="/api/collections", tags=["collections"])
+app.include_router(packs_router, prefix="/api/packs", tags=["packs"])
 app.include_router(analysis_router, prefix="/api/analysis", tags=["analysis"])
 
 

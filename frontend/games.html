@@ -39,7 +39,8 @@
                 <ul id="collections-list" class="collections-list">
                     <li class="collections-loading">Loading…</li>
                 </ul>
-                <button type="button" id="btn-import-pgn" class="collections-import" title="Import PGN or student bundle">📥 Import PGN</button>
+                <button type="button" id="btn-import-pgn" class="collections-import" title="Import a .pgn or .zip of PGNs">📥 Import PGN</button>
+                <button type="button" id="btn-import-pack" class="collections-import" title="Import a .mrblunder-pack.zip from a coach or peer">📦 Import pack</button>
             </aside>
 
             <section class="table-card">
@@ -218,6 +219,43 @@
                     No folders yet. Create one from the sidebar.
                 </div>
             </section>
+        </div>
+    </dialog>
+
+    <dialog id="pack-dialog" class="modal">
+        <div class="modal-card">
+            <header class="modal-head">
+                <h2>Import .mrblunder-pack</h2>
+                <button type="button" class="modal-close" id="pack-close" aria-label="Close">×</button>
+            </header>
+            <section class="modal-section">
+                <p class="muted small" style="margin: 0 0 0.9rem;">
+                    A pack bundles a curated set of games (coach-to-student, peer-to-peer).
+                    All games are imported as <strong>Study</strong> — they don't count toward your Elo.
+                </p>
+                <div class="import-row">
+                    <label for="pack-file">Pack file</label>
+                    <input id="pack-file" type="file" accept=".zip,.mrblunder-pack.zip">
+                </div>
+                <div id="pack-preview" class="pack-preview hidden">
+                    <h3 id="pack-preview-title" class="pack-preview-title"></h3>
+                    <div id="pack-preview-author" class="muted small"></div>
+                    <p id="pack-preview-desc" class="pack-preview-desc"></p>
+                    <div class="pack-preview-stats">
+                        <span><strong id="pack-preview-ngames">0</strong> games</span>
+                        <span class="muted small" id="pack-preview-created"></span>
+                    </div>
+                    <details id="pack-preview-notes-wrap" class="pack-preview-notes hidden">
+                        <summary>Coach notes</summary>
+                        <pre id="pack-preview-notes" class="pack-preview-notes-body"></pre>
+                    </details>
+                </div>
+                <div id="pack-status" class="muted small" style="min-height: 1.4rem; margin-top: 0.6rem;"></div>
+            </section>
+            <footer class="modal-foot">
+                <button type="button" id="pack-cancel" class="modal-btn modal-btn-ghost">Cancel</button>
+                <button type="button" id="pack-import-confirm" class="modal-btn" disabled>Import</button>
+            </footer>
         </div>
     </dialog>
 

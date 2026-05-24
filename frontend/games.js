@@ -215,15 +215,44 @@ function renderCollectionsSidebar() {
                 <span class="collection-name">${escapeHtml(c.name)}</span>
                 <span class="collection-count">${c.game_count}</span>
             </button>
+            <button type="button" class="collection-export" data-id="${c.id}" title="Export as .mrblunder-pack">📦</button>
             <button type="button" class="collection-del" data-id="${c.id}" title="Delete folder">×</button>
         `;
         li.querySelector('.collection-pick').addEventListener('click', () => selectCollection(c.id));
+        li.querySelector('.collection-export').addEventListener('click', (e) => {
+            e.stopPropagation();
+            exportCollectionPack(c);
+        });
         li.querySelector('.collection-del').addEventListener('click', (e) => {
             e.stopPropagation();
             deleteCollection(c);
         });
         ul.appendChild(li);
     }
+}
+
+async function exportCollectionPack(c) {
+    // Two-step UX: ask for optional author + notes, then trigger a
+    // browser download. Keep it short — author/notes can be empty.
+    const author = prompt(
+        `Export "${c.name}" as a .mrblunder-pack.zip\n\nAuthor (optional, shown in the receiver's preview):`,
+        ''
+    );
+    if (author === null) return;  // user hit Cancel
+    const notes = prompt('Notes (optional, markdown; shown in the receiver\'s preview):', '');
+    if (notes === null) return;
+    const params = new URLSearchParams();
+    if (author.trim()) params.set('author', author.trim());
+    if (notes.trim()) params.set('notes', notes.trim());
+    const url = `/api/packs/export/${c.id}${params.toString() ? '?' + params.toString() : ''}`;
+    // Anchor download — lets the browser pick the filename from
+    // Content-Disposition and avoids a fetch+blob round-trip.
+    const a = document.createElement('a');
+    a.href = url;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
 }
 
 function escapeHtml(s) {
@@ -835,3 +864,98 @@ async function renderBulkAssignList() {
         ul.appendChild(li);
     }
 }
+
+// ---------------------------------------------------------------------------
+// .mrblunder-pack import: file → preview → confirm → POST /api/packs/import
+// ---------------------------------------------------------------------------
+const packDialog = document.getElementById('pack-dialog');
+const packFile = document.getElementById('pack-file');
+const packStatus = document.getElementById('pack-status');
+const packPreview = document.getElementById('pack-preview');
+const packImportConfirm = document.getElementById('pack-import-confirm');
+let pendingPackBytes = null;  // ArrayBuffer kept around between preview and confirm
+
+function resetPackDialog() {
+    packFile.value = '';
+    packStatus.textContent = '';
+    packPreview.classList.add('hidden');
+    packImportConfirm.disabled = true;
+    pendingPackBytes = null;
+}
+
+function openPackDialog() {
+    resetPackDialog();
+    packDialog.showModal();
+}
+
+document.getElementById('btn-import-pack').addEventListener('click', openPackDialog);
+document.getElementById('pack-close').addEventListener('click', () => packDialog.close());
+document.getElementById('pack-cancel').addEventListener('click', () => packDialog.close());
+
+packFile.addEventListener('change', async () => {
+    const file = packFile.files && packFile.files[0];
+    if (!file) {
+        resetPackDialog();
+        return;
+    }
+    packStatus.textContent = 'Reading pack…';
+    packImportConfirm.disabled = true;
+    try {
+        const bytes = await file.arrayBuffer();
+        const res = await fetch('/api/packs/preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: bytes,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            packStatus.textContent = `Error: ${data.detail || res.status}`;
+            return;
+        }
+        document.getElementById('pack-preview-title').textContent = data.title || '(untitled)';
+        const authorEl = document.getElementById('pack-preview-author');
+        authorEl.textContent = data.author ? `by ${data.author}` : '';
+        document.getElementById('pack-preview-desc').textContent = data.description || '';
+        document.getElementById('pack-preview-ngames').textContent = data.n_games;
+        const created = data.created_at ? new Date(data.created_at).toLocaleDateString() : '';
+        document.getElementById('pack-preview-created').textContent = created ? `· created ${created}` : '';
+        const notesWrap = document.getElementById('pack-preview-notes-wrap');
+        if (data.has_notes && data.notes_markdown) {
+            notesWrap.classList.remove('hidden');
+            document.getElementById('pack-preview-notes').textContent = data.notes_markdown;
+        } else {
+            notesWrap.classList.add('hidden');
+        }
+        packPreview.classList.remove('hidden');
+        packStatus.textContent = '';
+        packImportConfirm.disabled = false;
+        pendingPackBytes = bytes;
+    } catch (err) {
+        packStatus.textContent = `Error: ${err.message}`;
+    }
+});
+
+packImportConfirm.addEventListener('click', async () => {
+    if (!pendingPackBytes) return;
+    packImportConfirm.disabled = true;
+    packStatus.textContent = 'Importing…';
+    try {
+        const res = await fetch('/api/packs/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: pendingPackBytes,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            packStatus.textContent = `Error: ${data.detail || res.status}`;
+            packImportConfirm.disabled = false;
+            return;
+        }
+        packStatus.textContent = `Imported ${data.imported} game(s) into "${data.collection_name}".`;
+        await Promise.all([loadCollections(), loadGames()]);
+        setTimeout(() => packDialog.close(), 1500);
+    } catch (err) {
+        packStatus.textContent = `Error: ${err.message}`;
+        packImportConfirm.disabled = false;
+    }
+});
