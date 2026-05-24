@@ -23,8 +23,22 @@ dependencies = [
 # stays slim. PyInstaller is build-time only — it goes here so that
 # `pip install -e '.[desktop]'` produces a runnable dev build that
 # can also be packaged.
+#
+# pywebview ships as a thin shell; it requires a GUI backend to
+# actually open a window. We pin the Qt backend (PySide6 via qtpy)
+# because:
+#   - it's pure-pip-installable on every desktop OS we ship to,
+#     unlike the GTK backend which needs system-side pygobject + GTK
+#     dev libs that aren't pip-managed;
+#   - the macOS path doesn't have a working GTK option anyway;
+#   - the Windows path can use the EdgeChromium backend that ships
+#     with the OS — Qt is still the recommended common-denominator.
+# On Mac, pywebview will prefer the Cocoa backend automatically when
+# pyobjc is present; on Windows it falls back to EdgeChromium. Qt is
+# the always-available fallback that the PyInstaller bundle can rely
+# on across all three platforms.
 desktop = [
-    "pywebview>=5.0",
+    "pywebview[qt]>=5.0",
     "pyinstaller>=6.3",
 ]
 
