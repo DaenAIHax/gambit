@@ -42,6 +42,11 @@ RUN pip install --upgrade pip && pip install .
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
+# Puzzle DB installer. Run inside the container with:
+#   docker compose exec app /app/scripts/install-puzzles.sh
+COPY scripts/install-puzzles.sh /app/scripts/install-puzzles.sh
+RUN chmod +x /app/scripts/install-puzzles.sh
+
 EXPOSE 8000
 
 ENTRYPOINT ["docker-entrypoint.sh"]

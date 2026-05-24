@@ -59,7 +59,11 @@ services:
       # weights + lc0 binary). Empty in the lean V1 image; the engine
       # installer drops files here.
       - engine_pack:/app/engines
+      # Puzzle DB lives here. `scripts/install-puzzles.sh` downloads the
+      # Lichess dump (~280MB) into this volume so it survives restarts.
+      - puzzle_data:/app/.data/lichess
 
 volumes:
   db_data:
   engine_pack:
+  puzzle_data:

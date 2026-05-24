@@ -40,6 +40,16 @@ The coach features (`Analyze position`, post-game `Get coach review`) need an LL
 
 Stockfish play, hint arrows, eval bar, training drills, puzzle ladder all work **without** any LLM configured. Coach features just stay disabled with a clear banner.
 
+### Load the puzzle database (optional)
+
+The `/puzzles` page needs the [Lichess puzzle dump](https://database.lichess.org) (~5M positions). It's not bundled — too big — but one command pulls it in:
+
+```bash
+docker compose exec app /app/scripts/install-puzzles.sh
+```
+
+This downloads ~280 MB once, ingests into Postgres (~3 minutes), and persists in a Docker volume so restarts don't re-download. Without this step, the `/puzzles` route is empty.
+
 ---
 
 ## What's in V1
