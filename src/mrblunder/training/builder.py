@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Sequence
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from mrblunder.db.models import TrainingSession
@@ -64,10 +64,10 @@ def _select_puzzle_positions(db: Session, f: TrainingFilter) -> list[int]:
             JOIN games g ON g.id = p_after.game_id
             WHERE p_after.move_uci IS NOT NULL
               AND p_after.side_to_move <> g.user_color  -- user just moved
-              AND mf.classification = ANY(:classes)
-              AND (CAST(:eco AS text) IS NULL OR g.eco_code = :eco)
-              AND (CAST(:phase AS text) IS NULL OR mf.phase = :phase)
-              AND (CAST(:since AS timestamptz) IS NULL OR g.played_at >= :since)
+              AND mf.classification IN :classes
+              AND (CAST(:eco AS TEXT) IS NULL OR g.eco_code = :eco)
+              AND (CAST(:phase AS TEXT) IS NULL OR mf.phase = :phase)
+              AND (:since IS NULL OR g.played_at >= :since)
         ),
         with_before AS (
             SELECT b.bad_pos_id,
@@ -85,7 +85,7 @@ def _select_puzzle_positions(db: Session, f: TrainingFilter) -> list[int]:
         LIMIT :limit
     """
     rows = db.execute(
-        text(sql),
+        text(sql).bindparams(bindparam("classes", expanding=True)),
         {
             "classes": list(f.classifications),
             "eco": f.eco,
@@ -105,12 +105,12 @@ def hydrate_puzzles(db: Session, position_ids: list[int]) -> list[PuzzleSpec]:
         text(
             """
             SELECT p.id, p.fen, p.side_to_move, p.move_number,
-                   g.id::text AS game_id, g.eco_code, g.opening_name
+                   CAST(g.id AS TEXT) AS game_id, g.eco_code, g.opening_name
             FROM positions p
             JOIN games g ON g.id = p.game_id
-            WHERE p.id = ANY(:ids)
+            WHERE p.id IN :ids
             """
-        ),
+        ).bindparams(bindparam("ids", expanding=True)),
         {"ids": position_ids},
     ).all()
     by_id = {int(r.id): r for r in rows}

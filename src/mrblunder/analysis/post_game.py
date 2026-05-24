@@ -18,6 +18,7 @@ from mrblunder.engines.stockfish import open_stockfish
 
 from .classification import classify_cp_loss
 from .motifs import detect_motifs
+from .pawn_structures import classify_structure
 from .phase import classify_phase
 
 logger = logging.getLogger(__name__)
@@ -180,6 +181,7 @@ def _upsert_move_feature(
     classification: str | None,
     phase: str,
     motifs: list[str] | None = None,
+    pawn_structure: str | None = None,
 ) -> None:
     mf = db.get(MoveFeature, position_id)
     if mf is None:
@@ -189,6 +191,7 @@ def _upsert_move_feature(
             classification=classification,
             phase=phase,
             motifs=motifs,
+            pawn_structure=pawn_structure,
         )
         db.add(mf)
     else:
@@ -196,6 +199,7 @@ def _upsert_move_feature(
         mf.classification = classification
         mf.phase = phase
         mf.motifs = motifs
+        mf.pawn_structure = pawn_structure
 
 
 def compute_move_features(
@@ -244,7 +248,10 @@ def compute_move_features(
         motifs = detect_motifs(
             board_after, board_before=board_before, last_move=move
         ) or None
-        _upsert_move_feature(db, pos.id, loss, classification, phase, motifs)
+        structure = classify_structure(board_after)
+        _upsert_move_feature(
+            db, pos.id, loss, classification, phase, motifs, structure
+        )
         count += 1
     if commit:
         db.commit()

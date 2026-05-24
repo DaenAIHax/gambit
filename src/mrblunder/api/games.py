@@ -11,10 +11,11 @@ import chess
 import chess.engine
 import chess.pgn
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session as DbSession
 
+from mrblunder.analysis import pgn_tree
 from mrblunder.analysis import (
     AnalysisProgress,
     BatchProgress,
@@ -237,6 +238,7 @@ def _persist_position(
         move_number=board.fullmove_number,
         side_to_move="w" if board.turn == chess.WHITE else "b",
         fen=board.fen(),
+        position_key=board.epd(),
         move_san=move_san,
         move_uci=move_played.uci() if move_played else None,
     )
@@ -267,6 +269,7 @@ def _stage_position(
             "move_number": board.fullmove_number,
             "side_to_move": "w" if board.turn == chess.WHITE else "b",
             "fen": board.fen(),
+            "position_key": board.epd(),
             "move_uci": move_played.uci() if move_played else None,
             "move_san": move_san,
             "eval": eval_data,
@@ -301,6 +304,7 @@ def _persist_session(
             move_number=p["move_number"],
             side_to_move=p["side_to_move"],
             fen=p["fen"],
+            position_key=p["position_key"],
             move_san=p["move_san"],
             move_uci=p["move_uci"],
         )
@@ -422,6 +426,7 @@ class GameListItem(BaseModel):
     id: str
     played_at: str
     source: str
+    kind: str
     user_color: str
     opponent_type: str
     opponent_strength: int | None
@@ -440,13 +445,16 @@ def list_games(
     limit: int = 200,
     offset: int = 0,
     source: str | None = None,
+    kind: str | None = None,
     min_moves: int = 5,
     collection_id: str | None = None,
 ):
+    if kind is not None and kind not in ("played", "study"):
+        raise HTTPException(400, f"kind must be 'played' or 'study', got {kind!r}")
     sql = """
         WITH per_game AS (
             SELECT p.game_id,
-                   AVG(mf.centipawn_loss::numeric)::numeric(10, 2) AS avg_user_cp_loss,
+                   CAST(AVG(CAST(mf.centipawn_loss AS NUMERIC)) AS NUMERIC(10, 2)) AS avg_user_cp_loss,
                    COUNT(*) AS n_user_moves_with_cpl
             FROM positions p
             JOIN move_features mf ON mf.position_id = p.id
@@ -462,7 +470,7 @@ def list_games(
             WHERE p.move_uci IS NOT NULL
             GROUP BY p.game_id
         )
-        SELECT g.id, g.played_at, g.source, g.user_color, g.opponent_type,
+        SELECT g.id, g.played_at, g.source, g.kind, g.user_color, g.opponent_type,
                g.opponent_strength, g.time_control, g.result, g.termination,
                g.eco_code, g.opening_name,
                per_game.avg_user_cp_loss,
@@ -484,23 +492,44 @@ def list_games(
     if source is not None:
         sql += " AND g.source = :source"
         params["source"] = source
+    if kind is not None:
+        sql += " AND g.kind = :kind"
+        params["kind"] = kind
     sql += " ORDER BY g.played_at DESC LIMIT :limit OFFSET :offset"
     rows = db.execute(text(sql), params).all()
+    # SQLite returns DATETIME as ISO strings via raw text() (no ORM
+    # auto-coerce). It also stores UUID as a 32-hex-char CHAR with no
+    # dashes — `str(uuid)` in canonical form has dashes, so the frontend
+    # would see two different forms for the same id depending on which
+    # endpoint surfaced it. Normalise both here.
+    def _iso(v):
+        return v if isinstance(v, str) else v.isoformat()
+
+    def _uuid(v):
+        if isinstance(v, uuid.UUID):
+            return str(v)
+        s = str(v).replace("-", "")
+        try:
+            return str(uuid.UUID(s)) if len(s) == 32 else str(v)
+        except ValueError:
+            return str(v)
+
     return [
         GameListItem(
-            id=str(r[0]),
-            played_at=r[1].isoformat(),
+            id=_uuid(r[0]),
+            played_at=_iso(r[1]),
             source=r[2],
-            user_color=r[3],
-            opponent_type=r[4],
-            opponent_strength=r[5],
-            time_control=r[6],
-            result=r[7],
-            termination=r[8],
-            eco_code=r[9],
-            opening_name=r[10],
-            mean_user_cp_loss=float(r[11]) if r[11] is not None else None,
-            n_user_moves_with_cpl=int(r[12]),
+            kind=r[3],
+            user_color=r[4],
+            opponent_type=r[5],
+            opponent_strength=r[6],
+            time_control=r[7],
+            result=r[8],
+            termination=r[9],
+            eco_code=r[10],
+            opening_name=r[11],
+            mean_user_cp_loss=float(r[12]) if r[12] is not None else None,
+            n_user_moves_with_cpl=int(r[13]),
         )
         for r in rows
     ]
@@ -1474,3 +1503,105 @@ def coach_analyze_position(
     return _run_inplay_coach(
         game_id, llm, persona, depth=COACH_DEEP_DEPTH, generator=generate_position_analysis
     )
+
+
+# ---------- Variation tree + annotations (task #2) ----------
+# Source of truth: `Game.pgn` (TEXT). python-chess parses/serializes
+# nested variations, NAGs and comments natively, so no schema change
+# is needed. See `mrblunder.analysis.pgn_tree` for the helper layer.
+# V1: NAG/comment editing only on the mainline; new variations only at
+# the top level. Storage is fully nested-capable for later iterations.
+
+class AnnotationUpdate(BaseModel):
+    # `nag=0` clears the move-quality NAG; `nag=None` leaves it alone.
+    nag: int | None = None
+    # Empty string clears; None leaves alone.
+    comment: str | None = None
+
+
+class VariationCreate(BaseModel):
+    after_ply: int = Field(ge=0)
+    moves_uci: list[str] = Field(min_length=1)
+    comment: str | None = None
+
+
+class PgnTreeResponse(BaseModel):
+    mainline: list[dict]
+    variations: list[dict]
+
+
+class VariationCreateResponse(BaseModel):
+    variation_id: int
+
+
+def _save_pgn(db: DbSession, game: Game, new_pgn: str) -> None:
+    game.pgn = new_pgn
+    db.commit()
+
+
+@router.get("/{game_id}/pgn-tree", response_model=PgnTreeResponse)
+def get_pgn_tree(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+    try:
+        tree = pgn_tree.parse_tree(game.pgn or "")
+    except pgn_tree.PgnTreeError as exc:
+        raise HTTPException(500, f"pgn parse error: {exc}") from exc
+    return PgnTreeResponse(**tree.to_dict())
+
+
+@router.put("/{game_id}/annotations/{ply}", response_model=PgnTreeResponse)
+def set_mainline_annotation(
+    game_id: uuid.UUID,
+    ply: int,
+    body: AnnotationUpdate,
+    db: DbSession = Depends(get_db),
+):
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+    try:
+        new_pgn = pgn_tree.set_annotation(
+            game.pgn or "", ply, body.nag, body.comment
+        )
+    except pgn_tree.PgnTreeError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    _save_pgn(db, game, new_pgn)
+    return PgnTreeResponse(**pgn_tree.parse_tree(new_pgn).to_dict())
+
+
+@router.post("/{game_id}/variations", response_model=VariationCreateResponse)
+def create_variation(
+    game_id: uuid.UUID,
+    body: VariationCreate,
+    db: DbSession = Depends(get_db),
+):
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+    try:
+        new_pgn, var_id = pgn_tree.add_variation(
+            game.pgn or "", body.after_ply, body.moves_uci, body.comment
+        )
+    except pgn_tree.PgnTreeError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    _save_pgn(db, game, new_pgn)
+    return VariationCreateResponse(variation_id=var_id)
+
+
+@router.delete("/{game_id}/variations/{var_id}", status_code=204)
+def delete_variation(
+    game_id: uuid.UUID,
+    var_id: int,
+    db: DbSession = Depends(get_db),
+):
+    game = db.get(Game, game_id)
+    if game is None:
+        raise HTTPException(404, "game not found")
+    try:
+        new_pgn = pgn_tree.delete_variation(game.pgn or "", var_id)
+    except pgn_tree.PgnTreeError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    _save_pgn(db, game, new_pgn)
+    return None

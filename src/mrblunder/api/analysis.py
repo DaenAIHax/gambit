@@ -10,8 +10,10 @@ No game context needed — caller supplies the FEN.
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import chess
+import chess.engine
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -22,6 +24,7 @@ from mrblunder.engines import (
     leela_available,
     leela_installed_tiers,
     maia_available,
+    open_leela,
     open_stockfish,
 )
 
@@ -85,6 +88,152 @@ def engines_status() -> EnginesStatusResponse:
         leela=leela_ok,
         maia_ratings=list(MAIA_RATINGS) if maia_ok else [],
         leela_tiers=list(leela_installed_tiers()) if leela_ok else [],
+    )
+
+
+# ---------- Multi-engine comparison (task #4) ----------
+# Run several UCI engines on the same position concurrently and return
+# their evaluations side-by-side. Mostly useful when the two engines
+# disagree — a signal that the position is genuinely ambiguous.
+# Each engine runs in its own subprocess; we fan out with threads
+# because python-chess engine I/O is blocking on the UCI pipe.
+
+MULTI_ENGINE_DEPTH_DEFAULT = 18
+MULTI_ENGINE_DEPTH_MAX = 24
+MULTI_ENGINE_MULTIPV_DEFAULT = 3
+MULTI_ENGINE_MULTIPV_MAX = 5
+# Supported engine identifiers. Maia isn't analysis-capable (it's a
+# 1-node policy network for human-like play) so it's intentionally
+# absent from this list.
+MULTI_ENGINE_DEFAULT_SET = ("stockfish", "leela:medium")
+
+
+class MultiEngineRequest(BaseModel):
+    fen: str
+    depth: int = Field(default=MULTI_ENGINE_DEPTH_DEFAULT, ge=8, le=MULTI_ENGINE_DEPTH_MAX)
+    multipv: int = Field(default=MULTI_ENGINE_MULTIPV_DEFAULT, ge=1, le=MULTI_ENGINE_MULTIPV_MAX)
+    # Engine IDs: "stockfish" or "leela:<tier>" (tier ∈ small|medium|big).
+    # Empty list means "pick the default set" so the UI doesn't have to
+    # know which engines are installed.
+    engines: list[str] = Field(default_factory=list)
+
+
+class MultiEngineResult(BaseModel):
+    engine: str
+    label: str
+    available: bool
+    error: str | None = None
+    depth: int | None = None
+    eval_cp: int | None = None
+    eval_mate: int | None = None
+    best_move_uci: str | None = None
+    multipv: list[QuickMultipvLine] = Field(default_factory=list)
+
+
+class MultiEngineResponse(BaseModel):
+    fen: str
+    side_to_move: str
+    is_game_over: bool
+    results: list[MultiEngineResult]
+
+
+def _engine_label(engine_id: str) -> str:
+    if engine_id == "stockfish":
+        return "Stockfish"
+    if engine_id.startswith("leela:"):
+        return f"Leela ({engine_id.split(':', 1)[1]})"
+    return engine_id
+
+
+def _open_engine(engine_id: str) -> chess.engine.SimpleEngine:
+    if engine_id == "stockfish":
+        # 2 threads per engine — running >1 engine in parallel splits the host CPU,
+        # so this stays safe on a typical 4-8 core dev machine.
+        return open_stockfish(threads=2)
+    if engine_id.startswith("leela:"):
+        tier = engine_id.split(":", 1)[1]
+        return open_leela(tier=tier, threads=2)
+    raise ValueError(f"unknown engine id: {engine_id}")
+
+
+def _engine_is_available(engine_id: str) -> bool:
+    if engine_id == "stockfish":
+        return True  # process required at boot
+    if engine_id.startswith("leela:"):
+        if not leela_available():
+            return False
+        tier = engine_id.split(":", 1)[1]
+        return tier in leela_installed_tiers()
+    return False
+
+
+def _run_one(engine_id: str, fen: str, depth: int, multipv: int) -> MultiEngineResult:
+    label = _engine_label(engine_id)
+    if not _engine_is_available(engine_id):
+        return MultiEngineResult(
+            engine=engine_id, label=label, available=False,
+            error="engine not installed",
+        )
+    try:
+        board = chess.Board(fen)
+    except ValueError as exc:
+        return MultiEngineResult(
+            engine=engine_id, label=label, available=True, error=str(exc),
+        )
+    engine = _open_engine(engine_id)
+    try:
+        data = _analyse_multipv(engine, board, depth=depth, multipv=multipv)
+    except Exception as exc:  # noqa: BLE001 — propagate as error field
+        logger.warning("multi-engine analysis failed for %s: %s", engine_id, exc)
+        return MultiEngineResult(
+            engine=engine_id, label=label, available=True, error=str(exc),
+        )
+    finally:
+        engine.quit()
+    return MultiEngineResult(
+        engine=engine_id,
+        label=label,
+        available=True,
+        depth=data.get("depth"),
+        eval_cp=data.get("eval_cp"),
+        eval_mate=data.get("eval_mate"),
+        best_move_uci=data.get("best_move_uci"),
+        multipv=[QuickMultipvLine(**line) for line in data.get("multipv", [])],
+    )
+
+
+@router.post("/multi-engine", response_model=MultiEngineResponse)
+def multi_engine(req: MultiEngineRequest) -> MultiEngineResponse:
+    try:
+        board = chess.Board(req.fen)
+    except ValueError as exc:
+        raise HTTPException(400, f"invalid FEN: {exc}") from exc
+
+    side = "w" if board.turn == chess.WHITE else "b"
+    if board.is_game_over(claim_draw=True):
+        return MultiEngineResponse(
+            fen=req.fen, side_to_move=side, is_game_over=True, results=[],
+        )
+
+    engines = req.engines or list(MULTI_ENGINE_DEFAULT_SET)
+    # Deduplicate but keep order — users can pass ["stockfish", "stockfish"]
+    # by mistake; better to silently collapse than fail.
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for eid in engines:
+        if eid not in seen:
+            seen.add(eid)
+            ordered.append(eid)
+
+    with ThreadPoolExecutor(max_workers=max(1, len(ordered))) as pool:
+        futures = [
+            pool.submit(_run_one, eid, req.fen, req.depth, req.multipv)
+            for eid in ordered
+        ]
+        results = [f.result() for f in futures]
+
+    return MultiEngineResponse(
+        fen=req.fen, side_to_move=side, is_game_over=False, results=results,
     )
 
 

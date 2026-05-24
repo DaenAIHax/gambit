@@ -19,6 +19,7 @@
                 <a href="/profile" class="active">By opening</a>
                 <a href="/games">All games</a>
                 <a href="/explore">Explore</a>
+                <a href="/search">Search</a>
                 <a href="/train">Train</a>
                 <a href="/puzzles">Puzzles</a>
                 <a href="/openings">Openings</a>
@@ -46,6 +47,32 @@
                 <div class="chart-card-meta" id="chart-meta"></div>
             </div>
             <svg id="elo-chart" class="elo-chart" preserveAspectRatio="none"></svg>
+        </section>
+
+        <section class="table-card">
+            <div class="table-card-header">
+                <h2>By pawn structure</h2>
+                <div class="table-card-meta" id="pawn-structure-meta"></div>
+            </div>
+            <p class="hint-line">Counts each (game × named structure) pair once. <em>None</em> isn't shown — only positions that match a teachable pattern (IQP, hanging pawns, closed/open center) contribute.</p>
+            <div class="table-wrap">
+                <table id="pawn-structure-table">
+                    <thead>
+                        <tr>
+                            <th>Structure</th>
+                            <th>Games</th>
+                            <th>W</th>
+                            <th>D</th>
+                            <th>L</th>
+                            <th>Win %</th>
+                            <th>Mean cp_loss</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pawn-structure-tbody">
+                        <tr><td colspan="7" class="muted">Loading…</td></tr>
+                    </tbody>
+                </table>
+            </div>
         </section>
 
         <section class="table-card">

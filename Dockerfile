@@ -47,6 +47,11 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 COPY scripts/install-puzzles.sh /app/scripts/install-puzzles.sh
 RUN chmod +x /app/scripts/install-puzzles.sh
 
+# Lichess sample ingester (dogfooding corpus). Run inside the container:
+#   docker compose exec app /app/scripts/install-lichess-sample.sh
+COPY scripts/install-lichess-sample.sh /app/scripts/install-lichess-sample.sh
+RUN chmod +x /app/scripts/install-lichess-sample.sh
+
 EXPOSE 8000
 
 ENTRYPOINT ["docker-entrypoint.sh"]

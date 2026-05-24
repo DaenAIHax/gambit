@@ -1,0 +1,96 @@
+name: release-desktop
+
+# Build & publish the Mr Blunder desktop bundle on tag push.
+#
+# Triggers on `v*` tags (e.g. `v1.0.0`); each runner produces one
+# OS-specific artefact, then the `release` job stitches them into a
+# single GitHub Release.
+#
+# Manual triggering is available for testing — runs the matrix but
+# skips the release step.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write  # needed by the release step to upload artefacts
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: MrBlunder-linux.tar.gz
+          - os: macos-latest
+            artifact: MrBlunder-macos.dmg
+          - os: windows-latest
+            artifact: MrBlunder-windows.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install build deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[desktop]"
+
+      - name: Fetch Stockfish
+        shell: bash
+        run: ./scripts/pyinstaller/fetch-stockfish.sh
+
+      - name: Build with PyInstaller
+        run: pyinstaller scripts/pyinstaller/mrblunder.spec --clean --noconfirm
+
+      - name: Package (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cd dist
+          tar -czf ../${{ matrix.artifact }} MrBlunder
+          cd ..
+
+      - name: Package (macOS)
+        if: matrix.os == 'macos-latest'
+        run: |
+          # `hdiutil` produces a .dmg from the .app bundle.
+          hdiutil create -volname "Mr Blunder" \
+            -srcfolder "dist/MrBlunder.app" \
+            -ov -format UDZO \
+            "${{ matrix.artifact }}"
+
+      - name: Package (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          # Onefile output is already an .exe — just rename.
+          cp dist/MrBlunder.exe ${{ matrix.artifact }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true
+          fail_on_unmatched_files: false

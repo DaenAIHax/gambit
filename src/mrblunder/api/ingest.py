@@ -145,18 +145,27 @@ async def upload_pgn(
     request: Request,
     x_filename: str = Header(..., alias="X-Filename"),
     x_username: str | None = Header(None, alias="X-Username"),
+    x_kind: str = Header("played", alias="X-Kind"),
     db: DbSession = Depends(get_db),
 ):
     """Upload a `.pgn` file or a `.zip` of pgn files via raw body.
 
     The frontend sends the file bytes as the request body and the file
-    name + (optional) username as headers. Raw body avoids needing the
-    `python-multipart` dep, which the venv can't install in this setup.
+    name + (optional) username + (optional) kind as headers. Raw body
+    avoids needing the `python-multipart` dep, which the venv can't
+    install in this setup.
+
+    `X-Kind` is 'played' (default) or 'study'. Study imports are
+    excluded from personal Elo / accuracy aggregates.
     """
     filename = (x_filename or "upload.pgn").strip()
     lower = filename.lower()
     if not (lower.endswith(".pgn") or lower.endswith(".zip")):
         raise HTTPException(400, "expected .pgn or .zip file (set X-Filename)")
+
+    kind = (x_kind or "played").strip().lower()
+    if kind not in ("played", "study"):
+        raise HTTPException(400, f"X-Kind must be 'played' or 'study', got {kind!r}")
 
     content = await request.body()
     if not content:
@@ -169,7 +178,7 @@ async def upload_pgn(
         )
 
     summary = import_pgn_payload(
-        db, filename=filename, content=content, username=x_username,
+        db, filename=filename, content=content, username=x_username, kind=kind,
     )
     return PgnImportResponse(**summary)
 

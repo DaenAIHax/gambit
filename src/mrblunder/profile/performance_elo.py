@@ -70,7 +70,7 @@ def compute_performance_elo(
         rows = db.execute(
             text(
                 """
-                SELECT id::text AS id, played_at, user_color, opponent_type,
+                SELECT CAST(id AS TEXT) AS id, played_at, user_color, opponent_type,
                        opponent_strength, result
                 FROM games
                 WHERE result IN ('1-0', '0-1', '1/2')

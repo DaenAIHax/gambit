@@ -93,9 +93,15 @@ def _persist_pgn_game(
     *,
     username: str | None,
     source: str,
+    kind: str = "played",
 ) -> uuid.UUID:
     """Persist a single parsed PGN into Game + Positions. No engine
-    evaluations are stored — those are computed lazily by Analyze game."""
+    evaluations are stored — those are computed lazily by Analyze game.
+
+    `kind` is 'played' by default; pass 'study' when importing material
+    that belongs to someone else (coach pack, master games for analysis)
+    so it doesn't tilt the user's Elo / accuracy aggregates.
+    """
     headers = pgn_game.headers
     user_color = _detect_user_color(pgn_game, username)
     opponent_label = (
@@ -114,6 +120,7 @@ def _persist_pgn_game(
         termination=(headers.get("Termination") or "").lower() or None,
         pgn=pgn_str,
         source=source,
+        kind=kind,
         extra={
             "white": headers.get("White"),
             "black": headers.get("Black"),
@@ -133,6 +140,7 @@ def _persist_pgn_game(
         move_number=board.fullmove_number,
         side_to_move="w" if board.turn == chess.WHITE else "b",
         fen=board.fen(),
+        position_key=board.epd(),
         move_san=None,
         move_uci=None,
     ))
@@ -148,6 +156,7 @@ def _persist_pgn_game(
             move_number=board.fullmove_number,
             side_to_move="w" if board.turn == chess.WHITE else "b",
             fen=board.fen(),
+            position_key=board.epd(),
             move_san=san,
             move_uci=move.uci(),
         ))
@@ -182,6 +191,7 @@ def import_pgn_payload(
     content: bytes,
     username: str | None,
     source: str = PGN_IMPORT_SOURCE,
+    kind: str = "played",
 ) -> dict:
     """Parse and persist every game found in `content`. Returns a
     summary suitable for the API response.
@@ -221,7 +231,8 @@ def import_pgn_payload(
                 exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=False)
                 pgn_clean = pgn_game.accept(exporter)
                 gid = _persist_pgn_game(
-                    db, pgn_game, pgn_clean, username=username, source=source,
+                    db, pgn_game, pgn_clean,
+                    username=username, source=source, kind=kind,
                 )
                 imported_ids.append(str(gid))
                 if had_parser_warnings:

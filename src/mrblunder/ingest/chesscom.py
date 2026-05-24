@@ -176,6 +176,7 @@ def _persist_game(
         move_number=board.fullmove_number,
         side_to_move="w" if board.turn == chess.WHITE else "b",
         fen=board.fen(),
+        position_key=board.epd(),
         move_san=None,
         move_uci=None,
     )
@@ -210,6 +211,7 @@ def _persist_game(
             move_number=board.fullmove_number,
             side_to_move=side_to_move,
             fen=board.fen(),
+            position_key=board.epd(),
             move_san=san,
             move_uci=move.uci(),
         )

@@ -14,7 +14,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from mrblunder.db import SessionLocal
 
@@ -80,12 +80,15 @@ def list_games_to_analyze(
             sql += " AND g.source = :source"
             params["source"] = source
         if game_ids:
-            sql += " AND g.id = ANY(:ids)"
+            sql += " AND g.id IN :ids"
             params["ids"] = game_ids
         sql += " ORDER BY g.played_at DESC"
         if limit is not None:
             sql += f" LIMIT {int(limit)}"
-        rows = db.execute(text(sql), params).all()
+        stmt = text(sql)
+        if game_ids:
+            stmt = stmt.bindparams(bindparam("ids", expanding=True))
+        rows = db.execute(stmt, params).all()
         return [row[0] for row in rows]
     finally:
         db.close()

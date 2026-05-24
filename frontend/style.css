@@ -430,6 +430,62 @@ body.pre-game .in-game-only { display: none; }
     font-size: 0.82rem;
     margin-left: 0.4rem;
 }
+
+/* kind tabs: All / Played / Study */
+.kind-tabs {
+    display: inline-flex;
+    border: 1px solid var(--panel-border);
+    border-radius: 5px;
+    overflow: hidden;
+}
+.kind-tab {
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    padding: 0.3rem 0.85rem;
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+    border-right: 1px solid var(--panel-border);
+}
+.kind-tab:last-child { border-right: 0; }
+.kind-tab:hover { color: var(--fg); }
+.kind-tab.active {
+    background: var(--accent, #4a9eff);
+    color: #fff;
+}
+
+/* kind badge on game rows (Study only — Played is the default, no badge) */
+.kind-badge {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.62rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    vertical-align: middle;
+}
+.kind-badge-study {
+    background: rgba(150, 100, 200, 0.18);
+    color: #c0a0d8;
+    border: 1px solid rgba(150, 100, 200, 0.35);
+}
+
+/* radio group for import-as in the PGN upload dialog */
+.kind-radios {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-top: 0.25rem;
+}
+.kind-radios label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    cursor: pointer;
+}
 .hint-line {
     margin: 0 0 0.5rem;
     font-size: 0.78rem;
@@ -1607,6 +1663,64 @@ table tbody tr:hover { background: rgba(var(--accent-rgb), 0.05); }
 }
 .collection-item:hover .collection-del { opacity: 1; }
 .collection-del:hover { color: #d96c6c; }
+
+.collection-export {
+    opacity: 0;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 0.95rem;
+    line-height: 1;
+    padding: 0.25rem 0.3rem;
+    transition: opacity 80ms ease;
+}
+.collection-item:hover .collection-export { opacity: 1; }
+.collection-export:hover { color: var(--fg); }
+
+/* ---------- Pack import dialog preview ---------- */
+.pack-preview {
+    background: var(--panel, rgba(255,255,255,0.03));
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    padding: 0.9rem 1rem;
+    margin-top: 0.9rem;
+}
+.pack-preview-title {
+    margin: 0 0 0.2rem;
+    font-size: 1rem;
+}
+.pack-preview-desc {
+    margin: 0.5rem 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--fg);
+}
+.pack-preview-stats {
+    display: flex;
+    gap: 1rem;
+    align-items: baseline;
+    font-size: 0.82rem;
+}
+.pack-preview-notes {
+    margin-top: 0.6rem;
+    font-size: 0.82rem;
+}
+.pack-preview-notes summary {
+    cursor: pointer;
+    color: var(--muted);
+}
+.pack-preview-notes-body {
+    margin: 0.4rem 0 0;
+    padding: 0.6rem;
+    background: rgba(0,0,0,0.15);
+    border-radius: 4px;
+    font-family: var(--mono, monospace);
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    color: var(--fg);
+    max-height: 12em;
+    overflow: auto;
+}
 
 /* ---------- Games table · bulk selection bar ---------- */
 

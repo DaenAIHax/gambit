@@ -341,6 +341,7 @@ document.getElementById('btn-end').addEventListener('click', () => goTo(history.
 document.getElementById('btn-flip').addEventListener('click', () => cg.toggleOrientation());
 document.getElementById('btn-reset').addEventListener('click', reset);
 document.getElementById('btn-set-fen').addEventListener('click', setFen);
+document.getElementById('btn-multi-engine').addEventListener('click', () => openMultiEngineCompare(chess.fen()));
 // btn-analyze and btn-setup live inside the detail-pane HTML rendered by
 // analyze() / renderAnalysis(), so their listeners are wired there. Kick
 // off the first analysis on load — the engine ladder will populate the
@@ -616,5 +617,181 @@ async function playFromSetup() {
         window.location.href = `/?game=${encodeURIComponent(game.id)}`;
     } catch (err) {
         alert('Could not start game: ' + err.message);
+    }
+}
+
+
+// ---------- Multi-engine compare modal ----------
+
+function ensureMultiEngineStyle() {
+    if (document.getElementById('multi-engine-style')) return;
+    const style = document.createElement('style');
+    style.id = 'multi-engine-style';
+    style.textContent = `
+        .me-modal-backdrop {
+            position: fixed; inset: 0; z-index: 250;
+            background: rgba(0,0,0,0.55);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .me-modal {
+            background: #1e2025; border: 1px solid #2a2d32; border-radius: 10px;
+            max-width: 920px; width: min(92vw, 920px);
+            max-height: 86vh; overflow: auto;
+            padding: 1.2rem 1.3rem;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+        }
+        .me-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.7rem; }
+        .me-head h3 { margin: 0; font-size: 1.05rem; font-weight: 600; color: #f0f3f7; flex: 1; }
+        .me-head button.close {
+            background: transparent; border: none; color: #9aa4b1;
+            font-size: 1.4rem; cursor: pointer; line-height: 1;
+        }
+        .me-head button.close:hover { color: #f0f3f7; }
+        .me-meta { font-size: 0.78rem; color: #9aa4b1; margin-bottom: 0.7rem; }
+        .me-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 0.9rem;
+        }
+        .me-card {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid #2a2d32; border-radius: 8px;
+            padding: 0.8rem 0.9rem;
+        }
+        .me-card-title {
+            font-size: 0.92rem; font-weight: 600; color: #f0f3f7;
+            display: flex; align-items: center; gap: 0.4rem;
+            margin-bottom: 0.4rem;
+        }
+        .me-eval {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 1.5rem; font-weight: 700; color: #f0f3f7;
+            margin: 0.1rem 0 0.4rem 0;
+        }
+        .me-depth { font-size: 0.74rem; color: #9aa4b1; margin-left: 0.4rem; }
+        .me-line {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.82rem; color: #c8cdd4; padding: 0.18rem 0;
+            display: flex; gap: 0.5rem; align-items: baseline;
+        }
+        .me-line-rank { color: #6f747c; min-width: 1.2em; }
+        .me-line-eval { color: #b0d2ff; min-width: 4em; }
+        .me-line-pv { color: #c8cdd4; }
+        .me-error { color: #e07b7b; font-size: 0.82rem; }
+        .me-unavailable { color: #9aa4b1; font-size: 0.82rem; font-style: italic; }
+        .me-divergence {
+            background: rgba(245,207,94,0.12);
+            border-left: 2px solid #f5cf5e;
+            padding: 0.4rem 0.55rem;
+            border-radius: 0 4px 4px 0;
+            font-size: 0.82rem; color: #d4b85d;
+            margin-bottom: 0.7rem;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+function fmtMpvEval(line) {
+    if (line.eval_mate != null) return `#${line.eval_mate}`;
+    if (line.eval_cp == null) return '—';
+    const v = line.eval_cp / 100;
+    return (v >= 0 ? '+' : '') + v.toFixed(2);
+}
+
+function renderMultiEngineCard(r) {
+    if (!r.available) {
+        return `<div class="me-card">
+            <div class="me-card-title">${r.label}</div>
+            <div class="me-unavailable">${r.error || 'not installed'} — install the engine pack to enable</div>
+        </div>`;
+    }
+    if (r.error) {
+        return `<div class="me-card">
+            <div class="me-card-title">${r.label}</div>
+            <div class="me-error">Error: ${r.error}</div>
+        </div>`;
+    }
+    const evalStr = r.eval_mate != null
+        ? `#${r.eval_mate}`
+        : (r.eval_cp != null ? ((r.eval_cp / 100 >= 0 ? '+' : '') + (r.eval_cp / 100).toFixed(2)) : '—');
+    const lines = (r.multipv || []).map((line) => {
+        const sanFromUci = line.pv && line.pv.length ? line.pv[0] : line.move_uci;
+        return `<div class="me-line">
+            <span class="me-line-rank">${line.rank}.</span>
+            <span class="me-line-eval">${fmtMpvEval(line)}</span>
+            <span class="me-line-pv">${sanFromUci}${(line.pv || []).slice(1, 6).map(u => ' ' + u).join('')}</span>
+        </div>`;
+    }).join('');
+    return `<div class="me-card">
+        <div class="me-card-title">${r.label}<span class="me-depth">depth ${r.depth || '?'}</span></div>
+        <div class="me-eval">${evalStr}</div>
+        ${lines}
+    </div>`;
+}
+
+function divergenceLine(results) {
+    // Flag the engines as "disagreeing" if their best moves differ OR
+    // if their cp evaluations differ by 50+ centipawns. Both signal an
+    // ambiguous position — the whole point of this view.
+    const ok = results.filter(r => r.available && !r.error && r.best_move_uci);
+    if (ok.length < 2) return '';
+    const bestMoves = new Set(ok.map(r => r.best_move_uci));
+    let cpSpread = 0;
+    const cps = ok.map(r => r.eval_cp).filter(v => v != null);
+    if (cps.length >= 2) {
+        cpSpread = Math.max(...cps) - Math.min(...cps);
+    }
+    if (bestMoves.size > 1 && cpSpread >= 50) {
+        return `<div class="me-divergence">⚠️ Engines disagree on best move AND eval spread is ${cpSpread} cp — this position is ambiguous.</div>`;
+    }
+    if (bestMoves.size > 1) {
+        return `<div class="me-divergence">Engines pick different best moves — worth a closer look.</div>`;
+    }
+    if (cpSpread >= 50) {
+        return `<div class="me-divergence">Same best move, but eval spread is ${cpSpread} cp.</div>`;
+    }
+    return '';
+}
+
+async function openMultiEngineCompare(fen) {
+    ensureMultiEngineStyle();
+    const backdrop = document.createElement('div');
+    backdrop.className = 'me-modal-backdrop';
+    backdrop.innerHTML = `
+        <div class="me-modal">
+            <div class="me-head">
+                <h3>Compare engines</h3>
+                <button class="close" type="button" aria-label="Close">×</button>
+            </div>
+            <div class="me-meta">${fen}</div>
+            <div class="me-loading" style="color:#9aa4b1;font-size:0.85rem">Analyzing… (this can take 5-15 seconds)</div>
+            <div id="me-results" style="display:none"></div>
+        </div>
+    `;
+    document.body.appendChild(backdrop);
+    const close = () => backdrop.remove();
+    backdrop.querySelector('button.close').addEventListener('click', close);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+
+    try {
+        const res = await fetch('/api/analysis/multi-engine', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fen, depth: 18, multipv: 3, engines: [] }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const payload = await res.json();
+        const wrap = backdrop.querySelector('#me-results');
+        const loading = backdrop.querySelector('.me-loading');
+        if (loading) loading.remove();
+        wrap.style.display = '';
+        const cards = payload.results.map(renderMultiEngineCard).join('');
+        wrap.innerHTML = `
+            ${divergenceLine(payload.results)}
+            <div class="me-grid">${cards}</div>
+        `;
+    } catch (err) {
+        const loading = backdrop.querySelector('.me-loading');
+        if (loading) loading.outerHTML = `<div class="me-error">Error: ${err.message}</div>`;
     }
 }

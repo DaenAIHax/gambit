@@ -12,7 +12,7 @@ from typing import Iterable
 
 import chess
 import chess.pgn
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 
@@ -28,9 +28,9 @@ def _lookup_deepest(db: Session, epds: list[str]) -> tuple[str, str] | None:
     rows = db.execute(
         text(
             "SELECT epd, eco, name, ply FROM openings "
-            "WHERE epd = ANY(:epds) "
+            "WHERE epd IN :epds "
             "ORDER BY ply DESC LIMIT 1"
-        ),
+        ).bindparams(bindparam("epds", expanding=True)),
         {"epds": epds},
     ).first()
     if rows is None:

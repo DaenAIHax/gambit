@@ -98,13 +98,24 @@ def _user_mean_cp_loss(
         params["source"] = source
 
     if half_life_days is None:
-        avg_expr = "AVG(mf.centipawn_loss::numeric)"
+        avg_expr = "AVG(CAST(mf.centipawn_loss AS NUMERIC))"
     else:
-        # exp(-ln(2) * age_days / half_life)  → weight halves every half_life
+        # exp(-ln(2) * age_days / half_life)  → weight halves every half_life.
+        # `age_days` is the only piece that depends on the dialect:
+        #   Postgres:  EXTRACT(EPOCH FROM (NOW() - g.played_at)) / 86400
+        #   SQLite:    julianday('now') - julianday(g.played_at)
+        # Both yield a fractional day count. We pick the form from the
+        # bound engine's dialect (db.bind, fall back to the default).
+        from mrblunder.db.session import engine as _engine
+        dialect = (db.bind or _engine).dialect.name
+        if dialect == "postgresql":
+            age_days_expr = "EXTRACT(EPOCH FROM (NOW() - g.played_at)) / 86400"
+        else:
+            age_days_expr = "(julianday('now') - julianday(g.played_at))"
         avg_expr = (
-            "SUM(EXP(-LN(2) * EXTRACT(EPOCH FROM (NOW() - g.played_at)) / 86400 / :hl) "
-            "    * mf.centipawn_loss::numeric) "
-            "/ NULLIF(SUM(EXP(-LN(2) * EXTRACT(EPOCH FROM (NOW() - g.played_at)) / 86400 / :hl)), 0)"
+            f"SUM(EXP(-LN(2) * {age_days_expr} / :hl) "
+            "    * CAST(mf.centipawn_loss AS NUMERIC)) "
+            f"/ NULLIF(SUM(EXP(-LN(2) * {age_days_expr} / :hl)), 0)"
         )
         params["hl"] = half_life_days
 

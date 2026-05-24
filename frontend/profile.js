@@ -266,13 +266,51 @@ async function loadOpenings() {
     }
 }
 
+async function loadPawnStructures() {
+    const tbody = document.getElementById('pawn-structure-tbody');
+    const meta = document.getElementById('pawn-structure-meta');
+    if (!tbody || !meta) return;
+    try {
+        const res = await fetch('/api/profile/by-pawn-structure');
+        if (!res.ok) throw new Error(await res.text());
+        const rows = await res.json();
+        if (!rows.length) {
+            tbody.innerHTML = '<tr><td colspan="7" class="muted">No analyzed games with a named pawn structure yet. Play a few games and click "Analyze game" on the review page.</td></tr>';
+            meta.textContent = '';
+            return;
+        }
+        const totalGames = rows.reduce((s, r) => s + r.games_played, 0);
+        meta.textContent = `${rows.length} structures · ${totalGames} game appearances`;
+        tbody.innerHTML = rows.map(r => {
+            const winPct = r.win_rate != null ? `${(r.win_rate * 100).toFixed(0)}%` : '—';
+            const cpl = r.mean_user_cp_loss != null ? r.mean_user_cp_loss.toFixed(1) : '—';
+            return `<tr>
+                <td>${r.label}</td>
+                <td>${r.games_played}</td>
+                <td>${r.wins}</td>
+                <td>${r.draws}</td>
+                <td>${r.losses}</td>
+                <td>${winPct}</td>
+                <td>${cpl}</td>
+            </tr>`;
+        }).join('');
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="muted">Error: ${err.message}</td></tr>`;
+    }
+}
+
 async function refreshAll() {
     const btn = document.getElementById('btn-refresh');
     btn.disabled = true;
     btn.textContent = 'Refreshing…';
     try {
         await fetch('/api/profile/refresh', { method: 'POST' });
-        await Promise.all([loadQualityElo(), loadPerformanceElo(), loadOpenings()]);
+        await Promise.all([
+            loadQualityElo(),
+            loadPerformanceElo(),
+            loadOpenings(),
+            loadPawnStructures(),
+        ]);
     } finally {
         btn.disabled = false;
         btn.textContent = 'Refresh data';
@@ -283,3 +321,4 @@ document.getElementById('btn-refresh').addEventListener('click', refreshAll);
 loadQualityElo();
 loadPerformanceElo();
 loadOpenings();
+loadPawnStructures();
