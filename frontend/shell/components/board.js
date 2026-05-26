@@ -110,11 +110,20 @@ export function InteractiveBoard({
     // Chessground whenever the parent's onMove identity changes).
     useEffect(() => { onMoveRef.current = onMove; }, [onMove]);
 
+    // Whose turn it is, derived from the FEN. chessground tracks turnColor
+    // internally and won't accept a drag if it disagrees with movable.color
+    // — and it doesn't update turnColor automatically when you set a new
+    // FEN, so after the engine reply our white-to-move position would
+    // still have turnColor="black" inside chessground until we explicitly
+    // set it. That's the "second move freezes" bug.
+    const turnColor = (fen.split(" ")[1] === "b") ? "black" : "white";
+
     useEffect(() => {
         if (!hostRef.current || cgRef.current) return;
         cgRef.current = Chessground(hostRef.current, {
             fen,
             orientation,
+            turnColor,
             lastMove: lastMove || undefined,
             check: check || undefined,
             movable: {
@@ -151,11 +160,14 @@ export function InteractiveBoard({
     // movable.color after the engine reply landed, so the board froze on
     // the user's second turn. set() takes a partial state object and
     // applies it atomically; one call per re-render keeps it consistent.
+    // turnColor must be re-sent on every update or chessground sticks
+    // with the previous turn and rejects drags.
     useEffect(() => {
         if (!cgRef.current) return;
         cgRef.current.set({
             fen,
             orientation,
+            turnColor,
             lastMove: lastMove || undefined,
             check: check || undefined,
             movable: {
@@ -164,7 +176,7 @@ export function InteractiveBoard({
                 showDests: false,
             },
         });
-    }, [fen, orientation, lastMove, check, movableColor]);
+    }, [fen, orientation, turnColor, lastMove, check, movableColor]);
 
     const styleStr = size == null
         ? "width: 100%; aspect-ratio: 1 / 1;"
