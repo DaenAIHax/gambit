@@ -516,6 +516,7 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
                 phase,
                 setup, setSetup,
                 enginesStatus,
+                installedEngines,
                 busy,
                 statusText,
                 onNewGame: newGame,
@@ -653,13 +654,14 @@ function GameOverBanner({ info, onNewGame }) {
 // ---------------------------------------------------------------------------
 
 function DetailPane({
-    phase, setup, setSetup, enginesStatus, busy, statusText, onNewGame,
+    phase, setup, setSetup, enginesStatus, installedEngines,
+    busy, statusText, onNewGame,
     state, hint, onHint, showEvalBar, onToggleEvalBar, onEndGame,
 }) {
     if (phase === "setup") {
         return h("aside", { class: "detail-pane play-view-setup" },
             h(SetupForm, {
-                setup, setSetup, enginesStatus, busy,
+                setup, setSetup, enginesStatus, installedEngines, busy,
                 statusText, onNewGame,
             }),
         );
@@ -674,7 +676,7 @@ function DetailPane({
 }
 
 
-function SetupForm({ setup, setSetup, enginesStatus, busy, statusText, onNewGame }) {
+function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, statusText, onNewGame }) {
     const maiaDisabled = enginesStatus && !enginesStatus.maia;
     const leelaDisabled = enginesStatus && !enginesStatus.leela;
 
