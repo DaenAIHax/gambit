@@ -24,6 +24,7 @@ class NoCacheStaticFiles(StaticFiles):
 
 from mrblunder.api.analysis import router as analysis_router
 from mrblunder.api.app_settings import LLM_SETTING_KEY, router as app_settings_router
+from mrblunder.api.catalog import router as catalog_router
 from mrblunder.api.coach import router as coach_router
 from mrblunder.api.collections import router as collections_router
 from mrblunder.api.explore import router as explore_router
@@ -175,6 +176,7 @@ app.include_router(collections_router, prefix="/api/collections", tags=["collect
 app.include_router(packs_router, prefix="/api/packs", tags=["packs"])
 app.include_router(analysis_router, prefix="/api/analysis", tags=["analysis"])
 app.include_router(search_router, prefix="/api/search", tags=["search"])
+app.include_router(catalog_router, prefix="/api/catalog", tags=["catalog"])
 
 
 @app.get("/", include_in_schema=False)

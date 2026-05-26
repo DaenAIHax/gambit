@@ -1,0 +1,371 @@
+"""Engine catalog + download manager.
+
+Browse a curated list of UCI engines and Lc0 weights (Stockfish, Leela
+Chess Zero, Maia) and install them with one click. The catalog is a
+static JSON shipped with the app (mrblunder/data/catalog/engines.json);
+new entries arrive via PR.
+
+Downloads stream into ~/.local/share/mrblunder/engines/<id>/, get
+extracted if archived (.tar / .zip / .gz), and (optionally) verified
+against the SHA256 declared in the catalog. Progress is tracked
+in-process; the client polls /download/{task_id} for live updates.
+
+Security note: only URLs on a small whitelist of well-known domains
+are accepted. If a catalog entry slips in with a bad URL the download
+refuses before any network call.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import logging
+import os
+import platform
+import shutil
+import tarfile
+import threading
+import time
+import uuid
+import zipfile
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+# --- Paths ---------------------------------------------------------------
+
+# Bundled static catalog. Lives next to the package so PyInstaller
+# bundles pick it up via the normal data-files mechanism.
+CATALOG_PATH = Path(__file__).resolve().parents[1] / "data" / "catalog" / "engines.json"
+
+# Where downloaded engines land. XDG default with a fallback for older
+# installs that already use ~/.mrblunder.
+def _engines_dir() -> Path:
+    override = os.environ.get("MRBLUNDER_ENGINES_DIR")
+    if override:
+        return Path(override).expanduser()
+    xdg = os.environ.get("XDG_DATA_HOME") or "~/.local/share"
+    return Path(xdg).expanduser() / "mrblunder" / "engines"
+
+
+# Only URLs on this whitelist are accepted. If a catalog entry uses
+# anything else the download refuses *before* hitting the network.
+ALLOWED_HOSTS = {
+    "github.com",
+    "objects.githubusercontent.com",  # GitHub release file CDN
+    "release-assets.githubusercontent.com",
+}
+
+
+# --- OS / arch detection -------------------------------------------------
+
+def _detect_user_os() -> Literal["linux", "macos", "windows"]:
+    s = platform.system().lower()
+    if s == "darwin":
+        return "macos"
+    if s == "windows":
+        return "windows"
+    return "linux"
+
+
+# --- Catalog loading -----------------------------------------------------
+
+def _load_catalog() -> dict:
+    if not CATALOG_PATH.exists():
+        raise RuntimeError(f"catalog file missing: {CATALOG_PATH}")
+    with CATALOG_PATH.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _is_installed(engine_id: str) -> bool:
+    return (_engines_dir() / engine_id).exists()
+
+
+# --- Progress tracking ---------------------------------------------------
+#
+# In-memory dict keyed by task_id. Survives across requests as long as
+# the uvicorn worker is alive; we don't promise restart-resilience here
+# (download is fast and the catalog can be re-fetched anyway).
+
+@dataclass
+class DownloadTask:
+    task_id: str
+    engine_id: str
+    status: Literal[
+        "pending", "downloading", "extracting", "verifying", "completed", "failed"
+    ] = "pending"
+    downloaded_bytes: int = 0
+    total_bytes: int = 0
+    started_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    completed_at: str | None = None
+    error: str | None = None
+
+    @property
+    def progress_pct(self) -> float:
+        if not self.total_bytes:
+            return 0.0
+        return round(100 * self.downloaded_bytes / self.total_bytes, 2)
+
+    def as_dict(self) -> dict:
+        d = asdict(self)
+        d["progress_pct"] = self.progress_pct
+        return d
+
+
+_tasks: dict[str, DownloadTask] = {}
+_tasks_lock = threading.Lock()
+
+
+# --- The actual download/extract job (runs in a background thread) -------
+
+def _verify_url(url: str) -> None:
+    host = urlparse(url).hostname or ""
+    if host not in ALLOWED_HOSTS:
+        raise ValueError(
+            f"refusing download from non-whitelisted host '{host}'. "
+            f"Allowed: {', '.join(sorted(ALLOWED_HOSTS))}"
+        )
+
+
+def _sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _extract_archive(archive_path: Path, kind: str | None, dest_dir: Path) -> None:
+    """Extract into dest_dir. `kind` is taken from the catalog entry
+    ('tar'/'zip'/'gz') so we don't guess from filename — explicit.
+    For 'gz' we treat it as a single file (e.g. maia weights .pb.gz).
+    """
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if kind == "tar":
+        with tarfile.open(archive_path, "r:*") as tf:
+            tf.extractall(dest_dir, filter="data")
+    elif kind == "zip":
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            zf.extractall(dest_dir)
+    elif kind == "gz":
+        # Single-file gzip (e.g. maia-1500.pb.gz → maia-1500.pb).
+        out_name = archive_path.stem  # drops .gz
+        with gzip.open(archive_path, "rb") as gz_in, (dest_dir / out_name).open("wb") as out:
+            shutil.copyfileobj(gz_in, out)
+    else:
+        # No extraction needed — just move the file as-is.
+        shutil.move(str(archive_path), dest_dir / archive_path.name)
+        return
+    # On successful extraction, remove the staged archive.
+    try:
+        archive_path.unlink()
+    except OSError:
+        pass
+
+
+def _run_download(task: DownloadTask, entry: dict) -> None:
+    try:
+        url = entry["url"]
+        _verify_url(url)
+
+        engines_root = _engines_dir()
+        # Stage in a sibling .tmp dir so a failed download never partially
+        # populates the engine's real folder.
+        stage_dir = engines_root / f"{entry['id']}.tmp"
+        final_dir = engines_root / entry["id"]
+        if stage_dir.exists():
+            shutil.rmtree(stage_dir)
+        stage_dir.mkdir(parents=True, exist_ok=True)
+
+        # The archive lives temporarily inside the stage dir.
+        url_path = urlparse(url).path
+        archive_name = url_path.rsplit("/", 1)[-1] or "download.bin"
+        archive_path = stage_dir / archive_name
+
+        task.status = "downloading"
+        task.total_bytes = int(entry.get("size_bytes") or 0)
+
+        with httpx.Client(timeout=httpx.Timeout(60.0, read=None), follow_redirects=True) as client:
+            with client.stream("GET", url) as resp:
+                resp.raise_for_status()
+                # Trust the actual Content-Length over the catalog estimate
+                # when the server provides it.
+                hdr_len = resp.headers.get("Content-Length")
+                if hdr_len and hdr_len.isdigit():
+                    task.total_bytes = int(hdr_len)
+                with archive_path.open("wb") as out:
+                    for chunk in resp.iter_bytes(chunk_size=1 << 16):
+                        out.write(chunk)
+                        task.downloaded_bytes += len(chunk)
+
+        # Optional SHA256 verification (catalog entries can leave it null
+        # while we're bootstrapping; we still warn in that case).
+        expected = entry.get("sha256")
+        if expected:
+            task.status = "verifying"
+            actual = _sha256_of(archive_path)
+            if actual.lower() != expected.lower():
+                raise RuntimeError(
+                    f"SHA256 mismatch: expected {expected[:16]}…, got {actual[:16]}…"
+                )
+
+        task.status = "extracting"
+        _extract_archive(archive_path, entry.get("archive"), stage_dir)
+
+        # Promote stage → final. If final exists from a previous attempt
+        # nuke it (we just successfully replaced it).
+        if final_dir.exists():
+            shutil.rmtree(final_dir)
+        stage_dir.rename(final_dir)
+
+        task.status = "completed"
+        task.completed_at = datetime.now(timezone.utc).isoformat()
+        logger.info("engine downloaded: %s → %s", entry["id"], final_dir)
+    except Exception as exc:
+        task.status = "failed"
+        task.error = str(exc)[:500]
+        task.completed_at = datetime.now(timezone.utc).isoformat()
+        logger.exception("engine download failed: %s", entry.get("id"))
+        # Best-effort cleanup of half-baked stage dir.
+        try:
+            stage_dir = _engines_dir() / f"{entry['id']}.tmp"
+            if stage_dir.exists():
+                shutil.rmtree(stage_dir)
+        except Exception:
+            pass
+
+
+# --- API models ----------------------------------------------------------
+
+class EngineEntry(BaseModel):
+    id: str
+    name: str
+    kind: str
+    description: str
+    version: str | None = None
+    os: str | None = None
+    arch: str | None = None
+    license: str | None = None
+    size_bytes: int | None = None
+    elo: int | None = None
+    url: str
+    source_homepage: str | None = None
+    notes: str | None = None
+    sha256: str | None = None
+    installed: bool
+
+
+class EngineCatalogResponse(BaseModel):
+    schema_version: int
+    user_os: str
+    engines: list[EngineEntry]
+
+
+class DownloadStartResponse(BaseModel):
+    task_id: str
+    engine_id: str
+    started_at: str
+
+
+class DownloadStatusResponse(BaseModel):
+    task_id: str
+    engine_id: str
+    status: str
+    downloaded_bytes: int
+    total_bytes: int
+    progress_pct: float
+    started_at: str
+    completed_at: str | None
+    error: str | None
+
+
+# --- Endpoints -----------------------------------------------------------
+
+@router.get("/engines", response_model=EngineCatalogResponse)
+def list_engines():
+    cat = _load_catalog()
+    out: list[EngineEntry] = []
+    for raw in cat.get("engines", []):
+        out.append(
+            EngineEntry(
+                id=raw["id"],
+                name=raw["name"],
+                kind=raw["kind"],
+                description=raw.get("description", ""),
+                version=raw.get("version"),
+                os=raw.get("os"),
+                arch=raw.get("arch"),
+                license=raw.get("license"),
+                size_bytes=raw.get("size_bytes"),
+                elo=raw.get("elo"),
+                url=raw["url"],
+                source_homepage=raw.get("source_homepage"),
+                notes=raw.get("notes"),
+                sha256=raw.get("sha256"),
+                installed=_is_installed(raw["id"]),
+            )
+        )
+    return EngineCatalogResponse(
+        schema_version=cat.get("schema_version", 1),
+        user_os=_detect_user_os(),
+        engines=out,
+    )
+
+
+@router.post("/engines/{engine_id}/download", response_model=DownloadStartResponse)
+def start_download(engine_id: str):
+    cat = _load_catalog()
+    entry = next((e for e in cat.get("engines", []) if e["id"] == engine_id), None)
+    if entry is None:
+        raise HTTPException(404, f"unknown engine id: {engine_id}")
+
+    # Early bounce on bad URLs so the client sees the failure synchronously
+    # instead of as a background-task error.
+    try:
+        _verify_url(entry["url"])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+    task_id = uuid.uuid4().hex
+    task = DownloadTask(task_id=task_id, engine_id=engine_id)
+    with _tasks_lock:
+        _tasks[task_id] = task
+
+    t = threading.Thread(target=_run_download, args=(task, entry), daemon=True)
+    t.start()
+
+    return DownloadStartResponse(
+        task_id=task_id, engine_id=engine_id, started_at=task.started_at
+    )
+
+
+@router.get(
+    "/engines/download/{task_id}", response_model=DownloadStatusResponse
+)
+def download_status(task_id: str):
+    with _tasks_lock:
+        task = _tasks.get(task_id)
+    if task is None:
+        raise HTTPException(404, "unknown task id")
+    d = task.as_dict()
+    return DownloadStatusResponse(**d)
+
+
+@router.delete("/engines/{engine_id}")
+def uninstall(engine_id: str):
+    target = _engines_dir() / engine_id
+    if not target.exists():
+        raise HTTPException(404, "engine is not installed")
+    shutil.rmtree(target)
+    return {"ok": True, "engine_id": engine_id}
