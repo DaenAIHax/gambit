@@ -11,9 +11,10 @@ Selection strategy:
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 
@@ -43,38 +44,78 @@ def _try_window(
     theme: str | None,
     exclude_ids: list[str],
 ) -> PuzzleHit | None:
-    sql = """
-        SELECT id, fen, moves, rating, themes, opening_tags, popularity, nb_plays
+    # Theme + exclude predicates have to be dialect-aware: on Postgres
+    # `themes` is a real ARRAY(text) so `:theme = ANY(themes)` works; on
+    # SQLite the same column is JSON-encoded text (see StringArray in
+    # db/types.py) so we LIKE-match the serialized form. Excludes are
+    # likewise: ARRAY ops on PG, an expanded NOT IN list on SQLite (also
+    # works on PG, used as the common path).
+    dialect = db.bind.dialect.name
+    params: dict[str, object] = {
+        "lo": user_rating - window,
+        "hi": user_rating + window,
+        "min_plays": MIN_NB_PLAYS,
+    }
+    where = [
+        "rating BETWEEN :lo AND :hi",
+        "COALESCE(nb_plays, 0) >= :min_plays",
+    ]
+    if theme:
+        if dialect == "postgresql":
+            where.append(":theme = ANY(themes)")
+            params["theme"] = theme
+        else:
+            # SQLite stores themes as JSON like `["mate","fork"]`.
+            where.append("themes LIKE :theme_like")
+            params["theme_like"] = f'%"{theme}"%'
+    if exclude_ids:
+        where.append("id NOT IN :excluded")
+        params["excluded"] = list(exclude_ids)
+
+    sql = f"""
+        SELECT id, fen, moves, rating, themes, opening_tags,
+               popularity, nb_plays
         FROM puzzles
-        WHERE rating BETWEEN :lo AND :hi
-          AND COALESCE(nb_plays, 0) >= :min_plays
-          AND (CAST(:theme AS text) IS NULL OR :theme = ANY(themes))
-          AND (cardinality(CAST(:excluded AS text[])) = 0 OR id <> ALL(:excluded))
+        WHERE {' AND '.join(where)}
         ORDER BY COALESCE(popularity, 0) DESC, random()
         LIMIT 1
     """
-    row = db.execute(
-        text(sql),
-        {
-            "lo": user_rating - window,
-            "hi": user_rating + window,
-            "min_plays": MIN_NB_PLAYS,
-            "theme": theme,
-            "excluded": exclude_ids,
-        },
-    ).first()
+    stmt = text(sql)
+    if exclude_ids:
+        # `expanding=True` lets SQLAlchemy fan a list out into the
+        # right number of bind placeholders behind the scenes.
+        stmt = stmt.bindparams(bindparam("excluded", expanding=True))
+    row = db.execute(stmt, params).first()
     if row is None:
         return None
+    # Raw `text()` SQL bypasses the StringArray TypeDecorator on the
+    # read path: SQLite hands back the column verbatim as JSON-encoded
+    # text. On Postgres the driver already gives us a list. Normalise
+    # to list-of-strings here.
     return PuzzleHit(
         id=row.id,
         fen=row.fen,
-        moves=list(row.moves),
+        moves=_decode_array(row.moves) or [],
         rating=int(row.rating),
-        themes=list(row.themes) if row.themes else None,
-        opening_tags=list(row.opening_tags) if row.opening_tags else None,
+        themes=_decode_array(row.themes),
+        opening_tags=_decode_array(row.opening_tags),
         popularity=row.popularity,
         nb_plays=row.nb_plays,
     )
+
+
+def _decode_array(value: object) -> list[str] | None:
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return list(value)
+    if isinstance(value, str):
+        try:
+            decoded = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+        return list(decoded) if isinstance(decoded, list) else None
+    return None
 
 
 def recently_attempted_ids(db: Session, limit: int = EXCLUDE_RECENT) -> list[str]:
