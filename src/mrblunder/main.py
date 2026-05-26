@@ -182,6 +182,13 @@ def index() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "index.html")
 
 
+@app.get("/app", include_in_schema=False)
+def app_shell() -> FileResponse:
+    """New SPA shell with tab manager. Legacy per-page routes still work
+    for backward compatibility and deep-linking."""
+    return FileResponse(FRONTEND_DIR / "app-shell.html")
+
+
 @app.get("/profile", include_in_schema=False)
 def profile_page() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "profile.html")
