@@ -99,6 +99,7 @@ export function InteractiveBoard({
     lastMove = null,
     check = false,
     onMove,                   // (from, to, capturedPiece?) => void
+    premove = false,          // allow queueing a move while it's the opponent's turn
     config = {},
 }) {
     const hostRef = useRef(null);
@@ -137,7 +138,21 @@ export function InteractiveBoard({
                 free: true,
                 showDests: false,
             },
-            premovable: { enabled: false },
+            // Premove: when enabled, the user can drag a piece during
+            // the opponent's turn. chessground queues the move visually
+            // (orange arrow) and auto-fires events.move as soon as
+            // turnColor flips back. Same surface as Lichess play.
+            premovable: {
+                enabled: premove,
+                showDests: false,
+                castle: true,
+                events: {
+                    set: (orig, dest) => {
+                        // Nothing to do — chessground tracks it internally.
+                    },
+                    unset: () => { /* user cancelled premove */ },
+                },
+            },
             draggable: { enabled: true, showGhost: true },
             highlight: { lastMove: true, check: true },
             events: {

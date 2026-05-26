@@ -471,17 +471,11 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
         boardFen = state.fen;
         boardOrientation = colorWord(state.user_color);
         boardLastMove = lastMoveFromState(state);
-        // NOTE: `busy` is intentionally NOT folded in here. If it were,
-        // setBusy(true) inside onUserMove would change movableColor
-        // mid-move, triggering the board's update useEffect to fire a
-        // set({fen, movable}) with the *old* fen (state hasn't been
-        // updated yet — POST /move is still in flight) and snap the
-        // piece back. The guard in onUserMove (`if (busy) return`)
-        // already prevents duplicate submissions; the board can stay
-        // visually movable during "Engine thinking…".
-        boardMovable = (state.is_game_over || !state.user_to_move)
-            ? null
-            : colorWord(state.user_color);
+        // Movable stays on the user's color even while it's the engine's
+        // turn — combined with premove enabled, chessground lets the
+        // user queue a move that auto-fires the moment turnColor flips
+        // back. Only game-over locks the board.
+        boardMovable = state.is_game_over ? null : colorWord(state.user_color);
     } else {
         // Setup phase placeholder board.
         boardFen = new Chess().fen();
@@ -611,6 +605,7 @@ function BoardPane({
                     movableColor,
                     lastMove,
                     onMove,
+                    premove: true,
                     config: {
                         drawable: {
                             enabled: true,
