@@ -22,6 +22,7 @@ import { GamesView } from "./views/games.js";
 import { OpeningsView } from "./views/openings.js";
 import { TrainView } from "./views/train.js";
 import { PuzzlesView } from "./views/puzzles.js";
+import { ExploreView } from "./views/explore.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -93,7 +94,7 @@ const VIEWS = {
     openings: OpeningsView,
     train: TrainView,
     puzzles: PuzzlesView,
-    // explore: ExploreView,  // pending — full analysis board (M3c)
+    explore: ExploreView,
     // review:  ReviewView,   // pending — most complex (M4)
 };
 
@@ -104,7 +105,8 @@ const VIEWS = {
 // blank home tab, so the user can fan out multiple workspaces and pick
 // what to put in each from the sidebar.
 const SINGLETON_TYPES = new Set([
-    "settings", "profile", "games", "search", "openings", "train", "puzzles",
+    "settings", "profile", "games", "search",
+    "openings", "train", "puzzles", "explore",
 ]);
 
 // Sidebar launchers: what the user can click to open a new tab. Icons
@@ -150,12 +152,11 @@ const LAUNCHERS = [
     { type: "profile", title: "Profile", icon: ICON.user },
     { type: "games", title: "Games", icon: ICON.list },
     { type: "openings", title: "Openings", icon: ICON.book },
+    { type: "explore", title: "Explore", icon: ICON.compass },
     { type: "train", title: "Train", icon: ICON.target },
     { type: "puzzles", title: "Puzzles", icon: ICON.puzzle },
     { type: "search", title: "Search", icon: ICON.search },
     { type: "settings", title: "Settings", icon: ICON.settings },
-    // Remaining legacy until M3c (Explore, full analysis board).
-    { type: "legacy", title: "Explore", href: "/explore", icon: ICON.compass },
 ];
 
 function renderIcon(paths) {

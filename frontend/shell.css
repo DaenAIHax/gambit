@@ -533,3 +533,56 @@
     border: 1px dashed var(--panel-border, #2a2d32);
     border-radius: 8px;
 }
+
+
+/* --- Explore view ----------------------------------------------------- */
+.explore-view-fen-block {
+    margin-top: 0.9rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--panel-border, #2a2d32);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.explore-view-fen-label {
+    font-size: 0.78rem;
+}
+.explore-view-fen-input {
+    width: 100%;
+    font: inherit;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.78rem;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--panel-border, #2a2d32);
+    border-radius: 5px;
+    padding: 0.4rem 0.5rem;
+    color: var(--fg, #f0f3f7);
+    resize: vertical;
+    min-height: 2.6rem;
+    box-sizing: border-box;
+}
+.explore-view-fen-input:focus {
+    outline: none;
+    border-color: var(--accent, #6c9ee0);
+}
+.explore-view-fen-error {
+    font-size: 0.75rem;
+    color: #e08840;
+}
+.explore-view-fen-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+.explore-view-fen-actions button {
+    font: inherit;
+    font-size: 0.78rem;
+    padding: 0.35rem 0.7rem;
+    background: rgba(255,255,255,0.04);
+    color: var(--fg, #f0f3f7);
+    border: 1px solid var(--panel-border, #2a2d32);
+    border-radius: 5px;
+    cursor: pointer;
+}
+.explore-view-fen-actions button:hover {
+    border-color: var(--accent, #6c9ee0);
+}
