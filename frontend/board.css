@@ -41,11 +41,14 @@ cg-board square.move-dest:hover {
    a queued premove (only the dot-on-empty-square hint, gated by
    showDests). The consumer has to draw the origin + destination
    themselves. Use a warm orange so it reads as "your queued move" on
-   the dark theme and doesn't collide with the blue dest dots above. */
-cg-board square.current-premove {
-  background-color: rgba(255, 140, 0, 0.55);
-}
+   the dark theme and doesn't collide with the blue dest dots above.
+   `background:` shorthand (not background-color) because .move-dest /
+   .last-move use `background: radial-gradient(...)` — that shorthand
+   resets background-color, so a plain background-color override loses
+   when both classes apply to the same square. */
+cg-board square.current-premove,
 cg-board square.move-dest.current-premove,
-cg-board square.premove-dest.current-premove {
-  background-color: rgba(255, 140, 0, 0.55);
+cg-board square.premove-dest.current-premove,
+cg-board square.last-move.current-premove {
+  background: rgba(255, 140, 0, 0.55);
 }
