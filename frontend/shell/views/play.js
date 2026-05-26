@@ -229,10 +229,16 @@ function buildNewGameBody(setup, userColor) {
 // Top-level view
 // ---------------------------------------------------------------------------
 
-export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
-    // Phase: 'setup' before a game starts (or after End game), 'playing'
-    // while a game is in progress (banner still shows on game-over).
-    const [phase, setPhase] = useState("setup");
+export function PlayView({ tab }) {
+    // When the tab carries a `gameId` payload (Replay-from-Review and
+    // similar handoffs), the view skips setup and resumes the live
+    // session directly. Mounted-once load below.
+    const seededGameId = tab && tab.gameId;
+
+    // Phase: 'setup' before a game starts (or after End game),
+    // 'playing' while a game is in progress (banner still shows on
+    // game-over), 'resuming' while we fetch the seeded state.
+    const [phase, setPhase] = useState(seededGameId ? "resuming" : "setup");
     const [setup, setSetup] = useState(loadInitialSetup);
 
     // Engine availability — gates Maia/Leela radios when those engines
@@ -288,6 +294,35 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
     // Async lifecycle — block setState after unmount.
     const aliveRef = useRef(true);
     useEffect(() => () => { aliveRef.current = false; }, []);
+
+    // Seeded session: when the tab arrived with a gameId (Replay from
+    // Review handoff), skip the setup form, fetch the live state, and
+    // mount straight into the playing phase. On failure (game deleted,
+    // 404, etc.) drop back to setup with an error string instead of
+    // staying on a permanent "resuming…" splash.
+    useEffect(() => {
+        if (!seededGameId) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch(`/api/games/${seededGameId}`);
+                if (!res.ok) throw new Error(await res.text());
+                const s = await res.json();
+                if (cancelled || !aliveRef.current) return;
+                setState(s);
+                setPhase("playing");
+                setStatusText("");
+                setHint({ phase: "idle", move: null, busy: false });
+            } catch (err) {
+                if (cancelled || !aliveRef.current) return;
+                setPhase("setup");
+                setStatusText(
+                    `Could not resume game: ${err.message || err}`);
+            }
+        })();
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [seededGameId]);
 
     // Engine availability check (fires once on mount).
     useEffect(() => {
@@ -574,6 +609,15 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
     // -----------------------------------------------------------------------
     // Render
     // -----------------------------------------------------------------------
+
+    // Seeded-game resume splash. We don't have a state or a fen to mount
+    // the board with yet; rendering the full layout would flash setup +
+    // empty board for one frame.
+    if (phase === "resuming") {
+        return h("div", { class: "play-view play-view-loading" },
+            h("p", { class: "muted" }, "Loading game…"),
+        );
+    }
 
     return h("div", { class: "play-view" },
         h("div", { class: "review-layout" },

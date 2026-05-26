@@ -201,7 +201,14 @@ function nextTabId() {
 
 export function openTab(type, title, opts = {}) {
     if (SINGLETON_TYPES.has(type)) {
-        const existing = openTabs.value.find(t => t.type === type);
+        // Singleton rule applies only to the "unseeded" instance of the
+        // type — a Play tab spawned from Review carries a gameId and
+        // lives independently of the main Play setup tab. Without this
+        // filter, clicking sidebar Play while a replay tab is open
+        // would focus the replay instead of the user's main session.
+        const existing = openTabs.value.find(
+            t => t.type === type && !t.gameId
+        );
         if (existing) {
             activeTabId.value = existing.id;
             return existing.id;
@@ -255,16 +262,22 @@ export function setActiveTabType(type, title) {
         return;
     }
     if (SINGLETON_TYPES.has(type)) {
+        // Same as openTab: only the unseeded instance qualifies as the
+        // singleton; gameId-seeded tabs are independent.
         const existing = openTabs.value.find(
-            t => t.type === type && t.id !== activeId
+            t => t.type === type && t.id !== activeId && !t.gameId
         );
         if (existing) {
             activeTabId.value = existing.id;
             return;
         }
     }
+    // Replacing into a launcher type drops any gameId payload from the
+    // outgoing tab — the new content shouldn't be seeded by stale state.
     openTabs.value = openTabs.value.map(t =>
-        t.id === activeId ? { ...t, type, title } : t
+        t.id === activeId
+            ? { id: t.id, type, title, closable: t.closable }
+            : t
     );
 }
 
@@ -301,8 +314,37 @@ export function openReviewTab(gameId, title) {
     return tab.id;
 }
 
+// Open (or focus) a Play tab seeded with an existing gameId — used by
+// the Review view's "Replay from this position" launcher to pick up a
+// freshly-spawned game inside the SPA instead of redirecting to the
+// legacy /?game= URL. Each gameId gets its own tab; opening the same
+// game twice focuses the existing one. This bypasses the singleton
+// rule on "play" type because the setup tab (no gameId) lives
+// independently from any seeded-game tabs.
+export function openPlayTab(gameId, title) {
+    if (!gameId) return;
+    const existing = openTabs.value.find(
+        t => t.type === "play" && t.gameId === gameId
+    );
+    if (existing) {
+        activeTabId.value = existing.id;
+        return existing.id;
+    }
+    const tab = {
+        id: nextTabId(),
+        type: "play",
+        title: title || "Play",
+        closable: true,
+        gameId,
+    };
+    openTabs.value = [...openTabs.value, tab];
+    activeTabId.value = tab.id;
+    return tab.id;
+}
+
 if (typeof window !== "undefined") {
     window.openReviewTab = openReviewTab;
+    window.openPlayTab = openPlayTab;
 }
 
 // ---------------------------------------------------------------------------

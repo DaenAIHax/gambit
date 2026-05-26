@@ -30,6 +30,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chess } from "chess.js";
 
 import { ReviewBoard } from "../components/board.js";
+import { openPlayTab } from "../app.js";
 
 
 // ---------------------------------------------------------------------------
@@ -527,11 +528,11 @@ export function ReviewView({ tab }) {
             });
             if (!res.ok) throw new Error(await res.text());
             const newGame = await res.json();
-            // The Play tab (singleton) doesn't know how to consume an
-            // existing game id yet — and rewiring it is out of scope
-            // for this migration. Punt to the legacy play page; it
-            // happily picks up ?game=<id> and resumes the new game.
-            window.location.href = `/?game=${encodeURIComponent(newGame.id)}`;
+            // Open a fresh Play tab seeded with the new game id. The
+            // Play view picks up `tab.gameId`, fetches its state, and
+            // mounts straight into the playing phase.
+            const title = `Replay · ply ${currentPly}/${game.moves.length}`;
+            openPlayTab(newGame.id, title);
         } catch (err) {
             window.alert("Could not start replay: " + (err.message || err));
         }
