@@ -369,3 +369,111 @@ def uninstall(engine_id: str):
         raise HTTPException(404, "engine is not installed")
     shutil.rmtree(target)
     return {"ok": True, "engine_id": engine_id}
+
+
+# --- Installed engines (for the Play view dropdown) ----------------------
+#
+# The Play view needs to know which engines the user can actually pick.
+# That's the union of:
+#   - Stockfish in system PATH (always assumed present — the app wouldn't
+#     have started without it)
+#   - Engines downloaded via this catalog (binaries in ~/.local/share/...)
+#   - Maia/Leela weights downloaded via this catalog (still need Lc0
+#     present somewhere; here we assume it is, since the nix dev shell
+#     ships lc0 and the bundle ships it too)
+#
+# We return one "playable" entry per usable engine — Maia weights become
+# separate entries (one per rating) rather than a generic "Maia" choice,
+# so the user can directly pick "Maia 1500" in the dropdown.
+
+class PlayableEngine(BaseModel):
+    id: str                # unique identifier the Play view passes back to POST /api/games
+    name: str              # display label ("Stockfish 18", "Maia 1500", ...)
+    kind: str              # "stockfish" | "maia" | "leela" — what the backend dispatches on
+    strength: int | None   # UCI_Elo for stockfish, rating for maia, None for leela
+    leela_tier: str | None # "small"|"medium"|"big" for leela
+    source: str            # "system" or "downloaded" — diagnostic
+
+
+class PlayableEnginesResponse(BaseModel):
+    engines: list[PlayableEngine]
+
+
+def _maia_rating_from_id(engine_id: str) -> int | None:
+    """maia-1500 → 1500, anything else → None."""
+    if not engine_id.startswith("maia-"):
+        return None
+    try:
+        return int(engine_id.split("-", 1)[1])
+    except (IndexError, ValueError):
+        return None
+
+
+@router.get("/engines/installed", response_model=PlayableEnginesResponse)
+def list_playable_engines():
+    """What the Play view shows in its opponent dropdown.
+
+    Combines the always-present Stockfish with whatever the user has
+    downloaded via the catalog. Returns one entry per playable
+    configuration, not per file."""
+    catalog = _load_catalog()
+    engines_dir = _engines_dir()
+
+    out: list[PlayableEngine] = []
+
+    # Always include the system Stockfish — required by the app.
+    # Default UCI_Elo presets matching what the legacy New Game dialog
+    # exposes; the Play view picks one from these.
+    out.append(PlayableEngine(
+        id="stockfish-system",
+        name="Stockfish (system)",
+        kind="stockfish",
+        strength=1500,
+        leela_tier=None,
+        source="system",
+    ))
+
+    if not engines_dir.exists():
+        return PlayableEnginesResponse(engines=out)
+
+    # Downloaded Stockfish binaries — one entry each, distinguished by id.
+    for entry in catalog.get("engines", []):
+        if entry["kind"] != "engine":
+            continue
+        if not entry["id"].startswith("stockfish-"):
+            continue
+        if not (engines_dir / entry["id"]).exists():
+            continue
+        out.append(PlayableEngine(
+            id=entry["id"],
+            name=f"{entry['name']} ({entry.get('os','')})",
+            kind="stockfish",
+            strength=1500,
+            leela_tier=None,
+            source="downloaded",
+        ))
+
+    # Downloaded Maia weights — one entry per rating bucket.
+    for entry in catalog.get("engines", []):
+        if entry["kind"] != "weights":
+            continue
+        rating = _maia_rating_from_id(entry["id"])
+        if rating is None:
+            continue
+        if not (engines_dir / entry["id"]).exists():
+            continue
+        out.append(PlayableEngine(
+            id=entry["id"],
+            name=f"Maia {rating}",
+            kind="maia",
+            strength=rating,
+            leela_tier=None,
+            source="downloaded",
+        ))
+
+    # Downloaded Lc0 binaries (rare on Linux/mac; the upstream releases
+    # only ship Windows builds). If both an Lc0 binary AND BT4-style
+    # weights are installed we'd surface a "Leela BT4" entry — for now
+    # the catalog only carries Maia weights so this path is dormant.
+
+    return PlayableEnginesResponse(engines=out)

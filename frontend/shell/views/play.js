@@ -238,6 +238,12 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
     // aren't installed.
     const [enginesStatus, setEnginesStatus] = useState(null);
 
+    // Playable opponents (Stockfish + downloaded engines + Maia weights).
+    // Source: /api/catalog/engines/installed. Drives the unified
+    // "Opponent" dropdown so the user only sees what they can actually
+    // start a game against.
+    const [installedEngines, setInstalledEngines] = useState(null);
+
     // Last GameStateResponse from the server. Source of truth for fen,
     // legal moves, eval, game-over.
     const [state, setState] = useState(null);
@@ -279,6 +285,31 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
         })();
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Fetch the list of playable opponents (system Stockfish + everything
+    // installed via the catalog). Refetched whenever the user might have
+    // installed something — we re-poll when the tab gains focus.
+    useEffect(() => {
+        let cancelled = false;
+        async function load() {
+            try {
+                const res = await fetch("/api/catalog/engines/installed");
+                if (!res.ok) return;
+                const data = await res.json();
+                if (cancelled || !aliveRef.current) return;
+                setInstalledEngines(data.engines || []);
+            } catch { /* ignore */ }
+        }
+        load();
+        // Refetch on focus so newly-downloaded engines appear without
+        // a hard reload of the Play view.
+        const onFocus = () => { if (aliveRef.current) load(); };
+        window.addEventListener("focus", onFocus);
+        return () => {
+            cancelled = true;
+            window.removeEventListener("focus", onFocus);
+        };
     }, []);
 
     // -----------------------------------------------------------------------
@@ -651,51 +682,61 @@ function SetupForm({ setup, setSetup, enginesStatus, busy, statusText, onNewGame
         setSetup((s) => ({ ...s, [key]: value }));
     }
 
+    // Build the unified Opponent dropdown options from the installed list.
+    // Each option carries an `engine` kind plus the strength/tier that
+    // identifies the exact variant, so picking "Maia 1500" sets both
+    // setup.engine="maia" and setup.maia=1500 in one go.
+    const opponentOptions = (installedEngines || []).map((e, idx) => ({
+        key: `${e.kind}-${e.id}-${idx}`,
+        label: e.name,
+        kind: e.kind,
+        strength: e.strength,
+        leelaTier: e.leela_tier,
+    }));
+
+    // Which option is currently selected — match by kind + strength/tier.
+    const currentOptionKey = (() => {
+        const opt = opponentOptions.find((o) => {
+            if (o.kind !== setup.engine) return false;
+            if (o.kind === "maia") return o.strength === setup.maia;
+            if (o.kind === "leela") return o.leelaTier === setup.leelaTier;
+            return true;  // stockfish: first matching wins
+        });
+        return opt ? opt.key : "";
+    })();
+
+    function pickOpponent(key) {
+        const opt = opponentOptions.find((o) => o.key === key);
+        if (!opt) return;
+        setSetup((s) => ({
+            ...s,
+            engine: opt.kind,
+            ...(opt.kind === "maia" ? { maia: opt.strength } : {}),
+            ...(opt.kind === "leela" && opt.leelaTier
+                ? { leelaTier: opt.leelaTier }
+                : {}),
+        }));
+    }
+
     return h(Fragment, null,
         h("h3", { class: "play-view-section-title" }, "New game"),
 
-        // --- Engine picker ---
+        // --- Opponent picker (single dropdown populated from installed engines) ---
         h("div", { class: "play-view-section" },
-            h("div", { class: "muted" }, "Opponent"),
-            h("div", { class: "engine-row" },
-                h("label", null,
-                    h("input", {
-                        type: "radio",
-                        name: "engine",
-                        value: "stockfish",
-                        checked: setup.engine === "stockfish",
-                        onChange: () => setField("engine", "stockfish"),
-                    }),
-                    " Stockfish",
-                ),
-                h("label", {
-                    style: maiaDisabled ? "opacity: 0.5;" : "",
-                    title: maiaDisabled ? "Maia not installed" : "",
-                },
-                    h("input", {
-                        type: "radio",
-                        name: "engine",
-                        value: "maia",
-                        checked: setup.engine === "maia",
-                        disabled: maiaDisabled,
-                        onChange: () => setField("engine", "maia"),
-                    }),
-                    " Maia (human-like)",
-                ),
-                h("label", {
-                    style: leelaDisabled ? "opacity: 0.5;" : "",
-                    title: leelaDisabled ? "Leela not installed" : "",
-                },
-                    h("input", {
-                        type: "radio",
-                        name: "engine",
-                        value: "leela",
-                        checked: setup.engine === "leela",
-                        disabled: leelaDisabled,
-                        onChange: () => setField("engine", "leela"),
-                    }),
-                    " Leela (neural)",
-                ),
+            h("label", { class: "strength-row" },
+                h("span", null, "Opponent"),
+                installedEngines === null
+                    ? h("span", { class: "muted" }, "Loading…")
+                    : opponentOptions.length === 0
+                        ? h("span", { class: "muted" }, "No engines installed — open the Engines tab to add one.")
+                        : h("select", {
+                            value: currentOptionKey,
+                            onChange: (e) => pickOpponent(e.target.value),
+                        },
+                            opponentOptions.map((o) =>
+                                h("option", { key: o.key, value: o.key }, o.label),
+                            ),
+                        ),
             ),
         ),
 
@@ -714,35 +755,14 @@ function SetupForm({ setup, setSetup, enginesStatus, busy, statusText, onNewGame
             )
             : null,
 
-        // --- Maia rating ---
-        setup.engine === "maia"
-            ? h("label", { class: "strength-row" },
-                h("span", null, "Maia level"),
-                h("select", {
-                    value: String(setup.maia),
-                    onChange: (e) => setField("maia", parseInt(e.target.value, 10)),
-                },
-                    MAIA_RATINGS.map((r) =>
-                        h("option", { key: r, value: String(r) }, String(r)),
-                    ),
-                ),
-            )
-            : null,
+        // Maia rating + Leela network are now implicit in the Opponent
+        // dropdown above (each Maia/Leela variant is its own entry), so
+        // these selectors are gone. Only Leela move time stays separate
+        // because it's a runtime knob, not a binary/weights identity.
 
-        // --- Leela tier + move time ---
+        // --- Leela move time ---
         setup.engine === "leela"
             ? h(Fragment, null,
-                h("label", { class: "strength-row" },
-                    h("span", null, "Leela network"),
-                    h("select", {
-                        value: setup.leelaTier,
-                        onChange: (e) => setField("leelaTier", e.target.value),
-                    },
-                        LEELA_TIERS.map((t) =>
-                            h("option", { key: t.value, value: t.value }, t.label),
-                        ),
-                    ),
-                ),
                 h("label", { class: "strength-row" },
                     h("span", null, "Move time"),
                     h("select", {
