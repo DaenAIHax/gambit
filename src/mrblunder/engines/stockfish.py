@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 import os
+import shutil
+from pathlib import Path
 
 import chess
 import chess.engine
 
-DEFAULT_BIN = os.environ.get("STOCKFISH_PATH", "stockfish")
+logger = logging.getLogger(__name__)
 
 
 # Stockfish official `UCI_Elo` clamp range
@@ -13,8 +16,79 @@ UCI_ELO_MIN = 1320
 UCI_ELO_MAX = 3190
 
 
+def _engines_install_dir() -> Path:
+    """Same XDG path the catalog downloader writes to.
+
+    Kept duplicated (vs. importing from mrblunder.api.catalog) to avoid
+    a circular import — engines must be importable before the API layer
+    is wired up at startup."""
+    override = os.environ.get("MRBLUNDER_ENGINES_DIR")
+    if override:
+        return Path(override).expanduser()
+    xdg = os.environ.get("XDG_DATA_HOME") or "~/.local/share"
+    return Path(xdg).expanduser() / "mrblunder" / "engines"
+
+
+def _find_downloaded_stockfish() -> str | None:
+    """Return the path of a Stockfish binary inside the user's downloaded
+    engines dir, or None if nothing is installed.
+
+    We walk every `stockfish-*` subdir and pick the first file whose name
+    starts with 'stockfish' and is executable. The official tarballs
+    extract to <id>/stockfish/stockfish-<platform>-<arch>; the official
+    zips drop stockfish-<platform>-<arch>.exe at the root."""
+    root = _engines_install_dir()
+    if not root.exists():
+        return None
+    # Newest-first by directory name (versions sort lexicographically
+    # well enough — sf_18 > sf_17).
+    for engine_dir in sorted(root.iterdir(), reverse=True):
+        if not engine_dir.is_dir() or not engine_dir.name.startswith("stockfish-"):
+            continue
+        for candidate in engine_dir.rglob("stockfish*"):
+            if not candidate.is_file():
+                continue
+            # Skip docs, scripts, source — must be the binary.
+            name = candidate.name.lower()
+            if name.endswith((".txt", ".md", ".sh", ".py", ".cff", ".yml", ".cpp", ".h")):
+                continue
+            if os.access(candidate, os.X_OK) or name.endswith(".exe"):
+                return str(candidate)
+    return None
+
+
+def default_stockfish_path() -> str:
+    """Resolve Stockfish at call time so engines downloaded after
+    startup are picked up without a server restart.
+
+    Order:
+      1. STOCKFISH_PATH env override
+      2. Newest binary in the catalog's engines dir (downloaded via the
+         in-app download manager)
+      3. `stockfish` on the system PATH (nix devshell, system pkg, …)
+      4. literal 'stockfish' — lets python-chess raise its own
+         FileNotFoundError with a helpful message.
+    """
+    explicit = os.environ.get("STOCKFISH_PATH")
+    if explicit:
+        return explicit
+    downloaded = _find_downloaded_stockfish()
+    if downloaded:
+        return downloaded
+    on_path = shutil.which("stockfish")
+    if on_path:
+        return on_path
+    return "stockfish"
+
+
+# Kept for backward-compat with anything that imports DEFAULT_BIN —
+# captured at import time so the value is stable per worker; callers
+# that want freshness should use default_stockfish_path() directly.
+DEFAULT_BIN = default_stockfish_path()
+
+
 def open_stockfish(
-    path: str = DEFAULT_BIN,
+    path: str | None = None,
     *,
     threads: int = 1,
     hash_mb: int = 64,
@@ -26,7 +100,12 @@ def open_stockfish(
     `UCI_LimitStrength` and pins playing strength to a target rating
     (clamped to Stockfish's 1320-3190 range). When `uci_elo` is None
     the engine plays at full strength.
+
+    `path=None` resolves lazily via default_stockfish_path() so engines
+    downloaded after server startup are picked up automatically.
     """
+    if path is None:
+        path = default_stockfish_path()
     eng = chess.engine.SimpleEngine.popen_uci(path)
     config: dict[str, object] = {}
     if threads != 1:
