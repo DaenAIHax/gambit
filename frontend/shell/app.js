@@ -91,19 +91,70 @@ const VIEWS = {
 // types focuses the existing one instead of duplicating.
 const SINGLETON_TYPES = new Set(["home", "settings", "profile"]);
 
-// Sidebar launchers: what the user can click to open a new tab.
+// Sidebar launchers: what the user can click to open a new tab. Icons
+// are inlined SVG (Lucide-style) so we don't pull a font/icon library.
+// Each path uses stroke="currentColor" so theming follows CSS color.
+
+const ICON = {
+    home: 'M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z',
+    settings: [
+        'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+        'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    ],
+    user: [
+        'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2',
+        'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+    ],
+    list: [
+        'M8 6h13M8 12h13M8 18h13',
+        'M3 6h.01M3 12h.01M3 18h.01',
+    ],
+    compass: [
+        'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+        'M16.24 7.76 13.41 16.24 4.93 19.07 7.76 10.59 16.24 7.76z',
+    ],
+    search: [
+        'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z',
+        'M21 21l-4.35-4.35',
+    ],
+    target: [
+        'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+        'M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z',
+        'M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    ],
+    puzzle: 'M19 11h2a2 2 0 0 1 0 4h-2v4a2 2 0 0 1-2 2h-4v-2a2 2 0 0 0-4 0v2H5a2 2 0 0 1-2-2v-4H1a2 2 0 0 1 0-4h2V7a2 2 0 0 1 2-2h4V3a2 2 0 1 1 4 0v2h4a2 2 0 0 1 2 2v4z',
+    book: [
+        'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z',
+        'M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z',
+    ],
+};
+
 const LAUNCHERS = [
-    { type: "home", title: "Home" },
-    { type: "settings", title: "Settings" },
+    { type: "home", title: "Home", icon: ICON.home },
+    { type: "settings", title: "Settings", icon: ICON.settings },
     // The rest stay as legacy deep-links until their view is migrated.
-    { type: "legacy", title: "Profile", href: "/profile" },
-    { type: "legacy", title: "Games", href: "/games" },
-    { type: "legacy", title: "Explore", href: "/explore" },
-    { type: "legacy", title: "Search", href: "/search" },
-    { type: "legacy", title: "Train", href: "/train" },
-    { type: "legacy", title: "Puzzles", href: "/puzzles" },
-    { type: "legacy", title: "Openings", href: "/openings" },
+    { type: "legacy", title: "Profile", href: "/profile", icon: ICON.user },
+    { type: "legacy", title: "Games", href: "/games", icon: ICON.list },
+    { type: "legacy", title: "Explore", href: "/explore", icon: ICON.compass },
+    { type: "legacy", title: "Search", href: "/search", icon: ICON.search },
+    { type: "legacy", title: "Train", href: "/train", icon: ICON.target },
+    { type: "legacy", title: "Puzzles", href: "/puzzles", icon: ICON.puzzle },
+    { type: "legacy", title: "Openings", href: "/openings", icon: ICON.book },
 ];
+
+function renderIcon(paths) {
+    const list = Array.isArray(paths) ? paths : [paths];
+    return h("svg", {
+        class: "shell-icon",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "1.75",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "aria-hidden": "true",
+    }, ...list.map((d, i) => h("path", { key: i, d })));
+}
 
 // ---------------------------------------------------------------------------
 // Tab API
@@ -165,9 +216,12 @@ export function focusTab(id) {
 
 function Sidebar() {
     return h("aside", { class: "shell-sidebar" },
-        h("div", { class: "shell-brand" },
-            h("h1", null, "Mr Blunder"),
-        ),
+        h("a", {
+            class: "shell-brand",
+            href: "/app",
+            title: "Mr Blunder",
+            "aria-label": "Mr Blunder home",
+        }, "♔"),  // ♔ — fits the project, no extra asset
         h("nav", { class: "shell-launcher" },
             ...LAUNCHERS.map(l => h(LauncherButton, { launcher: l, key: l.type + (l.href || "") }))
         ),
@@ -175,17 +229,34 @@ function Sidebar() {
 }
 
 function LauncherButton({ launcher }) {
-    if (launcher.type === "legacy") {
-        return h("a", {
-            class: "shell-launcher-btn",
-            href: launcher.href,
-        }, launcher.title);
+    const isLegacy = launcher.type === "legacy";
+    // Highlight when the active tab's type matches this launcher's. Lets
+    // the user see "I'm on Settings" without parsing the tab bar.
+    const activeId = activeTabId.value;
+    const activeTab = openTabs.value.find(t => t.id === activeId);
+    const isCurrent = !isLegacy && activeTab && activeTab.type === launcher.type;
+    const common = {
+        class: "shell-launcher-btn"
+            + (isLegacy ? " is-legacy" : "")
+            + (isCurrent ? " is-active" : ""),
+        title: launcher.title,
+        "aria-label": launcher.title,
+    };
+    const children = [
+        renderIcon(launcher.icon),
+        // Tiny corner badge so legacy items read as "leaves the SPA".
+        isLegacy
+            ? h("span", { class: "shell-legacy-mark", "aria-hidden": "true" }, "↗")
+            : null,
+    ];
+    if (isLegacy) {
+        return h("a", { ...common, href: launcher.href }, ...children);
     }
     return h("button", {
         type: "button",
-        class: "shell-launcher-btn",
+        ...common,
         onClick: () => openTab(launcher.type, launcher.title),
-    }, launcher.title);
+    }, ...children);
 }
 
 function TabBar() {
