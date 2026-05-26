@@ -21,6 +21,7 @@ import { SearchView } from "./views/search.js";
 import { GamesView } from "./views/games.js";
 import { OpeningsView } from "./views/openings.js";
 import { TrainView } from "./views/train.js";
+import { PuzzlesView } from "./views/puzzles.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -91,7 +92,7 @@ const VIEWS = {
     games: GamesView,
     openings: OpeningsView,
     train: TrainView,
-    // puzzles: PuzzlesView,  // pending — interactive Chessground (M3b)
+    puzzles: PuzzlesView,
     // explore: ExploreView,  // pending — full analysis board (M3c)
     // review:  ReviewView,   // pending — most complex (M4)
 };
@@ -103,7 +104,7 @@ const VIEWS = {
 // blank home tab, so the user can fan out multiple workspaces and pick
 // what to put in each from the sidebar.
 const SINGLETON_TYPES = new Set([
-    "settings", "profile", "games", "search", "openings", "train",
+    "settings", "profile", "games", "search", "openings", "train", "puzzles",
 ]);
 
 // Sidebar launchers: what the user can click to open a new tab. Icons
@@ -150,12 +151,11 @@ const LAUNCHERS = [
     { type: "games", title: "Games", icon: ICON.list },
     { type: "openings", title: "Openings", icon: ICON.book },
     { type: "train", title: "Train", icon: ICON.target },
+    { type: "puzzles", title: "Puzzles", icon: ICON.puzzle },
     { type: "search", title: "Search", icon: ICON.search },
     { type: "settings", title: "Settings", icon: ICON.settings },
-    // Remaining views stay as legacy until M3b/M3c (interactive board
-    // wrappers + view ports).
+    // Remaining legacy until M3c (Explore, full analysis board).
     { type: "legacy", title: "Explore", href: "/explore", icon: ICON.compass },
-    { type: "legacy", title: "Puzzles", href: "/puzzles", icon: ICON.puzzle },
 ];
 
 function renderIcon(paths) {
