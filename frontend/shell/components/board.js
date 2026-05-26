@@ -105,6 +105,7 @@ export function InteractiveBoard({
     onMove,                   // (from, to, capturedPiece?) => void
     premove = false,          // allow queueing a move while it's the opponent's turn
     premoveDests = null,      // optional Map<square, square[]> — restricts which premoves are accepted
+    dests = null,             // optional Map<square, square[]> — when set, paint legal-destination dots and reject non-legal moves
     syncEpoch = 0,            // bump to force a re-sync even if fen is unchanged
     config = {},
 }) {
@@ -138,15 +139,17 @@ export function InteractiveBoard({
             lastMove: lastMove || undefined,
             check: check || undefined,
             movable: {
-                // `free: true` because we don't pre-compute the dests Map
-                // here; the caller's onMove handler validates server-side
-                // (POST /move) and snaps the board back via a state
-                // re-render if the move is rejected. Less visual hinting
-                // than dests-driven mode but no false rejections, which
-                // matters during gameplay.
+                // Two modes:
+                //   - dests provided (Play view, where the server gives
+                //     us legal_moves_uci): `free: false` + showDests on,
+                //     chessground paints the dots and rejects illegal
+                //     drops before our handler fires.
+                //   - dests null (Explore view, where the user is
+                //     free-roaming): `free: true`, caller validates.
                 color: movableColor || undefined,
-                free: true,
-                showDests: false,
+                free: dests == null,
+                dests: dests || undefined,
+                showDests: dests != null,
             },
             // Premove: when enabled, the user can drag a piece during
             // the opponent's turn. chessground queues the move visually
@@ -221,8 +224,9 @@ export function InteractiveBoard({
             check: check || undefined,
             movable: {
                 color: movableColor || undefined,
-                free: true,
-                showDests: false,
+                free: dests == null,
+                dests: dests || undefined,
+                showDests: dests != null,
             },
             // Re-send premovable on each update; otherwise toggling it
             // at runtime (Play view's "Premove" switch) wouldn't take
@@ -249,7 +253,7 @@ export function InteractiveBoard({
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove, premoveDests, syncEpoch]);
+    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove, premoveDests, dests, syncEpoch]);
 
     const styleStr = size == null
         ? "width: 100%; aspect-ratio: 1 / 1;"

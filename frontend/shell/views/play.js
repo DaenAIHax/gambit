@@ -24,7 +24,7 @@
 // picker can come later.
 
 import { h, Fragment } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chess } from "chess.js";
 
 import { InteractiveBoard } from "../components/board.js";
@@ -34,8 +34,6 @@ import { openReviewTab } from "../app.js";
 // ---------------------------------------------------------------------------
 // Constants — mirror frontend/start-game-dialog.js + app.js sidebar.
 // ---------------------------------------------------------------------------
-
-const BOARD_SIZE = 480;
 
 const MAIA_RATINGS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
 const LEELA_TIERS = [
@@ -547,6 +545,29 @@ export function PlayView({ tab }) {
         return [];
     })();
 
+    // Legal-move dests for the side that's about to move. Source: the
+    // server's `legal_moves_uci` (authoritative). Wrapped in useMemo
+    // keyed on the FEN so chessground only re-applies it when the
+    // position actually changes; otherwise a new Map identity every
+    // render would re-fire the board's set() useEffect and could
+    // interrupt drag/animation. When it's the engine's turn we pass
+    // an empty Map — premove logic uses its own `premoveDests`.
+    const legalDestsMap = useMemo(() => {
+        if (!state || state.is_game_over || !state.user_to_move) {
+            return new Map();
+        }
+        const m = new Map();
+        for (const uci of state.legal_moves_uci) {
+            const from = uci.slice(0, 2);
+            const to = uci.slice(2, 4);
+            const arr = m.get(from) || [];
+            if (!arr.includes(to)) arr.push(to);
+            m.set(from, arr);
+        }
+        return m;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [state ? state.fen : null]);
+
     // Pseudo-legal moves for the player on the current position, used to
     // restrict which premoves chessground accepts. Without this, premove
     // would allow geometrically-possible-but-blocked moves (bishop
@@ -632,6 +653,7 @@ export function PlayView({ tab }) {
                 onMove: onUserMove,
                 premoveEnabled,
                 premoveDests: premoveDestsMap,
+                dests: legalDestsMap,
                 syncEpoch: boardSyncEpoch,
                 showEvalBar,
                 evalInfo: fmtEvalLabel(state),
@@ -715,7 +737,7 @@ function LeftPane({ phase, state, moves, statusText }) {
 
 function BoardPane({
     fen, orientation, movableColor, lastMove, onMove, premoveEnabled,
-    premoveDests, syncEpoch,
+    premoveDests, dests, syncEpoch,
     showEvalBar, evalInfo, gameOver, gameOverBanner,
     onNewGameFromBanner, shapes,
 }) {
@@ -736,12 +758,13 @@ function BoardPane({
                 h(InteractiveBoard, {
                     fen,
                     orientation,
-                    size: BOARD_SIZE,
+                    size: null,  // responsive — sized by .play-view-board-stack CSS
                     movableColor,
                     lastMove,
                     onMove,
                     premove: premoveEnabled,
                     premoveDests,
+                    dests,
                     syncEpoch,
                     config: {
                         drawable: {

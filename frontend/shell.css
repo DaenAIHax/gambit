@@ -741,8 +741,18 @@
     position: relative;
     display: flex;
     justify-content: center;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
+    /* Board scales with viewport — same formula as the Review view
+     * wrap. min(viewport height limit, available column width minus
+     * the eval-bar gutter). aspect-ratio inside the cg-wrap keeps
+     * the square shape. No fixed-px cap. */
+    width: min(calc(100vh - 220px), calc(100% - 30px));
+    aspect-ratio: 1 / 1;
+}
+.play-view-board-stack > .cg-wrap {
+    width: 100% !important;
+    height: 100% !important;
 }
 
 /* Banner already styled in style.css (.game-over-banner). Inside the
