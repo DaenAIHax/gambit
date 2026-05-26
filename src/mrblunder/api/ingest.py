@@ -4,7 +4,15 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as DbSession
 
+from datetime import datetime, timezone
+
+from mrblunder.api.app_settings import (
+    INGEST_ACCOUNTS_KEY,
+    get_saved_lichess_token,
+)
 from mrblunder.api.games import get_db
+from mrblunder.db import SessionLocal
+from mrblunder.db.models import AppSetting
 from mrblunder.ingest import (
     BaselineProgress,
     IngestProgress,
@@ -13,6 +21,26 @@ from mrblunder.ingest import (
     ingest_lichess_user,
 )
 from mrblunder.ingest.pgn_import import import_pgn_payload
+
+
+def _stamp_last_synced(provider: str) -> None:
+    """Record the wall-clock time of the most recent successful sync for
+    the given provider in app_settings.ingest_accounts.
+
+    Called from the background task at the *end* of an ingest so the UI
+    can show "last synced 5 minutes ago" without the user reloading."""
+    db = SessionLocal()
+    try:
+        row = db.get(AppSetting, INGEST_ACCOUNTS_KEY)
+        value = dict(row.value) if row and row.value else {}
+        value[f"{provider}_last_synced"] = datetime.now(timezone.utc).isoformat()
+        if row is None:
+            db.add(AppSetting(key=INGEST_ACCOUNTS_KEY, value=value))
+        else:
+            row.value = value
+        db.commit()
+    finally:
+        db.close()
 
 router = APIRouter()
 
@@ -78,6 +106,8 @@ def trigger_chesscom_ingest(
 
     def _run() -> None:
         ingest_chesscom_user(req.username, progress)
+        if progress.status == "completed":
+            _stamp_last_synced("chesscom")
 
     background_tasks.add_task(_run)
     return {"status": "started", "username": req.username, "provider": "chesscom"}
@@ -109,11 +139,17 @@ class LichessIngestRequest(BaseModel):
 def trigger_lichess_ingest(
     req: LichessIngestRequest,
     background_tasks: BackgroundTasks,
+    db: DbSession = Depends(get_db),
 ):
     key = ("lichess", req.username)
     existing = _progress.get(key)
     if existing is not None and existing.status == "running":
         raise HTTPException(409, "ingest already running for this user")
+
+    # If the caller didn't supply a token explicitly, fall back to the one
+    # saved in settings.ingest-accounts. Saves the user from re-entering
+    # it on every "Sync now" click.
+    effective_token = req.token or get_saved_lichess_token(db)
 
     progress = IngestProgress(username=req.username)
     _progress[key] = progress
@@ -126,8 +162,10 @@ def trigger_lichess_ingest(
             since_ms=req.since_ms,
             until_ms=req.until_ms,
             perf_types=req.perf_types,
-            token=req.token,
+            token=effective_token,
         )
+        if progress.status == "completed":
+            _stamp_last_synced("lichess")
 
     background_tasks.add_task(_run)
     return {"status": "started", "username": req.username, "provider": "lichess"}

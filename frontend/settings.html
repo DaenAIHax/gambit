@@ -85,6 +85,38 @@
 
         <section class="table-card">
             <div class="table-card-header">
+                <h2>Connect accounts</h2>
+                <div class="table-card-meta">
+                    Sync your games from Chess.com and Lichess. Public games only; no
+                    OAuth required. Lichess API token is optional — needed only to
+                    bypass the shared rate limit on big syncs. Tokens stay local and
+                    are never sent to Lichess for write actions.
+                </div>
+            </div>
+            <div id="ingest-accounts" class="llm-settings">
+                <label class="llm-row">
+                    <span>Chess.com username</span>
+                    <input id="chesscom-username" type="text" autocomplete="off" placeholder="your-chesscom-handle">
+                </label>
+                <label class="llm-row">
+                    <span>Lichess username</span>
+                    <input id="lichess-username" type="text" autocomplete="off" placeholder="your-lichess-handle">
+                </label>
+                <label class="llm-row">
+                    <span>Lichess API token <em class="muted">(optional)</em></span>
+                    <input id="lichess-token" type="password" autocomplete="off" placeholder="leave empty to keep existing">
+                </label>
+                <div class="llm-actions">
+                    <button id="ingest-save" type="button">Save</button>
+                    <button id="sync-chesscom" type="button">Sync Chess.com</button>
+                    <button id="sync-lichess" type="button">Sync Lichess</button>
+                </div>
+                <div id="ingest-status" class="llm-status muted"></div>
+            </div>
+        </section>
+
+        <section class="table-card">
+            <div class="table-card-header">
                 <h2>Game analysis quality</h2>
                 <div class="table-card-meta">
                     Controls Stockfish depth + parallelism for "Analyze game". Higher quality = slower.

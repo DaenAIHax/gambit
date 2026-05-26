@@ -228,3 +228,102 @@ _PING_MESSAGES = [
     {"role": "system", "content": "Reply with exactly: PONG"},
     {"role": "user", "content": "ping"},
 ]
+
+
+# --- ingest accounts (chess.com / lichess) --------------------------------
+#
+# Single row in app_settings with key='ingest_accounts' and a JSONB value
+# holding { chesscom_username, lichess_username, lichess_token,
+# chesscom_last_synced, lichess_last_synced }. The lichess_token is
+# stored verbatim and never sent to the client; only a boolean
+# `lichess_token_set` flag is returned. Tokens are read-only (we never
+# write to lichess) — purely to bypass the shared 20 req/s rate limit.
+
+INGEST_ACCOUNTS_KEY = "ingest_accounts"
+
+
+def _load_ingest_accounts(db: DbSession) -> dict:
+    row = db.get(AppSetting, INGEST_ACCOUNTS_KEY)
+    if row is None:
+        return {}
+    return dict(row.value or {})
+
+
+def _save_ingest_accounts(db: DbSession, value: dict) -> None:
+    row = db.get(AppSetting, INGEST_ACCOUNTS_KEY)
+    if row is None:
+        row = AppSetting(key=INGEST_ACCOUNTS_KEY, value=value)
+        db.add(row)
+    else:
+        row.value = value
+    db.commit()
+
+
+def get_saved_lichess_token(db: DbSession) -> str | None:
+    """Read the saved Lichess token (used by ingest endpoints).
+
+    Exposed as a helper so the ingest layer can call sync flows with the
+    user's saved credentials without re-implementing the storage lookup.
+    """
+    return _load_ingest_accounts(db).get("lichess_token") or None
+
+
+class IngestAccountsResponse(BaseModel):
+    chesscom_username: str | None
+    lichess_username: str | None
+    lichess_token_set: bool
+    chesscom_last_synced: str | None
+    lichess_last_synced: str | None
+
+
+class IngestAccountsRequest(BaseModel):
+    chesscom_username: str | None = None
+    lichess_username: str | None = None
+    # None means "keep existing" so the user can edit usernames without
+    # re-typing the token every time. Empty string means "clear it".
+    lichess_token: str | None = None
+
+
+def _to_accounts_response(value: dict) -> IngestAccountsResponse:
+    return IngestAccountsResponse(
+        chesscom_username=value.get("chesscom_username") or None,
+        lichess_username=value.get("lichess_username") or None,
+        lichess_token_set=bool(value.get("lichess_token")),
+        chesscom_last_synced=value.get("chesscom_last_synced") or None,
+        lichess_last_synced=value.get("lichess_last_synced") or None,
+    )
+
+
+@router.get("/ingest-accounts", response_model=IngestAccountsResponse)
+def get_ingest_accounts(db: DbSession = Depends(get_db)):
+    return _to_accounts_response(_load_ingest_accounts(db))
+
+
+@router.put("/ingest-accounts", response_model=IngestAccountsResponse)
+def put_ingest_accounts(
+    req: IngestAccountsRequest, db: DbSession = Depends(get_db)
+):
+    existing = _load_ingest_accounts(db)
+
+    # Username fields: missing / None → keep existing. Empty string → clear.
+    def _resolve(req_value: str | None, key: str) -> str | None:
+        if req_value is None:
+            return existing.get(key)
+        stripped = req_value.strip()
+        return stripped or None
+
+    new_value = {
+        "chesscom_username": _resolve(req.chesscom_username, "chesscom_username"),
+        "lichess_username": _resolve(req.lichess_username, "lichess_username"),
+        # Token: same "keep existing" semantics, empty = clear.
+        "lichess_token": (
+            existing.get("lichess_token")
+            if req.lichess_token is None
+            else (req.lichess_token.strip() or None)
+        ),
+        # Preserve last-sync timestamps (only the ingest endpoints write them).
+        "chesscom_last_synced": existing.get("chesscom_last_synced"),
+        "lichess_last_synced": existing.get("lichess_last_synced"),
+    }
+    _save_ingest_accounts(db, new_value)
+    return _to_accounts_response(new_value)
