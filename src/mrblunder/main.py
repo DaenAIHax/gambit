@@ -40,7 +40,8 @@ from mrblunder.coach import OllamaClient, make_llm_client
 from mrblunder.config import settings
 from mrblunder.db import SessionLocal
 from mrblunder.db.bootstrap import ensure_schema
-from mrblunder.db.models import AppSetting
+from mrblunder.db.models import AppSetting, Opening
+from mrblunder.openings.loader import load_openings_tsvs
 from mrblunder.orchestrator import session as session_module
 
 logger = logging.getLogger(__name__)
@@ -121,12 +122,40 @@ def _wire_llm() -> None:
         )
 
 
+def _ensure_openings_book() -> None:
+    """Populate the openings reference table on first boot if empty.
+
+    Without this, ECO classification silently no-ops — every imported
+    game stays unclassified, even though the TSV book and loader are
+    both shipped with the app. Idempotent: skipped once the table has
+    rows. Non-fatal: if the TSVs are missing (e.g. broken bundle) the
+    app still starts.
+    """
+    db = SessionLocal()
+    try:
+        if db.query(Opening).first() is not None:
+            return
+        n = load_openings_tsvs(db)
+        logger.info("openings book populated on first boot: %d entries", n)
+    except FileNotFoundError as exc:
+        logger.warning(
+            "openings TSV bundle missing (%s) — ECO classification disabled. "
+            "Run `python -m mrblunder.openings load` to fix.",
+            exc,
+        )
+    except Exception:
+        logger.exception("openings book bootstrap failed — continuing without it.")
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Bring SQLite installs up to schema on first boot. Postgres
     # installs are already migrated by the Docker entrypoint and this
     # call is a no-op for them.
     ensure_schema()
+    _ensure_openings_book()
     _wire_llm()
     yield
     session_module.shutdown_all()

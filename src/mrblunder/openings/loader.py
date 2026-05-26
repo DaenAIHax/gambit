@@ -79,7 +79,7 @@ def load_openings_tsvs(db: Session, tsv_dir: Path | None = None) -> int:
                     if ply > e_ply or (ply == e_ply and name < e_name):
                         book[epd] = (eco, name, ply, pgn)
 
-    db.execute(text("TRUNCATE TABLE openings"))
+    db.execute(text("DELETE FROM openings"))
     if book:
         db.execute(
             text(
