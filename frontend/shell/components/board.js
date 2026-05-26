@@ -155,6 +155,15 @@ export function InteractiveBoard({
         };
     }, []);
 
+    // lastMove is a fresh [from,to] array on every parent render even
+    // when the actual squares haven't changed. Using it directly as a
+    // useEffect dep would cause every parent re-render (e.g. setBusy
+    // during a move) to retrigger set() with the *current-state* fen —
+    // which is stale until the POST /move response lands → visible
+    // snap-back. Derive a primitive key so the dep only "changes" when
+    // the actual squares change.
+    const lastMoveKey = lastMove ? `${lastMove[0]}|${lastMove[1]}` : "";
+
     // Single set() per render — earlier we split into three useEffects
     // (fen / orientation / movable) and chessground ended up with stale
     // movable.color after the engine reply landed, so the board froze on
@@ -176,7 +185,8 @@ export function InteractiveBoard({
                 showDests: false,
             },
         });
-    }, [fen, orientation, turnColor, lastMove, check, movableColor]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor]);
 
     const styleStr = size == null
         ? "width: 100%; aspect-ratio: 1 / 1;"
