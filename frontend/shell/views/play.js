@@ -373,6 +373,24 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
     async function onUserMove(orig, dest) {
         if (!state || busy || state.is_game_over || !state.user_to_move) return;
 
+        // Client-side legality check using the server's legal_moves_uci.
+        // chessground accepts any move (free:true) so it'll happily let
+        // the user drop a queen on their own king — without this check
+        // we'd send it to the server, see "illegal move: …", and the
+        // user would briefly see the wrong piece on the wrong square
+        // before the snap-back lands. Reject locally instead.
+        const baseUci = orig + dest;
+        const isLegal = state.legal_moves_uci.includes(baseUci)
+            || state.legal_moves_uci.some(
+                (m) => m.length === 5 && m.slice(0, 4) === baseUci
+            );
+        if (!isLegal) {
+            // Snap the piece back without bothering the network.
+            setState({ ...state });
+            forceBoardSync();
+            return;
+        }
+
         // Promotion detection: same trick as legacy — check whether the
         // base UCI is illegal but UCI+q is legal in this position.
         let promo = "";
