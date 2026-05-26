@@ -284,6 +284,127 @@
     margin: 0 auto;
 }
 
+/* Outer container for the migrated Games view: sidebar (folders) +
+ * the main column. .games-layout in style.css is the grid; the
+ * .games-view-layout selector here adds shell-specific tweaks
+ * (no max-width cap, gap matches the rest of the shell). */
+.shell-content .games-view-layout {
+    max-width: 1280px;
+    margin: 0 auto;
+    gap: 1rem;
+}
+.games-view-main {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+}
+
+/* Per-row action buttons (📁, ×) in the trailing columns. Faint by
+ * default; the row's :hover bumps the opacity so the buttons read
+ * as "appears on demand" without flashing into view on every row. */
+.row-action-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 1.05rem;
+    padding: 0.2rem 0.4rem;
+    line-height: 1;
+    opacity: 0.45;
+    transition: opacity 100ms ease, color 100ms ease;
+}
+.games-view-row:hover .row-action-btn { opacity: 1; }
+.row-action-btn:hover { color: var(--accent); }
+.row-action-btn.row-action-danger:hover { color: #d96c6c; }
+
+/* Selected row tint — pairs with the .selected class set on
+ * .games-view-row when its checkbox is on. */
+.games-view-row.selected {
+    background: rgba(var(--accent-rgb, 108, 158, 224), 0.12);
+}
+.games-view-table .select-col {
+    width: 32px;
+    text-align: center;
+}
+.games-view-table .select-col input { cursor: pointer; }
+
+/* Modal overlay (used by the FolderPickerDialog). We don't use the
+ * native <dialog> element here because the form-level useState
+ * lifecycle is easier to reason about with a plain Preact node. */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 500;
+    padding: 1rem;
+}
+.modal-overlay .modal-card {
+    max-width: 420px;
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    overflow: hidden;
+}
+.modal-overlay .modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--panel-border);
+}
+.modal-overlay .modal-head h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 500;
+}
+.modal-overlay .modal-section { padding: 0.85rem 1rem; }
+.modal-overlay .modal-foot {
+    padding: 0.65rem 1rem;
+    border-top: 1px solid var(--panel-border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+.modal-overlay .modal-close {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 1.2rem;
+    line-height: 1;
+    padding: 0.2rem 0.45rem;
+    cursor: pointer;
+}
+.modal-overlay .modal-close:hover {
+    color: var(--fg);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.folder-picker-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    max-height: 50vh;
+    overflow-y: auto;
+}
+.folder-picker-item label {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.folder-picker-item label:hover { background: rgba(255,255,255,0.04); }
+.folder-picker-item input { cursor: pointer; }
+
 .games-view-table {
     width: 100%;
     border-collapse: collapse;

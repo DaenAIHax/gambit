@@ -12,7 +12,7 @@ import chess.engine
 import chess.pgn
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session as DbSession
 
 from mrblunder.analysis import pgn_tree
@@ -860,6 +860,40 @@ def delete_game(game_id: uuid.UUID, db: DbSession = Depends(get_db)):
     session_module.remove(game_id)
     db.delete(game)
     db.commit()
+
+
+class BulkDeleteRequest(BaseModel):
+    ids: list[uuid.UUID]
+
+
+class BulkDeleteResponse(BaseModel):
+    deleted: int
+    missing: int
+
+
+@router.post("/bulk-delete", response_model=BulkDeleteResponse)
+def bulk_delete_games(
+    body: BulkDeleteRequest, db: DbSession = Depends(get_db)
+) -> BulkDeleteResponse:
+    """Bulk-delete a batch of games. Same cascade as DELETE /{id}, but
+    issued in a single transaction so the SQLite case stays fast for
+    50-id selections (separate POSTs would each open a transaction).
+
+    Returns counts so the UI can tell the user how many actually
+    landed — missing ids are not an error.
+    """
+    if not body.ids:
+        return BulkDeleteResponse(deleted=0, missing=0)
+    games = db.execute(
+        select(Game).where(Game.id.in_(body.ids))
+    ).scalars().all()
+    found = {g.id for g in games}
+    missing = sum(1 for i in body.ids if i not in found)
+    for g in games:
+        session_module.remove(g.id)
+        db.delete(g)
+    db.commit()
+    return BulkDeleteResponse(deleted=len(games), missing=missing)
 
 
 class AnalyzeStatusResponse(BaseModel):

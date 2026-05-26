@@ -1,22 +1,31 @@
-// Games view — Preact port of the legacy /games list, scoped to read-only
-// browsing. The legacy page (still live at /games) keeps bulk select, bulk
-// delete, collection assignment, PGN import, pack import/export, and the
-// batch-analyze flow. This view migrates only the table + filters +
-// paginated browsing + click-a-row to open the legacy review.
+// Games view — Preact port of the legacy /games list, with feature
+// parity for the day-to-day workflow:
+//   - Collections sidebar (list / create / delete / filter)
+//   - Per-row delete + bulk delete
+//   - Per-row folder picker + bulk "Move to folder"
+//   - Per-row + bulk "Analyze" hitting POST /api/games/batch-analyze
+//     plus polling /batch-analyze/status with a top-of-table banner
+//   - Filters (kind, source, folder server-side; date/result/opening
+//     client-side over the current page)
 //
-// API surface used here (intentionally narrow):
-//   GET /api/games?limit=&offset=&kind=&collection_id=&source=
-//   GET /api/collections
+// Explicitly skipped (still legacy-only, for now):
+//   - PGN import dialog
+//   - .mrblunder-pack import/export
+//   - Column sort by header click — the previous shell view didn't
+//     have it either; keeping it that way to stay focused.
 //
-// The backend currently does not accept since/until/result/opening filters
-// on /api/games, so those filters are applied client-side over the page
-// returned by the server. That keeps the contract here additive with the
-// existing endpoint — no backend changes needed for the shell migration.
+// All bulk endpoints exist on the backend; bulk-delete shipped in the
+// same release as this port (POST /api/games/bulk-delete).
 
 import { h, Fragment } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 
 import { openReviewTab } from "../app.js";
+
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
 
 const PAGE_SIZE = 50;
 
@@ -34,12 +43,22 @@ const RESULT_OPTIONS = [
     { value: "none", label: "No result recorded" },
 ];
 
+const ANALYZE_POLL_MS = 1500;
+
+
+// ---------------------------------------------------------------------------
+// Formatting helpers
+// ---------------------------------------------------------------------------
+
 function fmtDate(iso) {
     if (!iso) return "—";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "—";
-    return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "2-digit" })
-        + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleDateString(undefined, {
+        year: "numeric", month: "short", day: "2-digit",
+    }) + " " + d.toLocaleTimeString(undefined, {
+        hour: "2-digit", minute: "2-digit",
+    });
 }
 
 function fmtCpLoss(v) {
@@ -50,8 +69,10 @@ function fmtCpLoss(v) {
 function fmtResultCell(r, userColor) {
     if (!r) return h("span", { class: "muted" }, "—");
     if (r === "1/2") return h("span", { class: "result" }, "½–½");
-    const userWon = (r === "1-0" && userColor === "w") || (r === "0-1" && userColor === "b");
-    const userLost = (r === "0-1" && userColor === "w") || (r === "1-0" && userColor === "b");
+    const userWon = (r === "1-0" && userColor === "w")
+        || (r === "0-1" && userColor === "b");
+    const userLost = (r === "0-1" && userColor === "w")
+        || (r === "1-0" && userColor === "b");
     const cls = userWon ? "result win" : userLost ? "result loss" : "result";
     return h("span", { class: cls }, r);
 }
@@ -60,8 +81,6 @@ function toDateOnly(iso) {
     if (!iso) return null;
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return null;
-    // Normalise to a yyyy-mm-dd string so we can compare with the date
-    // inputs without TZ surprises.
     return d.toISOString().slice(0, 10);
 }
 
@@ -92,9 +111,12 @@ function applyClientFilters(rows, { since, until, result, opening }) {
     });
 }
 
+
+// ---------------------------------------------------------------------------
+// View
+// ---------------------------------------------------------------------------
+
 export function GamesView({ tab }) {
-    // `tab` is accepted to match the shell signature but ignored — Games
-    // is a single-pane view for now.
     void tab;
 
     const [kind, setKind] = useState("");
@@ -113,40 +135,87 @@ export function GamesView({ tab }) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
-    // Load collections once for the dropdown.
-    useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            try {
-                const res = await fetch("/api/collections");
-                if (!res.ok) throw new Error(await res.text());
-                const data = await res.json();
-                if (!cancelled) setCollections(Array.isArray(data) ? data : []);
-            } catch (err) {
-                if (!cancelled) setCollectionsErr(err.message || String(err));
-            }
-        })();
-        return () => { cancelled = true; };
-    }, []);
+    // Selection (Set of game ids). When non-empty the BulkBar shows.
+    const [selected, setSelected] = useState(new Set());
 
-    // Reset to page 0 whenever any filter changes. Without this you can
-    // page past the end of the new filtered set and see "empty page" even
-    // though results exist on page 0.
+    // Folder picker modal — keyed by gameId. null = closed.
+    const [folderPickerFor, setFolderPickerFor] = useState(null);
+
+    // Batch analyze status. null = idle; {status, total_positions,
+    // analyzed_positions, error_message?} during/after a run.
+    const [analyzeStatus, setAnalyzeStatus] = useState(null);
+
+    // Counter bumped whenever something is created/deleted; useEffects
+    // that fetch lists subscribe to it so they refresh after a mutation.
+    const [refreshTick, setRefreshTick] = useState(0);
+    const bumpRefresh = () => setRefreshTick(t => t + 1);
+
+    // -- Collections -------------------------------------------------------
+
+    async function refreshCollections() {
+        try {
+            const res = await fetch("/api/collections");
+            if (!res.ok) throw new Error(await res.text());
+            const data = await res.json();
+            setCollections(Array.isArray(data) ? data : []);
+            setCollectionsErr(null);
+        } catch (err) {
+            setCollectionsErr(err.message || String(err));
+        }
+    }
+
+    useEffect(() => { refreshCollections(); }, [refreshTick]);
+
+    async function createCollection(name) {
+        try {
+            const res = await fetch("/api/collections", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name }),
+            });
+            if (!res.ok) {
+                window.alert("Could not create folder: " + await res.text());
+                return false;
+            }
+            bumpRefresh();
+            return true;
+        } catch (err) {
+            window.alert("Could not create folder: " + (err.message || err));
+            return false;
+        }
+    }
+
+    async function deleteCollection(c) {
+        if (!window.confirm(
+            `Delete folder "${c.name}"? Games inside it are not deleted.`
+        )) return;
+        try {
+            const res = await fetch(`/api/collections/${c.id}`, {
+                method: "DELETE",
+            });
+            if (!res.ok) {
+                window.alert("Could not delete: " + await res.text());
+                return;
+            }
+            if (collectionId === c.id) setCollectionId("");
+            bumpRefresh();
+        } catch (err) {
+            window.alert("Could not delete: " + (err.message || err));
+        }
+    }
+
+    // -- Games list refetch ------------------------------------------------
+
     useEffect(() => {
         setPage(0);
     }, [kind, collectionId, since, until, result, opening]);
 
-    // Fetch the server page on kind/collection/page change. since/until/
-    // result/opening are applied client-side below so they don't trigger
-    // a refetch — the server doesn't accept them anyway.
     useEffect(() => {
         let cancelled = false;
         setLoading(true);
         setError(null);
         (async () => {
             try {
-                // Over-fetch by 1 so we can tell whether there's a next
-                // page without a separate count query.
                 const params = new URLSearchParams();
                 params.set("limit", String(PAGE_SIZE + 1));
                 params.set("offset", String(page * PAGE_SIZE));
@@ -166,64 +235,415 @@ export function GamesView({ tab }) {
             }
         })();
         return () => { cancelled = true; };
-    }, [kind, collectionId, page]);
+    }, [kind, collectionId, page, refreshTick]);
 
     const visibleRows = useMemo(
-        () => applyClientFilters(serverRows, { since, until, result, opening }),
+        () => applyClientFilters(serverRows,
+            { since, until, result, opening }),
         [serverRows, since, until, result, opening],
     );
-
     const clientFiltered = serverRows.length !== visibleRows.length;
 
-    return h("div", { class: "games-view" },
-        h(HeaderCard),
-        h(FiltersCard, {
-            kind, setKind,
-            collectionId, setCollectionId,
+    // -- Delete (single + bulk) -------------------------------------------
+
+    async function deleteGame(row) {
+        if (!window.confirm(
+            `Delete game from ${fmtDate(row.played_at)}? `
+            + `This is irreversible.`
+        )) return;
+        try {
+            const res = await fetch(`/api/games/${row.id}`,
+                { method: "DELETE" });
+            if (!res.ok) {
+                window.alert("Could not delete: " + await res.text());
+                return;
+            }
+            setSelected(s => {
+                if (!s.has(row.id)) return s;
+                const next = new Set(s);
+                next.delete(row.id);
+                return next;
+            });
+            bumpRefresh();
+        } catch (err) {
+            window.alert("Could not delete: " + (err.message || err));
+        }
+    }
+
+    async function bulkDelete() {
+        const ids = Array.from(selected);
+        if (!ids.length) return;
+        if (!window.confirm(
+            `Delete ${ids.length} game${ids.length === 1 ? "" : "s"}? `
+            + `This is irreversible.`
+        )) return;
+        try {
+            const res = await fetch("/api/games/bulk-delete", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ids }),
+            });
+            if (!res.ok) {
+                window.alert("Could not delete: " + await res.text());
+                return;
+            }
+            setSelected(new Set());
+            bumpRefresh();
+        } catch (err) {
+            window.alert("Could not delete: " + (err.message || err));
+        }
+    }
+
+    // -- Analyze (per-row, bulk, all) -------------------------------------
+
+    async function startBatchAnalyze(body, label) {
+        setAnalyzeStatus({ status: "starting" });
+        try {
+            const res = await fetch("/api/games/batch-analyze", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body || {}),
+            });
+            if (!res.ok && res.status !== 409) {
+                setAnalyzeStatus({
+                    status: "failed",
+                    error_message: await res.text(),
+                });
+                return;
+            }
+            // Poll loop. status keys mirror the backend's BatchAnalyze
+            // schema; we keep going until completed/failed.
+            // eslint-disable-next-line no-constant-condition
+            while (true) {
+                await new Promise(r => setTimeout(r, ANALYZE_POLL_MS));
+                let s;
+                try {
+                    s = await (await fetch(
+                        "/api/games/batch-analyze/status")).json();
+                } catch { continue; }
+                setAnalyzeStatus({ ...s, label });
+                if (s.status === "completed") {
+                    bumpRefresh();  // pick up new classifications
+                    return;
+                }
+                if (s.status === "failed") return;
+            }
+        } catch (err) {
+            setAnalyzeStatus({
+                status: "failed", error_message: String(err),
+            });
+        }
+    }
+
+    async function analyzeOne(row) {
+        await startBatchAnalyze(
+            { game_ids: [row.id] },
+            `Analyzing game from ${fmtDate(row.played_at)}`);
+    }
+
+    async function bulkAnalyze() {
+        const ids = Array.from(selected);
+        if (!ids.length) return;
+        await startBatchAnalyze(
+            { game_ids: ids },
+            `Analyzing ${ids.length} game${ids.length === 1 ? "" : "s"}`);
+    }
+
+    async function analyzeAll() {
+        await startBatchAnalyze({}, "Analyzing all unprocessed games");
+    }
+
+    // -- Selection helpers ------------------------------------------------
+
+    function toggleSelected(id) {
+        setSelected(s => {
+            const next = new Set(s);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    }
+
+    function toggleSelectAll() {
+        setSelected(s => {
+            // If every visible row is already selected, clear the
+            // visible-row subset; otherwise add them all in.
+            const visibleIds = visibleRows.map(r => r.id);
+            const allOn = visibleIds.length > 0
+                && visibleIds.every(id => s.has(id));
+            if (allOn) {
+                const next = new Set(s);
+                for (const id of visibleIds) next.delete(id);
+                return next;
+            }
+            const next = new Set(s);
+            for (const id of visibleIds) next.add(id);
+            return next;
+        });
+    }
+
+    function clearSelection() {
+        setSelected(new Set());
+    }
+
+    // -- Render -----------------------------------------------------------
+
+    return h("div", { class: "games-layout games-view-layout" },
+        h(CollectionsSidebar, {
             collections, collectionsErr,
-            since, setSince,
-            until, setUntil,
-            result, setResult,
-            opening, setOpening,
+            activeCollectionId: collectionId,
+            onSelect: setCollectionId,
+            onCreate: createCollection,
+            onDelete: deleteCollection,
         }),
-        h(TableCard, {
-            rows: visibleRows,
-            loading,
-            error,
-            page,
-            hasMore,
-            clientFiltered,
-            serverCount: serverRows.length,
-            onPrev: () => setPage((p) => Math.max(0, p - 1)),
-            onNext: () => setPage((p) => p + 1),
-        }),
+        h("div", { class: "games-view-main" },
+            h(HeaderCard, {
+                onAnalyzeAll: analyzeAll,
+                analyzeRunning: analyzeStatus
+                    && (analyzeStatus.status === "running"
+                        || analyzeStatus.status === "starting"),
+            }),
+            analyzeStatus
+                ? h(AnalyzeBanner, {
+                    status: analyzeStatus,
+                    onDismiss: () => setAnalyzeStatus(null),
+                })
+                : null,
+            h(FiltersCard, {
+                kind, setKind,
+                collections, collectionsErr,
+                since, setSince,
+                until, setUntil,
+                result, setResult,
+                opening, setOpening,
+            }),
+            selected.size > 0
+                ? h(BulkBar, {
+                    count: selected.size,
+                    onAnalyze: bulkAnalyze,
+                    onDelete: bulkDelete,
+                    onClear: clearSelection,
+                })
+                : null,
+            h(TableCard, {
+                rows: visibleRows,
+                loading, error,
+                page, hasMore,
+                clientFiltered,
+                serverCount: serverRows.length,
+                onPrev: () => setPage((p) => Math.max(0, p - 1)),
+                onNext: () => setPage((p) => p + 1),
+                selected,
+                onToggleRow: toggleSelected,
+                onToggleAll: toggleSelectAll,
+                onDeleteRow: deleteGame,
+                onAnalyzeRow: analyzeOne,
+                onOpenFolderPicker: setFolderPickerFor,
+                collections,
+            }),
+        ),
+        folderPickerFor
+            ? h(FolderPickerDialog, {
+                gameId: folderPickerFor,
+                collections,
+                onClose: () => setFolderPickerFor(null),
+                onChanged: () => { bumpRefresh(); },
+            })
+            : null,
     );
 }
 
-function HeaderCard() {
+
+// ---------------------------------------------------------------------------
+// CollectionsSidebar
+// ---------------------------------------------------------------------------
+
+function CollectionsSidebar({
+    collections, collectionsErr,
+    activeCollectionId, onSelect,
+    onCreate, onDelete,
+}) {
+    const [showForm, setShowForm] = useState(false);
+    const [name, setName] = useState("");
+    const [busy, setBusy] = useState(false);
+
+    async function submit(e) {
+        e.preventDefault();
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        setBusy(true);
+        try {
+            if (await onCreate(trimmed)) {
+                setName("");
+                setShowForm(false);
+            }
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return h("aside", { class: "collections-sidebar" },
+        h("div", { class: "collections-head" },
+            h("h3", null, "Folders"),
+            h("button", {
+                type: "button",
+                class: "collections-add",
+                title: "New folder",
+                onClick: () => setShowForm(s => !s),
+            }, showForm ? "×" : "+"),
+        ),
+        showForm
+            ? h("form", {
+                class: "new-collection-form",
+                onSubmit: submit,
+                autocomplete: "off",
+            },
+                h("input", {
+                    type: "text",
+                    placeholder: "Folder name…",
+                    maxlength: 120,
+                    required: true,
+                    value: name,
+                    onInput: (e) => setName(e.target.value),
+                    autoFocus: true,
+                }),
+                h("div", { class: "new-collection-actions" },
+                    h("button", {
+                        type: "submit", disabled: busy,
+                    }, busy ? "Creating…" : "Create"),
+                    h("button", {
+                        type: "button", class: "ghost",
+                        onClick: () => { setShowForm(false); setName(""); },
+                    }, "Cancel"),
+                ),
+            )
+            : null,
+        h("ul", { class: "collections-list" },
+            h("li", {
+                class: "collection-item"
+                    + (activeCollectionId === "" ? " active" : ""),
+            },
+                h("button", {
+                    type: "button",
+                    class: "collection-pick",
+                    onClick: () => onSelect(""),
+                },
+                    h("span", { class: "collection-name" }, "All games"),
+                ),
+            ),
+            collectionsErr
+                ? h("li", { class: "muted small" },
+                    `Could not load: ${collectionsErr}`)
+                : collections.map(c => h(CollectionItem, {
+                    key: c.id, c,
+                    active: activeCollectionId === c.id,
+                    onSelect: () => onSelect(c.id),
+                    onDelete: () => onDelete(c),
+                })),
+        ),
+    );
+}
+
+
+function CollectionItem({ c, active, onSelect, onDelete }) {
+    return h("li", {
+        class: "collection-item" + (active ? " active" : ""),
+    },
+        h("button", {
+            type: "button",
+            class: "collection-pick",
+            onClick: onSelect,
+        },
+            h("span", { class: "collection-name" }, c.name),
+            c.game_count != null
+                ? h("span", { class: "collection-count" }, c.game_count)
+                : null,
+        ),
+        h("button", {
+            type: "button",
+            class: "collection-del",
+            title: `Delete folder "${c.name}"`,
+            onClick: (e) => { e.stopPropagation(); onDelete(); },
+        }, "×"),
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// Header / toolbar
+// ---------------------------------------------------------------------------
+
+function HeaderCard({ onAnalyzeAll, analyzeRunning }) {
     return h("section", { class: "table-card" },
         h("div", { class: "table-card-header" },
             h("h2", null, "Games"),
             h("div", { class: "table-card-meta" },
-                "Browse your imported games and open one to review. ",
-                "For bulk select, folder assignment, PGN import, and pack ",
-                "import/export, use the legacy page.",
+                "Browse, organise, and analyse. Use folders to group ",
+                "studies; bulk-select rows to act on multiple at once.",
             ),
         ),
         h("div", { class: "llm-actions" },
+            h("button", {
+                type: "button",
+                class: "bulk-btn-ghost",
+                title: "Analyze every game that hasn't been processed yet",
+                disabled: analyzeRunning,
+                onClick: onAnalyzeAll,
+            }, analyzeRunning ? "⚙ Analyzing…" : "⚙ Analyze all"),
             h("a", {
                 href: "/games",
                 class: "shell-link-btn",
-            }, "Open legacy /games for import + bulk actions →"),
+                title: "PGN import + pack import/export still live "
+                    + "on the legacy page",
+            }, "Legacy /games (import) →"),
         ),
     );
 }
 
+
+function AnalyzeBanner({ status, onDismiss }) {
+    let cls = "analyze-banner";
+    let label;
+    if (status.status === "starting") {
+        label = "Starting analysis…";
+    } else if (status.status === "running") {
+        if (status.total_positions) {
+            label = (status.label ? `${status.label} · ` : "")
+                + `${status.analyzed_positions || 0}/`
+                + `${status.total_positions} positions`;
+        } else {
+            label = status.label || "Analyzing…";
+        }
+    } else if (status.status === "completed") {
+        cls += " analyze-banner-done";
+        label = "Analysis complete";
+    } else if (status.status === "failed") {
+        cls += " analyze-banner-error";
+        label = "Analysis failed: "
+            + (status.error_message || status.error || "unknown");
+    } else {
+        label = status.status;
+    }
+    return h("div", { class: cls },
+        h("span", null, label),
+        (status.status === "completed" || status.status === "failed")
+            ? h("button", {
+                type: "button",
+                class: "bulk-btn-ghost",
+                onClick: onDismiss,
+            }, "Dismiss")
+            : null,
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// FiltersCard
+// ---------------------------------------------------------------------------
+
 function FiltersCard(props) {
     const {
         kind, setKind,
-        collectionId, setCollectionId,
-        collections, collectionsErr,
         since, setSince,
         until, setUntil,
         result, setResult,
@@ -233,37 +653,27 @@ function FiltersCard(props) {
         h("div", { class: "table-card-header" },
             h("h2", null, "Filters"),
             h("div", { class: "table-card-meta" },
-                "Kind + folder filter server-side; date, result, and opening ",
-                "narrow the current page client-side.",
+                "Folder picked from the sidebar. Kind server-side; ",
+                "date, result, and opening narrow the current page ",
+                "client-side.",
             ),
         ),
         h("div", { class: "llm-settings" },
             h("div", { class: "llm-row" },
                 h("span", null, "Kind"),
-                h("div", { class: "kind-tabs", role: "tablist", "aria-label": "Kind" },
+                h("div", {
+                    class: "kind-tabs",
+                    role: "tablist",
+                    "aria-label": "Kind",
+                },
                     KIND_OPTIONS.map((opt) => h("button", {
                         type: "button",
-                        class: "kind-tab" + (kind === opt.value ? " active" : ""),
+                        class: "kind-tab"
+                            + (kind === opt.value ? " active" : ""),
                         role: "tab",
                         "aria-selected": kind === opt.value ? "true" : "false",
                         onClick: () => setKind(opt.value),
                     }, opt.label)),
-                ),
-            ),
-            h("label", { class: "llm-row" },
-                h("span", null, "Folder"),
-                h("select", {
-                    value: collectionId,
-                    onChange: (e) => setCollectionId(e.target.value),
-                    disabled: !!collectionsErr,
-                },
-                    h("option", { value: "" }, collectionsErr
-                        ? `All folders (load failed: ${collectionsErr})`
-                        : "All folders"),
-                    collections.map((c) => h("option", {
-                        value: c.id,
-                        key: c.id,
-                    }, c.name + (c.game_count != null ? ` (${c.game_count})` : ""))),
                 ),
             ),
             h("label", { class: "llm-row" },
@@ -307,16 +717,50 @@ function FiltersCard(props) {
     );
 }
 
+
+// ---------------------------------------------------------------------------
+// BulkBar
+// ---------------------------------------------------------------------------
+
+function BulkBar({ count, onAnalyze, onDelete, onClear }) {
+    return h("div", { class: "bulk-bar" },
+        h("span", { class: "bulk-count" },
+            `${count} selected`),
+        h("span", { class: "bulk-spacer" }),
+        h("button", {
+            type: "button",
+            class: "bulk-btn",
+            onClick: onAnalyze,
+        }, "⚙ Analyze"),
+        h("button", {
+            type: "button",
+            class: "bulk-btn bulk-btn-danger",
+            onClick: onDelete,
+        }, "× Delete"),
+        h("button", {
+            type: "button",
+            class: "bulk-btn-ghost",
+            title: "Clear selection",
+            onClick: onClear,
+        }, "Cancel"),
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// TableCard
+// ---------------------------------------------------------------------------
+
 function TableCard(props) {
     const {
         rows, loading, error, page, hasMore,
         clientFiltered, serverCount,
         onPrev, onNext,
+        selected, onToggleRow, onToggleAll,
+        onDeleteRow, onAnalyzeRow, onOpenFolderPicker,
+        collections,
     } = props;
 
-    // "Total pages" is unknown because the API doesn't return a count.
-    // We treat the current page as authoritative and use hasMore (from
-    // the over-fetch trick) to decide whether Next is enabled.
     const pageLabel = hasMore
         ? `Page ${page + 1}`
         : `Page ${page + 1} of ${page + 1}`;
@@ -327,6 +771,11 @@ function TableCard(props) {
             ? `${rows.length} of ${serverCount} on this page match local filters`
             : `${rows.length} games on this page`;
 
+    const visibleIds = rows.map(r => r.id);
+    const allChecked = visibleIds.length > 0
+        && visibleIds.every(id => selected.has(id));
+    const someChecked = visibleIds.some(id => selected.has(id));
+
     return h("section", { class: "table-card" },
         h("div", { class: "table-card-header" },
             h("h2", null, "Results"),
@@ -336,6 +785,16 @@ function TableCard(props) {
             h("table", { class: "games-view-table" },
                 h("thead", null,
                     h("tr", null,
+                        h("th", { class: "select-col" },
+                            h("input", {
+                                type: "checkbox",
+                                checked: allChecked,
+                                indeterminate: !allChecked && someChecked,
+                                onChange: onToggleAll,
+                                title: "Select all rows on this page",
+                                "aria-label": "Select all rows on this page",
+                            }),
+                        ),
                         h("th", null, "Date"),
                         h("th", null, "You"),
                         h("th", null, "Opponent"),
@@ -344,9 +803,18 @@ function TableCard(props) {
                         h("th", null, "ECO"),
                         h("th", null, "Opening"),
                         h("th", { class: "num" }, "Mean cp_loss"),
+                        h("th", { class: "folders-col",
+                            "aria-label": "Folders" }),
+                        h("th", { class: "delete-col",
+                            "aria-label": "Delete" }),
                     ),
                 ),
-                h("tbody", null, renderBody(rows, loading, error)),
+                h("tbody", null,
+                    renderBody(rows, loading, error, {
+                        selected, onToggleRow,
+                        onDeleteRow, onAnalyzeRow,
+                        onOpenFolderPicker, collections,
+                    })),
             ),
         ),
         h("div", { class: "llm-actions games-view-pager" },
@@ -365,27 +833,31 @@ function TableCard(props) {
     );
 }
 
-function renderBody(rows, loading, error) {
+
+function renderBody(rows, loading, error, rowProps) {
+    const cols = 11;
     if (loading) {
         return h("tr", null,
-            h("td", { colspan: 8, class: "muted" }, "Loading…"));
+            h("td", { colspan: cols, class: "muted" }, "Loading…"));
     }
     if (error) {
         return h("tr", null,
-            h("td", { colspan: 8, class: "muted" }, `Error: ${error}`));
+            h("td", { colspan: cols, class: "muted" }, `Error: ${error}`));
     }
     if (!rows.length) {
         return h("tr", null,
-            h("td", { colspan: 8, class: "muted" }, "No games match."));
+            h("td", { colspan: cols, class: "muted" }, "No games match."));
     }
-    return rows.map((r) => h(GameRow, { row: r, key: r.id }));
+    return rows.map((r) => h(GameRow, {
+        row: r, key: r.id, ...rowProps,
+    }));
 }
 
-function GameRow({ row }) {
-    // Each row opens a Review tab in the SPA. The first cell keeps a
-    // real <a href="/games/{id}"> so right/middle/Cmd-click still
-    // route to the legacy page (handy as an escape hatch); a normal
-    // left-click on the row spawns the SPA tab instead.
+
+function GameRow({
+    row, selected, onToggleRow,
+    onDeleteRow, onAnalyzeRow, onOpenFolderPicker,
+}) {
     const href = `/games/${row.id}`;
     const dateLabel = fmtDate(row.played_at);
     const reviewTitle = `${dateLabel || "Game"} · ${row.opponent_type || ""}`
@@ -397,17 +869,31 @@ function GameRow({ row }) {
     };
     const onRowClick = (e) => {
         if (e.defaultPrevented) return;
-        if (window.getSelection && window.getSelection().toString()) return;
-        // Middle-click and Cmd/Ctrl-click should keep their native
-        // open-in-new-tab semantics, which only fire on the anchor
-        // itself. Plain left-clicks on the row open the SPA tab.
+        if (window.getSelection
+            && window.getSelection().toString()) return;
         if (e.button !== 0) return;
+        // Don't open the review tab when the click landed on an
+        // action button or the row checkbox — those have their own
+        // handlers that call stopPropagation, but the <input> click
+        // bubbles before checked toggles, so we filter on tag too.
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "INPUT" || tag === "BUTTON") return;
         openReviewTab(row.id, reviewTitle);
     };
+    const isSelected = selected.has(row.id);
     return h("tr", {
-        class: "games-view-row",
+        class: "games-view-row" + (isSelected ? " selected" : ""),
         onClick: onRowClick,
     },
+        h("td", { class: "select-col" },
+            h("input", {
+                type: "checkbox",
+                checked: isSelected,
+                onChange: () => onToggleRow(row.id),
+                onClick: (e) => e.stopPropagation(),
+                "aria-label": "Select row",
+            }),
+        ),
         h("td", { class: "num date" },
             h("a", {
                 href,
@@ -417,10 +903,136 @@ function GameRow({ row }) {
         ),
         h("td", null, row.user_color === "w" ? "♔ White" : "♚ Black"),
         h("td", null, row.opponent_type || "—"),
-        h("td", { class: "num" }, row.opponent_strength != null ? row.opponent_strength : "—"),
+        h("td", { class: "num" },
+            row.opponent_strength != null ? row.opponent_strength : "—"),
         h("td", { class: "num" }, fmtResultCell(row.result, row.user_color)),
         h("td", null, row.eco_code || "—"),
-        h("td", { title: row.opening_name || "" }, row.opening_name || "—"),
+        h("td", { title: row.opening_name || "" },
+            row.opening_name || "—"),
         h("td", { class: "num" }, fmtCpLoss(row.mean_user_cp_loss)),
+        h("td", { class: "folders-col" },
+            h("button", {
+                type: "button",
+                class: "row-action-btn",
+                title: "Move to folder…",
+                onClick: (e) => {
+                    e.stopPropagation();
+                    onOpenFolderPicker(row.id);
+                },
+            }, "📁"),
+        ),
+        h("td", { class: "delete-col" },
+            h("button", {
+                type: "button",
+                class: "row-action-btn row-action-danger",
+                title: "Delete this game",
+                onClick: (e) => {
+                    e.stopPropagation();
+                    onDeleteRow(row);
+                },
+            }, "×"),
+        ),
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// FolderPickerDialog — per-game folder assignment
+// ---------------------------------------------------------------------------
+
+function FolderPickerDialog({ gameId, collections, onClose, onChanged }) {
+    const [memberships, setMemberships] = useState(null);
+    const [busyId, setBusyId] = useState(null);
+    const [err, setErr] = useState(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch(
+                    `/api/collections/by-game/${gameId}`);
+                if (!res.ok) throw new Error(await res.text());
+                const data = await res.json();
+                if (!cancelled) setMemberships(new Set(data));
+            } catch (e) {
+                if (!cancelled) setErr(e.message || String(e));
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [gameId]);
+
+    async function toggle(c) {
+        if (!memberships) return;
+        setBusyId(c.id);
+        const isMember = memberships.has(c.id);
+        try {
+            const res = await fetch(
+                `/api/collections/${c.id}/games/${gameId}`,
+                { method: isMember ? "DELETE" : "POST" });
+            if (!res.ok) {
+                window.alert("Could not update: " + await res.text());
+                return;
+            }
+            const next = new Set(memberships);
+            if (isMember) next.delete(c.id);
+            else next.add(c.id);
+            setMemberships(next);
+            onChanged();
+        } catch (e) {
+            window.alert("Network error: " + (e.message || e));
+        } finally {
+            setBusyId(null);
+        }
+    }
+
+    return h("div", {
+        class: "modal-overlay",
+        onClick: (e) => { if (e.target === e.currentTarget) onClose(); },
+    },
+        h("div", { class: "modal-card folder-picker-modal" },
+            h("header", { class: "modal-head" },
+                h("h2", null, "Move to folder"),
+                h("button", {
+                    type: "button",
+                    class: "modal-close",
+                    onClick: onClose,
+                    "aria-label": "Close",
+                }, "×"),
+            ),
+            h("section", { class: "modal-section" },
+                err
+                    ? h("p", { class: "muted" },
+                        `Could not load memberships: ${err}`)
+                    : memberships == null
+                        ? h("p", { class: "muted" }, "Loading…")
+                        : collections.length === 0
+                            ? h("p", { class: "muted" },
+                                "No folders yet. Create one from the "
+                                + "sidebar first.")
+                            : h("ul", { class: "folder-picker-list" },
+                                ...collections.map(c => h("li", {
+                                    key: c.id,
+                                    class: "folder-picker-item",
+                                },
+                                    h("label", null,
+                                        h("input", {
+                                            type: "checkbox",
+                                            checked: memberships.has(c.id),
+                                            disabled: busyId === c.id,
+                                            onChange: () => toggle(c),
+                                        }),
+                                        h("span", null, c.name),
+                                    ),
+                                )),
+                            ),
+            ),
+            h("footer", { class: "modal-foot" },
+                h("button", {
+                    type: "button",
+                    class: "bulk-btn-ghost",
+                    onClick: onClose,
+                }, "Done"),
+            ),
+        ),
     );
 }
