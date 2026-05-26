@@ -2217,15 +2217,34 @@ tr.is-selected {
     height: auto;
     padding: 0;
 }
+/* Board + eval-bar row: explicit board width drives aspect-ratio →
+ * height; eval-bar stretches via flexbox cross-axis to match. Without
+ * an explicit width, `flex: 1` + `aspect-ratio: 1/1` collapses the
+ * board to a square the size of the eval-bar's content (≈10px). */
 .review-view .review-view-board-row {
     display: flex;
-    gap: 0.6rem;
+    gap: 0.5rem;
     align-items: stretch;
     justify-content: center;
+    width: 100%;
+    min-width: 0;
 }
 .review-view .review-view-board-wrap {
-    flex: 1 1 auto;
-    max-width: min(70vh, 540px);
+    flex: 0 1 auto;
+    /* Width is capped by two real constraints, not by an arbitrary
+     * pixel max — let the user pull the window wide and the board
+     * grows with it:
+     *   - vertical: leave room for shell tab-bar + review-header +
+     *     branch-banner + board-controls + content padding (~220px).
+     *   - horizontal: stay inside the middle grid column, leaving
+     *     30px for the eval-bar + gap. `100%` here = `.board-pane`
+     *     width (the 1fr column of `.review-layout`).
+     * No max, no min: the column-width cap stops a tiny window from
+     * exploding the layout, and a small floor isn't needed because
+     * the column can't go below the 320×320 readable minimum
+     * imposed by chessground's piece textures.
+     */
+    width: min(calc(100vh - 220px), calc(100% - 30px));
     aspect-ratio: 1 / 1;
 }
 .review-view .review-view-board-wrap .cg-wrap {
