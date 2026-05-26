@@ -2007,3 +2007,232 @@ tr.is-selected {
     border-color: #6c9ee0;
 }
 .gob-btn.primary:hover { filter: brightness(1.1); }
+
+/* ---------------------------------------------------------------------
+ * Review view — styles formerly injected at runtime by review.js.
+ * Hoisted here so the SPA Review view in /app picks them up without
+ * needing to import the legacy module.
+ * ------------------------------------------------------------------- */
+
+.annotation-menu {
+    position: absolute;
+    z-index: 200;
+    background: #1e2025;
+    border: 1px solid #2a2d32;
+    border-radius: 7px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    padding: 0.7rem;
+    min-width: 250px;
+    display: flex; flex-direction: column; gap: 0.5rem;
+}
+.annotation-menu-title { font-size: 0.8rem; color: #9aa4b1; }
+.annotation-nag-row { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.nag-btn {
+    min-width: 38px; padding: 0.35rem 0.5rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 600; font-size: 0.95rem;
+    color: #e0e3e7; background: rgba(255,255,255,0.05);
+    border: 1px solid #2a2d32; border-radius: 4px; cursor: pointer;
+}
+.nag-btn:hover { background: rgba(255,255,255,0.1); }
+.nag-btn.active {
+    background: rgba(108,158,224,0.25);
+    border-color: #6c9ee0; color: #f0f3f7;
+}
+.nag-btn.nag-clear { color: #9aa4b1; }
+.annotation-comment {
+    font: inherit; font-size: 0.85rem;
+    background: rgba(255,255,255,0.04); color: #f0f3f7;
+    border: 1px solid #2a2d32; border-radius: 5px;
+    padding: 0.4rem 0.5rem; resize: vertical; min-height: 60px;
+}
+.annotation-menu-actions {
+    display: flex; gap: 0.4rem; justify-content: flex-end;
+}
+.annotation-menu-actions button {
+    padding: 0.35rem 0.7rem;
+    font: inherit; font-size: 0.82rem; font-weight: 600;
+    border-radius: 5px; cursor: pointer;
+    border: 1px solid #2a2d32;
+    background: rgba(255,255,255,0.04); color: #c8cdd4;
+}
+.annotation-menu-actions .primary {
+    color: #f0f3f7;
+    background: linear-gradient(180deg, #5689c9 0%, #3f6fae 100%);
+    border-color: #6c9ee0;
+}
+
+.move-nag {
+    color: #f5cf5e; font-weight: 700; margin-left: 0.15rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.move-comment { margin-left: 0.25rem; cursor: help; opacity: 0.85; }
+
+.variations-section {
+    list-style: none; margin-top: 0.7rem; padding-top: 0.5rem;
+    border-top: 1px dashed #2a2d32;
+}
+.variations-header {
+    font-size: 0.78rem; color: #9aa4b1; padding: 0.15rem 0.3rem 0.35rem;
+}
+.variation-block {
+    background: rgba(255,255,255,0.03);
+    border-left: 2px solid #5689c9;
+    padding: 0.4rem 0.55rem; margin: 0.25rem 0;
+    border-radius: 0 4px 4px 0;
+}
+.variation-meta {
+    font-size: 0.74rem; color: #9aa4b1;
+    display: flex; align-items: center; gap: 0.4rem;
+}
+.variation-meta .variation-del {
+    margin-left: auto;
+    background: transparent; border: none;
+    color: #6f747c; cursor: pointer; font-size: 0.85rem;
+    padding: 0 0.25rem;
+}
+.variation-meta .variation-del:hover { color: #e07b7b; }
+.variation-comment { color: #c8cdd4; font-style: italic; }
+.variation-moves {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.82rem; color: #c8cdd4; margin-top: 0.2rem;
+}
+.var-move { display: inline-block; margin-right: 0.4rem; }
+
+.branch-save-btn {
+    margin-left: 0.5rem;
+    padding: 0.2rem 0.55rem;
+    font: inherit; font-size: 0.78rem; font-weight: 600;
+    background: rgba(108,158,224,0.2);
+    color: #b0d2ff;
+    border: 1px solid rgba(108,158,224,0.5);
+    border-radius: 4px; cursor: pointer;
+}
+.branch-save-btn:hover { background: rgba(108,158,224,0.35); }
+.branch-save-btn:disabled { opacity: 0.55; cursor: progress; }
+
+.live-stage {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.05rem 0.4rem;
+    font-size: 0.72rem;
+    color: #9aa4b1;
+    border: 1px solid #2a2d32;
+    border-radius: 10px;
+}
+.live-stage.running {
+    color: #6c9ee0;
+    border-color: rgba(108, 158, 224, 0.45);
+}
+
+.analyze-game-block {
+    margin-top: 0.8rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid #2a2d32;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+.analyze-game-btn {
+    padding: 0.5rem 0.8rem;
+    font: inherit; font-size: 0.82rem; font-weight: 600;
+    color: #f0f3f7;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid #3a4350;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.analyze-game-btn:hover { background: rgba(255, 255, 255, 0.1); }
+.analyze-game-btn:disabled { opacity: 0.6; cursor: wait; }
+
+.best-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.6rem;
+    font-size: 0.82rem;
+    color: #c8cdd4;
+    cursor: pointer;
+    user-select: none;
+}
+.best-toggle input { accent-color: #5fb46b; }
+
+.replay-block {
+    margin-top: 0.7rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid #2a2d32;
+}
+.replay-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.8rem;
+    font: inherit; font-size: 0.82rem; font-weight: 600;
+    color: #f0f3f7;
+    background: linear-gradient(180deg, #5689c9 0%, #3f6fae 100%);
+    border: 1px solid #6c9ee0;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: filter 120ms ease;
+}
+.replay-btn:hover { filter: brightness(1.12); }
+.replay-btn:disabled { opacity: 0.6; cursor: wait; }
+.replay-hint { margin-top: 0.4rem; font-size: 0.72rem; }
+
+.coach-san {
+    cursor: pointer;
+    color: #6c9ee0;
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+}
+.coach-san:hover {
+    color: #8fb8ff;
+    background: rgba(108, 158, 224, 0.18);
+    border-radius: 3px;
+}
+
+.coach-review-toggle {
+    background: transparent;
+    border: none;
+    color: #9aa4b1;
+    cursor: pointer;
+    font-size: 0.9rem;
+    padding: 0.1rem 0.35rem;
+    margin-right: 0.4rem;
+    line-height: 1;
+}
+.coach-review-toggle:hover { color: #f0f3f7; }
+.coach-review-block.collapsed .coach-review-text,
+.coach-review-block.collapsed .coach-review-meta,
+.coach-review-block.collapsed .coach-review-btn {
+    display: none !important;
+}
+
+/* Review view layout — the legacy page sizes itself with `height: 100vh`
+ * inside `.review-page`. Inside the SPA shell that would overflow the
+ * scrollable content area, so we drop the viewport-height anchor and
+ * let `.shell-content` own the scroll. */
+.review-view.review-page {
+    height: auto;
+    padding: 0;
+}
+.review-view .review-view-board-row {
+    display: flex;
+    gap: 0.6rem;
+    align-items: stretch;
+    justify-content: center;
+}
+.review-view .review-view-board-wrap {
+    flex: 1 1 auto;
+    max-width: min(70vh, 540px);
+    aspect-ratio: 1 / 1;
+}
+.review-view .review-view-board-wrap .cg-wrap {
+    width: 100% !important;
+    height: 100% !important;
+}
+.review-view-error,
+.review-view-loading {
+    padding: 1.5rem;
+}

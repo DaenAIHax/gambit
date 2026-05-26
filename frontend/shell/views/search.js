@@ -9,6 +9,8 @@
 import { h } from "preact";
 import { useEffect, useState } from "preact/hooks";
 
+import { openReviewTab } from "../app.js";
+
 const STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 export function SearchView() {
@@ -373,6 +375,14 @@ function ResultsCard({ payload, error, busy }) {
                 h("a", {
                     class: "search-view-game-link",
                     href: `/games/${r.game_id}`,
+                    onClick: (e) => {
+                        if (e.button !== 0 || e.metaKey || e.ctrlKey
+                            || e.shiftKey) return;
+                        e.preventDefault();
+                        const title = fmtOpponent(r.opponent_type, r.opponent_strength)
+                            || "Review";
+                        openReviewTab(r.game_id, title);
+                    },
                 }, "open →"),
             ),
         );

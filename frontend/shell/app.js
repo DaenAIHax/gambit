@@ -25,6 +25,7 @@ import { PuzzlesView } from "./views/puzzles.js";
 import { ExploreView } from "./views/explore.js";
 import { PlayView } from "./views/play.js";
 import { EnginesView } from "./views/engines.js";
+import { ReviewView } from "./views/review.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -99,7 +100,7 @@ const VIEWS = {
     explore: ExploreView,
     play: PlayView,
     engines: EnginesView,
-    // review:  ReviewView,   // pending — most complex (M4)
+    review: ReviewView,
 };
 
 // Tabs that should only ever exist once. Opening a second tab of these
@@ -271,6 +272,37 @@ export function setActiveTabType(type, title) {
 // fills it via the sidebar.
 export function newTab() {
     openTab("home", "Home");
+}
+
+// Open (or focus) a Review tab for a specific game. Review tabs key
+// off gameId — the same game opened twice focuses the existing tab
+// rather than spawning a duplicate. Distinct games get distinct tabs
+// so the user can compare side-by-side. Made global on window so
+// legacy pages that link out to /games/{id} can route into the SPA
+// when running inside it.
+export function openReviewTab(gameId, title) {
+    if (!gameId) return;
+    const existing = openTabs.value.find(
+        t => t.type === "review" && t.gameId === gameId
+    );
+    if (existing) {
+        activeTabId.value = existing.id;
+        return existing.id;
+    }
+    const tab = {
+        id: nextTabId(),
+        type: "review",
+        title: title || "Review",
+        closable: true,
+        gameId,
+    };
+    openTabs.value = [...openTabs.value, tab];
+    activeTabId.value = tab.id;
+    return tab.id;
+}
+
+if (typeof window !== "undefined") {
+    window.openReviewTab = openReviewTab;
 }
 
 // ---------------------------------------------------------------------------

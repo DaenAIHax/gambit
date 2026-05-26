@@ -28,6 +28,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Chess } from "chess.js";
 
 import { InteractiveBoard } from "../components/board.js";
+import { openReviewTab } from "../app.js";
 
 
 // ---------------------------------------------------------------------------
@@ -731,7 +732,7 @@ function GameOverBanner({ info, onNewGame }) {
                 type: "button",
                 class: "gob-btn",
                 onClick: () => {
-                    if (info.gameId) window.location.href = `/games/${info.gameId}`;
+                    if (info.gameId) openReviewTab(info.gameId, "Review");
                 },
             }, "Review"),
             h("button", {

@@ -27,6 +27,7 @@ import {
 } from "/static/start-game-dialog.js";
 
 import { MiniBoard } from "../components/board.js";
+import { openReviewTab } from "../app.js";
 
 
 // ---------------------------------------------------------------------------
@@ -425,6 +426,12 @@ function CatalogCard({ item }) {
                 h("a", {
                     class: "train-view-review-link",
                     href: `/games/${encodeURIComponent(item.game_id)}`,
+                    onClick: (e) => {
+                        if (e.button !== 0 || e.metaKey || e.ctrlKey
+                            || e.shiftKey) return;
+                        e.preventDefault();
+                        openReviewTab(item.game_id, "Review");
+                    },
                 }, "Open review"),
             ),
             err ? h("div", { class: "llm-status muted" }, `Could not start: ${err}`) : null,

@@ -6,13 +6,17 @@
 // renders. This is the canonical React/Preact pattern for wrapping
 // imperative libraries.
 //
-// Two flavours:
+// Three flavours:
 //   MiniBoard         — read-only thumbnail (catalogs, opening picker
 //                       cards). No interaction, no coordinates, no
 //                       animation, low overhead per instance.
 //   InteractiveBoard  — full live board with drag-to-move, premoves,
 //                       drawable arrows. Exposes onMove(fromSquare,
 //                       toSquare, promotion) to the parent.
+//   ReviewBoard       — view-only board with smooth animations,
+//                       reactive autoShapes (for best-move arrows /
+//                       classification dots), and toggleable
+//                       orientation. Used by the Review view.
 //
 // Both forward arbitrary extra Chessground config via the `config` prop
 // for one-off overrides without growing the wrapper API.
@@ -246,6 +250,84 @@ export function InteractiveBoard({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove, premoveDests, syncEpoch]);
+
+    const styleStr = size == null
+        ? "width: 100%; aspect-ratio: 1 / 1;"
+        : `width: ${size}px; height: ${size}px;`;
+    return h("div", {
+        ref: hostRef,
+        class: "cg-wrap",
+        style: styleStr,
+    });
+}
+
+
+// View-only board with smooth move animations and reactive auto-shapes
+// (used for the best-move arrow in the Review view). Mirrors MiniBoard's
+// mount-once / sync-on-prop pattern but keeps animations on, exposes
+// orientation as a live prop, and pushes shapes via setAutoShapes() so
+// the parent can toggle arrows without remounting the board.
+export function ReviewBoard({
+    fen,
+    orientation = "white",
+    size = null,
+    lastMove = null,
+    autoShapes = [],
+}) {
+    const hostRef = useRef(null);
+    const cgRef = useRef(null);
+
+    useEffect(() => {
+        if (!hostRef.current || cgRef.current) return;
+        cgRef.current = Chessground(hostRef.current, {
+            fen,
+            orientation,
+            lastMove: lastMove || undefined,
+            viewOnly: true,
+            coordinates: true,
+            animation: { enabled: true, duration: 200 },
+            drawable: { enabled: true, autoShapes },
+            highlight: { lastMove: true, check: true },
+        });
+        return () => {
+            if (cgRef.current) {
+                cgRef.current.destroy();
+                cgRef.current = null;
+            }
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+        if (cgRef.current) cgRef.current.set({ fen });
+    }, [fen]);
+
+    useEffect(() => {
+        if (cgRef.current) cgRef.current.set({ orientation });
+    }, [orientation]);
+
+    // Stable key trick — see InteractiveBoard for the rationale.
+    const lastMoveKey = lastMove ? `${lastMove[0]}|${lastMove[1]}` : "";
+    useEffect(() => {
+        if (cgRef.current) {
+            cgRef.current.set({ lastMove: lastMove || undefined });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lastMoveKey]);
+
+    // Push shapes via setAutoShapes when available (preferred on v9);
+    // fall back to set({ drawable }) if the method is missing.
+    const shapesKey = JSON.stringify(autoShapes || []);
+    useEffect(() => {
+        const cg = cgRef.current;
+        if (!cg) return;
+        if (typeof cg.setAutoShapes === "function") {
+            cg.setAutoShapes(autoShapes || []);
+        } else {
+            cg.set({ drawable: { autoShapes: autoShapes || [] } });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [shapesKey]);
 
     const styleStr = size == null
         ? "width: 100%; aspect-ratio: 1 / 1;"

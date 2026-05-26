@@ -16,6 +16,8 @@
 import { h, Fragment } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 
+import { openReviewTab } from "../app.js";
+
 const PAGE_SIZE = 50;
 
 const KIND_OPTIONS = [
@@ -380,24 +382,38 @@ function renderBody(rows, loading, error) {
 }
 
 function GameRow({ row }) {
-    // Each row is a real link to the legacy review page. Wrapping the
-    // entire <tr> in <a> isn't valid HTML, so we put an <a> in the first
-    // cell and rely on the row's onClick for the rest of the row — but
-    // we keep the <a> so right-click / middle-click / Cmd-click work.
+    // Each row opens a Review tab in the SPA. The first cell keeps a
+    // real <a href="/games/{id}"> so right/middle/Cmd-click still
+    // route to the legacy page (handy as an escape hatch); a normal
+    // left-click on the row spawns the SPA tab instead.
     const href = `/games/${row.id}`;
+    const dateLabel = fmtDate(row.played_at);
+    const reviewTitle = `${dateLabel || "Game"} · ${row.opponent_type || ""}`
+        .replace(/\s*·\s*$/, "");
+    const openInTab = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openReviewTab(row.id, reviewTitle);
+    };
     const onRowClick = (e) => {
-        // Let the user middle-click / cmd-click the anchor as normal.
         if (e.defaultPrevented) return;
-        // Don't hijack text selection.
         if (window.getSelection && window.getSelection().toString()) return;
-        window.location.href = href;
+        // Middle-click and Cmd/Ctrl-click should keep their native
+        // open-in-new-tab semantics, which only fire on the anchor
+        // itself. Plain left-clicks on the row open the SPA tab.
+        if (e.button !== 0) return;
+        openReviewTab(row.id, reviewTitle);
     };
     return h("tr", {
         class: "games-view-row",
         onClick: onRowClick,
     },
         h("td", { class: "num date" },
-            h("a", { href, class: "games-view-row-link" }, fmtDate(row.played_at)),
+            h("a", {
+                href,
+                class: "games-view-row-link",
+                onClick: openInTab,
+            }, dateLabel),
         ),
         h("td", null, row.user_color === "w" ? "♔ White" : "♚ Black"),
         h("td", null, row.opponent_type || "—"),
