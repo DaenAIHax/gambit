@@ -107,11 +107,15 @@ export function InteractiveBoard({
     const hostRef = useRef(null);
     const cgRef = useRef(null);
     const onMoveRef = useRef(onMove);
+    // Ref so the chessground-installed premovable.events.set handler
+    // sees the latest dests map without us having to re-mount.
+    const premoveDestsRef = useRef(premoveDests);
 
     // Keep the latest callback in a ref so the handler installed once
     // at mount always calls the current closure (avoids re-mounting
     // Chessground whenever the parent's onMove identity changes).
     useEffect(() => { onMoveRef.current = onMove; }, [onMove]);
+    useEffect(() => { premoveDestsRef.current = premoveDests; }, [premoveDests]);
 
     // Whose turn it is, derived from the FEN. chessground tracks turnColor
     // internally and won't accept a drag if it disagrees with movable.color
@@ -148,17 +152,24 @@ export function InteractiveBoard({
                 enabled: premove,
                 showDests: false,
                 castle: true,
-                // chessground default accepts every geometrically-pseudo-legal
-                // premove for the piece (bishop diagonal through any piece,
-                // knight to any L-square even onto your own piece, etc.).
-                // We narrow it down with a Map<from, to[]> computed by the
-                // caller — usually via chess.js with the side-to-move
-                // flipped to the player so we get *their* pseudo-legal
-                // moves on the current position.
-                dests: premoveDests || undefined,
+                // chessground v9 computes its own premove dests purely from
+                // piece movement patterns (knight L, bishop diagonal at any
+                // distance, …) and does NOT accept an explicit dests map.
+                // We validate in the `set` event instead: if the (orig,
+                // dest) isn't in the caller's premoveDests Map, we cancel
+                // the premove the same tick — the orange arrow appears
+                // briefly and disappears, so visually it reads as "rejected".
                 events: {
                     set: (orig, dest) => {
-                        // Nothing to do — chessground tracks it internally.
+                        const map = premoveDestsRef.current;
+                        if (!map) return;  // no restrictions provided
+                        const allowed = map.get(orig) || [];
+                        if (!allowed.includes(dest)) {
+                            if (cgRef.current
+                                && typeof cgRef.current.cancelPremove === "function") {
+                                cgRef.current.cancelPremove();
+                            }
+                        }
                     },
                     unset: () => { /* user cancelled premove */ },
                 },
@@ -217,7 +228,10 @@ export function InteractiveBoard({
                 enabled: premove,
                 showDests: false,
                 castle: true,
-                dests: premoveDests || undefined,
+                // No `dests` here — see init for why. The events.set
+                // handler installed at init reads premoveDestsRef on
+                // every drop, so the latest restrictions apply without
+                // re-mounting chessground.
             },
         });
         // Fire the queued premove (if any) the moment the turn flips
