@@ -270,6 +270,14 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
         catch { /* private mode */ }
     }
 
+    // Bumped when we need to force-sync the chessground board even
+    // though the fen hasn't changed — currently after a server-rejected
+    // illegal move (e.g. user drops a knight on top of their own
+    // bishop). Without this, chessground's optimistic update sticks
+    // visually because useEffect[fen] doesn't fire.
+    const [boardSyncEpoch, setBoardSyncEpoch] = useState(0);
+    const forceBoardSync = () => setBoardSyncEpoch((v) => v + 1);
+
     // Hint button state machine — 3 clicks cycle through:
     //   idle  → fetch best move, paint blue ring on origin       ("Move")
     //   piece → also paint red ring on dest + blue arrow         ("Hide")
@@ -392,8 +400,12 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
                 const txt = await res.text();
                 if (!aliveRef.current) return;
                 setStatusText(`Server rejected move: ${txt}`);
-                // Force a re-sync to snap the board back.
+                // Force a re-sync to snap the board back. Same-fen
+                // setState alone won't fire the board update effect
+                // because primitive deps haven't changed; bump the
+                // sync epoch to force chessground.set({fen}).
                 setState({ ...state });
+                forceBoardSync();
                 return;
             }
             const s = await res.json();
@@ -404,6 +416,7 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
             if (!aliveRef.current) return;
             setStatusText(`Network error: ${err.message || err}`);
             setState({ ...state });
+            forceBoardSync();
         } finally {
             if (aliveRef.current) setBusy(false);
         }
@@ -516,6 +529,7 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
                 lastMove: boardLastMove,
                 onMove: onUserMove,
                 premoveEnabled,
+                syncEpoch: boardSyncEpoch,
                 showEvalBar,
                 evalInfo: fmtEvalLabel(state),
                 gameOver: state && state.is_game_over,
@@ -598,6 +612,7 @@ function LeftPane({ phase, state, moves, statusText }) {
 
 function BoardPane({
     fen, orientation, movableColor, lastMove, onMove, premoveEnabled,
+    syncEpoch,
     showEvalBar, evalInfo, gameOver, gameOverBanner,
     onNewGameFromBanner, shapes,
 }) {
@@ -623,6 +638,7 @@ function BoardPane({
                     lastMove,
                     onMove,
                     premove: premoveEnabled,
+                    syncEpoch,
                     config: {
                         drawable: {
                             enabled: true,

@@ -100,6 +100,7 @@ export function InteractiveBoard({
     check = false,
     onMove,                   // (from, to, capturedPiece?) => void
     premove = false,          // allow queueing a move while it's the opponent's turn
+    syncEpoch = 0,            // bump to force a re-sync even if fen is unchanged
     config = {},
 }) {
     const hostRef = useRef(null);
@@ -220,7 +221,7 @@ export function InteractiveBoard({
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove]);
+    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove, syncEpoch]);
 
     const styleStr = size == null
         ? "width: 100%; aspect-ratio: 1 / 1;"
