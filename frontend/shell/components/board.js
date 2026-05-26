@@ -209,6 +209,16 @@ export function InteractiveBoard({
                 castle: true,
             },
         });
+        // Fire the queued premove (if any) the moment the turn flips
+        // to the user's color. set() alone is not enough on chessground
+        // v9 — you have to call playPremove() to commit the queued move
+        // and trigger the events.move handler. Without this the orange
+        // arrow stays on screen and the move never gets POSTed.
+        if (premove && movableColor && movableColor === turnColor) {
+            if (typeof cgRef.current.playPremove === "function") {
+                cgRef.current.playPremove();
+            }
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove]);
 
