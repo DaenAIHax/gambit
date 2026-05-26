@@ -10,6 +10,7 @@ from mrblunder.ingest import (
     IngestProgress,
     build_elo_baseline,
     ingest_chesscom_user,
+    ingest_lichess_user,
 )
 from mrblunder.ingest.pgn_import import import_pgn_payload
 
@@ -17,8 +18,8 @@ router = APIRouter()
 
 PGN_UPLOAD_MAX_BYTES = 25 * 1024 * 1024  # 25 MB cap
 
-# in-memory progress store, keyed by username
-_progress: dict[str, IngestProgress] = {}
+# in-memory progress store, keyed by (provider, username)
+_progress: dict[tuple[str, str], IngestProgress] = {}
 
 # only one baseline build at a time
 _baseline_progress: BaselineProgress | None = None
@@ -67,23 +68,74 @@ def trigger_chesscom_ingest(
     req: ChesscomIngestRequest,
     background_tasks: BackgroundTasks,
 ):
-    existing = _progress.get(req.username)
+    key = ("chesscom", req.username)
+    existing = _progress.get(key)
     if existing is not None and existing.status == "running":
         raise HTTPException(409, "ingest already running for this user")
 
     progress = IngestProgress(username=req.username)
-    _progress[req.username] = progress
+    _progress[key] = progress
 
     def _run() -> None:
         ingest_chesscom_user(req.username, progress)
 
     background_tasks.add_task(_run)
-    return {"status": "started", "username": req.username}
+    return {"status": "started", "username": req.username, "provider": "chesscom"}
 
 
 @router.get("/chesscom/status", response_model=IngestStatusResponse)
 def chesscom_status(username: str):
-    p = _progress.get(username)
+    p = _progress.get(("chesscom", username))
+    if p is None:
+        raise HTTPException(404, "no ingest started for this username")
+    return _to_response(p)
+
+
+class LichessIngestRequest(BaseModel):
+    username: str
+    # Lichess streams in reverse chronological order; capping max_games lets
+    # quick "import recent games" runs finish in seconds instead of minutes.
+    max_games: int | None = None
+    since_ms: int | None = None
+    until_ms: int | None = None
+    # Filter to a subset of perfs (e.g. ["blitz","rapid"]); None = all.
+    perf_types: list[str] | None = None
+    # Optional personal API token to bypass shared rate limits. Read-only;
+    # we never write to lichess.
+    token: str | None = None
+
+
+@router.post("/lichess")
+def trigger_lichess_ingest(
+    req: LichessIngestRequest,
+    background_tasks: BackgroundTasks,
+):
+    key = ("lichess", req.username)
+    existing = _progress.get(key)
+    if existing is not None and existing.status == "running":
+        raise HTTPException(409, "ingest already running for this user")
+
+    progress = IngestProgress(username=req.username)
+    _progress[key] = progress
+
+    def _run() -> None:
+        ingest_lichess_user(
+            req.username,
+            progress,
+            max_games=req.max_games,
+            since_ms=req.since_ms,
+            until_ms=req.until_ms,
+            perf_types=req.perf_types,
+            token=req.token,
+        )
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "username": req.username, "provider": "lichess"}
+
+
+@router.get("/lichess/status", response_model=IngestStatusResponse)
+def lichess_status(username: str):
+    p = _progress.get(("lichess", username))
     if p is None:
         raise HTTPException(404, "no ingest started for this username")
     return _to_response(p)
