@@ -221,8 +221,7 @@ function LegacyLinkCard() {
         h("div", { class: "llm-actions" },
             h("a", {
                 href: "/settings",
-                class: "shell-launcher-btn",
-                style: "display:inline-block;padding:0.55rem 1rem;",
+                class: "shell-link-btn",
             }, "Open legacy settings →"),
         ),
     );

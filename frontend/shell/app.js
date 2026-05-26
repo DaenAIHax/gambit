@@ -96,7 +96,11 @@ const VIEWS = {
 
 // Tabs that should only ever exist once. Opening a second tab of these
 // types focuses the existing one instead of duplicating.
-const SINGLETON_TYPES = new Set(["home", "settings", "profile", "games", "search"]);
+//
+// "home" is intentionally NOT a singleton: each "+" click creates a new
+// blank home tab, so the user can fan out multiple workspaces and pick
+// what to put in each from the sidebar.
+const SINGLETON_TYPES = new Set(["settings", "profile", "games", "search"]);
 
 // Sidebar launchers: what the user can click to open a new tab. Icons
 // are inlined SVG (Lucide-style) so we don't pull a font/icon library.
@@ -218,6 +222,40 @@ export function focusTab(id) {
     }
 }
 
+// Replace the *active* tab's type and title in place. This is what
+// sidebar clicks call: clicking a launcher swaps the current tab's
+// content rather than spawning a new tab. To open a new tab the user
+// uses the "+" in the tab bar — the browser-tab model people already
+// know.
+//
+// Singleton rule still applies: if the requested type is already open
+// in *some other* tab, focus that one instead of forking content.
+export function setActiveTabType(type, title) {
+    const activeId = activeTabId.value;
+    if (!activeId) {
+        openTab(type, title);
+        return;
+    }
+    if (SINGLETON_TYPES.has(type)) {
+        const existing = openTabs.value.find(
+            t => t.type === type && t.id !== activeId
+        );
+        if (existing) {
+            activeTabId.value = existing.id;
+            return;
+        }
+    }
+    openTabs.value = openTabs.value.map(t =>
+        t.id === activeId ? { ...t, type, title } : t
+    );
+}
+
+// "+" in the tab bar. Always creates a fresh closable home tab; user
+// fills it via the sidebar.
+export function newTab() {
+    openTab("home", "Home");
+}
+
 // ---------------------------------------------------------------------------
 // Components
 // ---------------------------------------------------------------------------
@@ -263,7 +301,9 @@ function LauncherButton({ launcher }) {
     return h("button", {
         type: "button",
         ...common,
-        onClick: () => openTab(launcher.type, launcher.title),
+        // Sidebar click swaps the active tab's content (browser-style),
+        // it does NOT spawn a new tab. Use the "+" button for that.
+        onClick: () => setActiveTabType(launcher.type, launcher.title),
     }, ...children);
 }
 
@@ -287,6 +327,13 @@ function TabBar() {
                 },
             }, "×"),
         )),
+        h("button", {
+            type: "button",
+            class: "shell-tab-new",
+            title: "New tab",
+            "aria-label": "New tab",
+            onClick: newTab,
+        }, "+"),
     );
 }
 

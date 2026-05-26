@@ -211,8 +211,7 @@ function HeaderCard() {
         h("div", { class: "llm-actions" },
             h("a", {
                 href: "/games",
-                class: "shell-launcher-btn",
-                style: "display:inline-block;padding:0.55rem 1rem;",
+                class: "shell-link-btn",
             }, "Open legacy /games for import + bulk actions →"),
         ),
     );
