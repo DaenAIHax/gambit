@@ -127,6 +127,35 @@ body {
 }
 .nav-item-primary:active { transform: translateY(1px); }
 
+/* Currently-viewed page in the sidebar. Set by sidebar.js based on
+   window.location.pathname; survives hover (hover gradient + the active
+   tint compose). */
+.nav-item.is-active {
+    color: var(--accent);
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.12), rgba(var(--accent-rgb), 0.04));
+    border-color: rgba(var(--accent-rgb), 0.55);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.nav-item.is-active:hover {
+    color: var(--accent-strong);
+}
+
+/* Pages built around .profile-page (everything except index.html) now
+   sit inside the .app flex container injected by sidebar.js. Give the
+   right-hand column the room it had before and let it scroll
+   independently. */
+.app > .profile-page {
+    flex: 1 1 auto;
+    min-width: 0;          /* lets tables/grids inside actually shrink */
+    overflow-y: auto;
+    max-height: calc(100vh - 2.5rem);  /* matches .app padding (1.25rem * 2) */
+}
+
+/* The old top-of-page horizontal nav becomes redundant once the sidebar
+   is present. Hide it on pages where the sidebar was injected, but keep
+   it as a graceful fallback in case sidebar.js fails to load. */
+.app .page-tabs { display: none; }
+
 .controls { display: flex; flex-direction: column; gap: 0.5rem; }
 
 .coach-select {
