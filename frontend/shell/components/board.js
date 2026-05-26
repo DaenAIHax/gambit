@@ -118,9 +118,15 @@ export function InteractiveBoard({
             lastMove: lastMove || undefined,
             check: check || undefined,
             movable: {
+                // `free: true` because we don't pre-compute the dests Map
+                // here; the caller's onMove handler validates server-side
+                // (POST /move) and snaps the board back via a state
+                // re-render if the move is rejected. Less visual hinting
+                // than dests-driven mode but no false rejections, which
+                // matters during gameplay.
                 color: movableColor || undefined,
-                free: false,
-                showDests: true,
+                free: true,
+                showDests: false,
             },
             premovable: { enabled: false },
             draggable: { enabled: true, showGhost: true },
@@ -155,8 +161,8 @@ export function InteractiveBoard({
                 check: check || undefined,
                 movable: {
                     color: movableColor || undefined,
-                    free: false,
-                    showDests: true,
+                    free: true,
+                    showDests: false,
                 },
             });
         }
