@@ -24,6 +24,7 @@ import { TrainView } from "./views/train.js";
 import { PuzzlesView } from "./views/puzzles.js";
 import { ExploreView } from "./views/explore.js";
 import { PlayView } from "./views/play.js";
+import { EnginesView } from "./views/engines.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -97,6 +98,7 @@ const VIEWS = {
     puzzles: PuzzlesView,
     explore: ExploreView,
     play: PlayView,
+    engines: EnginesView,
     // review:  ReviewView,   // pending — most complex (M4)
 };
 
@@ -108,7 +110,7 @@ const VIEWS = {
 // what to put in each from the sidebar.
 const SINGLETON_TYPES = new Set([
     "settings", "profile", "games", "search",
-    "openings", "train", "puzzles", "explore", "play",
+    "openings", "train", "puzzles", "explore", "play", "engines",
 ]);
 
 // Sidebar launchers: what the user can click to open a new tab. Icons
@@ -144,6 +146,11 @@ const ICON = {
     ],
     puzzle: 'M19 11h2a2 2 0 0 1 0 4h-2v4a2 2 0 0 1-2 2h-4v-2a2 2 0 0 0-4 0v2H5a2 2 0 0 1-2-2v-4H1a2 2 0 0 1 0-4h2V7a2 2 0 0 1 2-2h4V3a2 2 0 1 1 4 0v2h4a2 2 0 0 1 2 2v4z',
     play: 'M6 4l14 8-14 8z',
+    download: [
+        'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4',
+        'M7 10l5 5 5-5',
+        'M12 15V3',
+    ],
     book: [
         'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z',
         'M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z',
@@ -161,6 +168,7 @@ const LAUNCHERS = [
     { type: "puzzles", title: "Puzzles", icon: ICON.puzzle },
     { type: "search", title: "Search", icon: ICON.search },
     { type: "settings", title: "Settings", icon: ICON.settings },
+    { type: "engines", title: "Engines", icon: ICON.download },
 ];
 
 function renderIcon(paths) {
