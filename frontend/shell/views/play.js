@@ -256,6 +256,20 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
     // by default and shows it on user request.
     const [showEvalBar, setShowEvalBar] = useState(false);
 
+    // Premove toggle. On by default — matches lichess play. Persists
+    // in localStorage so a refresh keeps the user's preference.
+    const [premoveEnabled, setPremoveEnabledRaw] = useState(() => {
+        try {
+            const v = localStorage.getItem("mrblunder.premove");
+            return v === null ? true : v === "1";
+        } catch { return true; }
+    });
+    function setPremoveEnabled(next) {
+        setPremoveEnabledRaw(next);
+        try { localStorage.setItem("mrblunder.premove", next ? "1" : "0"); }
+        catch { /* private mode */ }
+    }
+
     // Hint button state machine — 3 clicks cycle through:
     //   idle  → fetch best move, paint blue ring on origin       ("Move")
     //   piece → also paint red ring on dest + blue arrow         ("Hide")
@@ -501,6 +515,7 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
                 movableColor: boardMovable,
                 lastMove: boardLastMove,
                 onMove: onUserMove,
+                premoveEnabled,
                 showEvalBar,
                 evalInfo: fmtEvalLabel(state),
                 gameOver: state && state.is_game_over,
@@ -527,6 +542,8 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
                 onHint,
                 showEvalBar,
                 onToggleEvalBar: () => setShowEvalBar((v) => !v),
+                premoveEnabled,
+                onTogglePremove: () => setPremoveEnabled(!premoveEnabled),
                 onEndGame: endGame,
             }),
         ),
@@ -580,7 +597,7 @@ function LeftPane({ phase, state, moves, statusText }) {
 // ---------------------------------------------------------------------------
 
 function BoardPane({
-    fen, orientation, movableColor, lastMove, onMove,
+    fen, orientation, movableColor, lastMove, onMove, premoveEnabled,
     showEvalBar, evalInfo, gameOver, gameOverBanner,
     onNewGameFromBanner, shapes,
 }) {
@@ -605,7 +622,7 @@ function BoardPane({
                     movableColor,
                     lastMove,
                     onMove,
-                    premove: true,
+                    premove: premoveEnabled,
                     config: {
                         drawable: {
                             enabled: true,
@@ -659,7 +676,8 @@ function GameOverBanner({ info, onNewGame }) {
 function DetailPane({
     phase, setup, setSetup, enginesStatus, installedEngines,
     busy, statusText, onNewGame,
-    state, hint, onHint, showEvalBar, onToggleEvalBar, onEndGame,
+    state, hint, onHint, showEvalBar, onToggleEvalBar,
+    premoveEnabled, onTogglePremove, onEndGame,
 }) {
     if (phase === "setup") {
         return h("aside", { class: "detail-pane play-view-setup" },
@@ -673,7 +691,9 @@ function DetailPane({
     return h("aside", { class: "detail-pane play-view-tools" },
         h(InGameTools, {
             state, busy, statusText, hint, onHint,
-            showEvalBar, onToggleEvalBar, onEndGame,
+            showEvalBar, onToggleEvalBar,
+            premoveEnabled, onTogglePremove,
+            onEndGame,
         }),
     );
 }
@@ -826,7 +846,9 @@ function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, sta
 
 function InGameTools({
     state, busy, statusText, hint, onHint,
-    showEvalBar, onToggleEvalBar, onEndGame,
+    showEvalBar, onToggleEvalBar,
+    premoveEnabled, onTogglePremove,
+    onEndGame,
 }) {
     if (!state) return null;
 
@@ -871,6 +893,11 @@ function InGameTools({
                 disabled: hintDisabled,
                 title: "Show engine hint",
             }, hintLabel),
+            h("button", {
+                type: "button",
+                onClick: onTogglePremove,
+                title: "Queue a move during the engine's turn",
+            }, premoveEnabled ? "Premove: on" : "Premove: off"),
             h("button", {
                 type: "button",
                 onClick: onEndGame,

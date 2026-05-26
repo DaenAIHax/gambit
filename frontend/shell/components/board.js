@@ -199,9 +199,18 @@ export function InteractiveBoard({
                 free: true,
                 showDests: false,
             },
+            // Re-send premovable on each update; otherwise toggling it
+            // at runtime (Play view's "Premove" switch) wouldn't take
+            // effect until the next remount. Also: chessground clears
+            // any pending premove when premovable.enabled flips off.
+            premovable: {
+                enabled: premove,
+                showDests: false,
+                castle: true,
+            },
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor]);
+    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove]);
 
     const styleStr = size == null
         ? "width: 100%; aspect-ratio: 1 / 1;"
