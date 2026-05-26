@@ -16,6 +16,9 @@ import { h, render, Fragment } from "preact";
 import { signal, effect } from "@preact/signals";
 
 import { SettingsView } from "./views/settings.js";
+import { ProfileView } from "./views/profile.js";
+import { SearchView } from "./views/search.js";
+import { GamesView } from "./views/games.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -81,15 +84,19 @@ effect(() => {
 const VIEWS = {
     home: HomeView,
     settings: SettingsView,
-    // games:    GamesView,    // pending
-    // profile:  ProfileView,  // pending
-    // review:   ReviewView,   // pending
-    // ...
+    profile: ProfileView,
+    search: SearchView,
+    games: GamesView,
+    // explore: ExploreView,  // pending — Chessground integration
+    // train:   TrainView,    // pending — Chessground integration
+    // puzzles: PuzzlesView,  // pending — Chessground integration
+    // openings: OpeningsView,// pending — Chessground integration
+    // review:  ReviewView,   // pending — most complex, ChessgroundD + branch tree
 };
 
 // Tabs that should only ever exist once. Opening a second tab of these
 // types focuses the existing one instead of duplicating.
-const SINGLETON_TYPES = new Set(["home", "settings", "profile"]);
+const SINGLETON_TYPES = new Set(["home", "settings", "profile", "games", "search"]);
 
 // Sidebar launchers: what the user can click to open a new tab. Icons
 // are inlined SVG (Lucide-style) so we don't pull a font/icon library.
@@ -131,12 +138,13 @@ const ICON = {
 
 const LAUNCHERS = [
     { type: "home", title: "Home", icon: ICON.home },
+    { type: "profile", title: "Profile", icon: ICON.user },
+    { type: "games", title: "Games", icon: ICON.list },
+    { type: "search", title: "Search", icon: ICON.search },
     { type: "settings", title: "Settings", icon: ICON.settings },
-    // The rest stay as legacy deep-links until their view is migrated.
-    { type: "legacy", title: "Profile", href: "/profile", icon: ICON.user },
-    { type: "legacy", title: "Games", href: "/games", icon: ICON.list },
+    // The rest stay as legacy deep-links until their view is migrated
+    // (all use Chessground, which needs a dedicated wrapper component).
     { type: "legacy", title: "Explore", href: "/explore", icon: ICON.compass },
-    { type: "legacy", title: "Search", href: "/search", icon: ICON.search },
     { type: "legacy", title: "Train", href: "/train", icon: ICON.target },
     { type: "legacy", title: "Puzzles", href: "/puzzles", icon: ICON.puzzle },
     { type: "legacy", title: "Openings", href: "/openings", icon: ICON.book },
