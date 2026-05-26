@@ -19,6 +19,8 @@ import { SettingsView } from "./views/settings.js";
 import { ProfileView } from "./views/profile.js";
 import { SearchView } from "./views/search.js";
 import { GamesView } from "./views/games.js";
+import { OpeningsView } from "./views/openings.js";
+import { TrainView } from "./views/train.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -87,11 +89,11 @@ const VIEWS = {
     profile: ProfileView,
     search: SearchView,
     games: GamesView,
-    // explore: ExploreView,  // pending — Chessground integration
-    // train:   TrainView,    // pending — Chessground integration
-    // puzzles: PuzzlesView,  // pending — Chessground integration
-    // openings: OpeningsView,// pending — Chessground integration
-    // review:  ReviewView,   // pending — most complex, ChessgroundD + branch tree
+    openings: OpeningsView,
+    train: TrainView,
+    // puzzles: PuzzlesView,  // pending — interactive Chessground (M3b)
+    // explore: ExploreView,  // pending — full analysis board (M3c)
+    // review:  ReviewView,   // pending — most complex (M4)
 };
 
 // Tabs that should only ever exist once. Opening a second tab of these
@@ -100,7 +102,9 @@ const VIEWS = {
 // "home" is intentionally NOT a singleton: each "+" click creates a new
 // blank home tab, so the user can fan out multiple workspaces and pick
 // what to put in each from the sidebar.
-const SINGLETON_TYPES = new Set(["settings", "profile", "games", "search"]);
+const SINGLETON_TYPES = new Set([
+    "settings", "profile", "games", "search", "openings", "train",
+]);
 
 // Sidebar launchers: what the user can click to open a new tab. Icons
 // are inlined SVG (Lucide-style) so we don't pull a font/icon library.
@@ -144,14 +148,14 @@ const LAUNCHERS = [
     { type: "home", title: "Home", icon: ICON.home },
     { type: "profile", title: "Profile", icon: ICON.user },
     { type: "games", title: "Games", icon: ICON.list },
+    { type: "openings", title: "Openings", icon: ICON.book },
+    { type: "train", title: "Train", icon: ICON.target },
     { type: "search", title: "Search", icon: ICON.search },
     { type: "settings", title: "Settings", icon: ICON.settings },
-    // The rest stay as legacy deep-links until their view is migrated
-    // (all use Chessground, which needs a dedicated wrapper component).
+    // Remaining views stay as legacy until M3b/M3c (interactive board
+    // wrappers + view ports).
     { type: "legacy", title: "Explore", href: "/explore", icon: ICON.compass },
-    { type: "legacy", title: "Train", href: "/train", icon: ICON.target },
     { type: "legacy", title: "Puzzles", href: "/puzzles", icon: ICON.puzzle },
-    { type: "legacy", title: "Openings", href: "/openings", icon: ICON.book },
 ];
 
 function renderIcon(paths) {
