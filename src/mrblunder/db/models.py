@@ -431,3 +431,183 @@ class GameCollection(Base):
     )
 
     __table_args__ = (Index("idx_game_collections_game", "game_id"),)
+
+
+# --- repertoire / spaced repetition (FSRS) ---------------------------------
+#
+# A repertoire is a curated set of (position → expected move) cards that
+# the user wants to memorize. We track each card with the FSRS-5 memory
+# model (stability, difficulty, due) and append every review to a log so
+# we can replay the schedule, audit forgetting curves, and surface "your
+# weakest lines" later.
+#
+# Card identity: (repertoire_id, position_key). Same EPD can appear via
+# different move orders (transpositions) — keying on EPD merges them
+# automatically into one card, which is what the user wants.
+
+
+class Repertoire(Base):
+    __tablename__ = "repertoires"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    # 'w' = a repertoire of moves the user plays as White (so each card's
+    # side-to-move = White); 'b' = Black.
+    color: Mapped[str] = mapped_column(CHAR(1), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    # FEN at the root of the rep (almost always the standard initial
+    # position, but parameterized so we can support "Sicilian only from
+    # move 3" or "endgame studies" reps later).
+    starting_fen: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    )
+    # FSRS-5 parameters. NULL = use library defaults. Per-rep override is
+    # rare but useful for users who want a custom retention target (e.g.,
+    # tournament prep at 0.95).
+    fsrs_weights: Mapped[list | None] = mapped_column(Json)
+    # Target probability of remembering at next review. Default 0.9.
+    target_retention: Mapped[float] = mapped_column(
+        Numeric(4, 3), nullable=False, default=0.9, server_default="0.900"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    cards: Mapped[list[RepertoireCard]] = relationship(
+        back_populates="repertoire", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (Index("idx_repertoires_color", "color"),)
+
+
+class RepertoireCard(Base):
+    __tablename__ = "repertoire_cards"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    repertoire_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("repertoires.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    # The position the user faces (front of the card). position_key is the
+    # canonical EPD; matches positions.position_key for cross-table joins
+    # (e.g., "which of my games reached this rep card?").
+    position_key: Mapped[str] = mapped_column(Text, nullable=False)
+    fen: Mapped[str] = mapped_column(Text, nullable=False)
+
+    # The move the user is expected to play (back of the card). UCI stored
+    # primarily (engine-friendly); SAN cached for display so we don't have
+    # to re-render every card load.
+    expected_move_uci: Mapped[str] = mapped_column(Text, nullable=False)
+    expected_move_san: Mapped[str] = mapped_column(Text, nullable=False)
+
+    # --- FSRS-5 memory state ---
+    # state: 'new' (never reviewed) | 'learning' (in initial steps) |
+    #        'review' (graduated) | 'relearning' (forgotten, retry)
+    state: Mapped[str] = mapped_column(
+        Text, nullable=False, default="new", server_default="new"
+    )
+    # Stability in days. NULL until the first review.
+    stability: Mapped[float | None] = mapped_column(Numeric(10, 4))
+    # Difficulty 1.0–10.0. NULL until the first review.
+    difficulty: Mapped[float | None] = mapped_column(Numeric(10, 4))
+    # When this card is next due. For new cards: now (review immediately).
+    due: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    last_review: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reps: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    lapses: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
+    # Free-text annotation (why this move? key idea? source game?).
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    repertoire: Mapped[Repertoire] = relationship(back_populates="cards")
+    reviews: Mapped[list[RepertoireReviewLog]] = relationship(
+        back_populates="card",
+        cascade="all, delete-orphan",
+        order_by="RepertoireReviewLog.reviewed_at",
+    )
+
+    __table_args__ = (
+        # One card per (rep, position). Transpositions converge here.
+        UniqueConstraint(
+            "repertoire_id", "position_key", name="uq_repertoire_card_position"
+        ),
+        # Hot query: "next due card in this repertoire".
+        Index("idx_repertoire_cards_due", "repertoire_id", "due"),
+        # Filter new-vs-review for the practice UI.
+        Index("idx_repertoire_cards_state", "repertoire_id", "state"),
+        # Lookup-by-position (e.g., "is this rep card identical to a
+        # position from my games?").
+        Index("idx_repertoire_cards_position_key", "position_key"),
+    )
+
+
+class RepertoireReviewLog(Base):
+    """Append-only history of every card review.
+
+    Lets us replay FSRS scheduling, audit weighted retention, and answer
+    questions like "which cards do I lapse on most often, and what move
+    did I actually try when I forgot?". The card-level FSRS state on
+    RepertoireCard is the *current* snapshot — this table is the journal.
+    """
+
+    __tablename__ = "repertoire_review_log"
+
+    id: Mapped[int] = mapped_column(BigIntPk, primary_key=True, autoincrement=True)
+    card_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("repertoire_cards.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    # FSRS rating: 1=Again, 2=Hard, 3=Good, 4=Easy.
+    rating: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    # State *before* this review (so we can audit the transition).
+    state_before: Mapped[str] = mapped_column(Text, nullable=False)
+    stability_before: Mapped[float | None] = mapped_column(Numeric(10, 4))
+    difficulty_before: Mapped[float | None] = mapped_column(Numeric(10, 4))
+
+    # State *after* this review (= the new snapshot on RepertoireCard).
+    state_after: Mapped[str] = mapped_column(Text, nullable=False)
+    stability_after: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    difficulty_after: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    due_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+    reviewed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # Wall-clock the user took on this card. Drives the FSRS hard/easy
+    # rating heuristic in some UIs and feeds "your slowest lines" stats.
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+    # If the rating is Again (=1), the move the user actually played.
+    # NULL on Good/Easy because we know they played `expected_move_uci`.
+    played_move_uci: Mapped[str | None] = mapped_column(Text)
+
+    card: Mapped[RepertoireCard] = relationship(back_populates="reviews")
+
+    __table_args__ = (
+        # Per-card timeline.
+        Index("idx_review_log_card_time", "card_id", "reviewed_at"),
+        # Global timeline (e.g., "how many cards did I review last week").
+        Index("idx_review_log_reviewed_at", reviewed_at.desc()),
+    )
