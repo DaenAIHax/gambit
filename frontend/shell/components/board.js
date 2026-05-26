@@ -100,6 +100,7 @@ export function InteractiveBoard({
     check = false,
     onMove,                   // (from, to, capturedPiece?) => void
     premove = false,          // allow queueing a move while it's the opponent's turn
+    premoveDests = null,      // optional Map<square, square[]> — restricts which premoves are accepted
     syncEpoch = 0,            // bump to force a re-sync even if fen is unchanged
     config = {},
 }) {
@@ -147,6 +148,14 @@ export function InteractiveBoard({
                 enabled: premove,
                 showDests: false,
                 castle: true,
+                // chessground default accepts every geometrically-pseudo-legal
+                // premove for the piece (bishop diagonal through any piece,
+                // knight to any L-square even onto your own piece, etc.).
+                // We narrow it down with a Map<from, to[]> computed by the
+                // caller — usually via chess.js with the side-to-move
+                // flipped to the player so we get *their* pseudo-legal
+                // moves on the current position.
+                dests: premoveDests || undefined,
                 events: {
                     set: (orig, dest) => {
                         // Nothing to do — chessground tracks it internally.
@@ -208,6 +217,7 @@ export function InteractiveBoard({
                 enabled: premove,
                 showDests: false,
                 castle: true,
+                dests: premoveDests || undefined,
             },
         });
         // Fire the queued premove (if any) the moment the turn flips
@@ -221,7 +231,7 @@ export function InteractiveBoard({
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove, syncEpoch]);
+    }, [fen, orientation, turnColor, lastMoveKey, check, movableColor, premove, premoveDests, syncEpoch]);
 
     const styleStr = size == null
         ? "width: 100%; aspect-ratio: 1 / 1;"

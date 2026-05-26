@@ -511,6 +511,45 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
         return [];
     })();
 
+    // Pseudo-legal moves for the player on the current position, used to
+    // restrict which premoves chessground accepts. Without this, premove
+    // would allow geometrically-possible-but-blocked moves (bishop
+    // through an obstacle, knight onto your own piece, etc.) and the
+    // queued move would silently get rejected later when the engine's
+    // reply lands and the auto-fire validation fails.
+    //
+    // chess.js requires it to be the side-to-move's turn, so we flip the
+    // FEN's side flag to the player's color. Castling rights stay valid
+    // for the player; en-passant target is cleared since flipping turn
+    // makes the previous ep state meaningless.
+    const premoveDestsMap = (() => {
+        if (!state || state.is_game_over) return null;
+        const userTurn = state.user_color;
+        const parts = state.fen.split(" ");
+        if (parts.length < 6) return null;
+        if (parts[1] === userTurn) {
+            // Already user's turn — chessground's movable.color path
+            // handles legality; premove is inert.
+            return null;
+        }
+        parts[1] = userTurn;
+        parts[3] = "-";
+        try {
+            const c = new Chess(parts.join(" "));
+            const m = new Map();
+            for (const mv of c.moves({ verbose: true })) {
+                const arr = m.get(mv.from) || [];
+                arr.push(mv.to);
+                m.set(mv.from, arr);
+            }
+            return m;
+        } catch {
+            // FEN flip didn't validate — fall back to chessground default
+            // (any geometric move), better than disabling premove entirely.
+            return null;
+        }
+    })();
+
     let boardFen, boardOrientation, boardMovable, boardLastMove;
     if (state) {
         boardFen = state.fen;
@@ -547,6 +586,7 @@ export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
                 lastMove: boardLastMove,
                 onMove: onUserMove,
                 premoveEnabled,
+                premoveDests: premoveDestsMap,
                 syncEpoch: boardSyncEpoch,
                 showEvalBar,
                 evalInfo: fmtEvalLabel(state),
@@ -630,7 +670,7 @@ function LeftPane({ phase, state, moves, statusText }) {
 
 function BoardPane({
     fen, orientation, movableColor, lastMove, onMove, premoveEnabled,
-    syncEpoch,
+    premoveDests, syncEpoch,
     showEvalBar, evalInfo, gameOver, gameOverBanner,
     onNewGameFromBanner, shapes,
 }) {
@@ -656,6 +696,7 @@ function BoardPane({
                     lastMove,
                     onMove,
                     premove: premoveEnabled,
+                    premoveDests,
                     syncEpoch,
                     config: {
                         drawable: {
