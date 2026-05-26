@@ -146,27 +146,25 @@ export function InteractiveBoard({
         };
     }, []);
 
+    // Single set() per render — earlier we split into three useEffects
+    // (fen / orientation / movable) and chessground ended up with stale
+    // movable.color after the engine reply landed, so the board froze on
+    // the user's second turn. set() takes a partial state object and
+    // applies it atomically; one call per re-render keeps it consistent.
     useEffect(() => {
-        if (cgRef.current) cgRef.current.set({ fen });
-    }, [fen]);
-
-    useEffect(() => {
-        if (cgRef.current) cgRef.current.set({ orientation });
-    }, [orientation]);
-
-    useEffect(() => {
-        if (cgRef.current) {
-            cgRef.current.set({
-                lastMove: lastMove || undefined,
-                check: check || undefined,
-                movable: {
-                    color: movableColor || undefined,
-                    free: true,
-                    showDests: false,
-                },
-            });
-        }
-    }, [lastMove, check, movableColor]);
+        if (!cgRef.current) return;
+        cgRef.current.set({
+            fen,
+            orientation,
+            lastMove: lastMove || undefined,
+            check: check || undefined,
+            movable: {
+                color: movableColor || undefined,
+                free: true,
+                showDests: false,
+            },
+        });
+    }, [fen, orientation, lastMove, check, movableColor]);
 
     const styleStr = size == null
         ? "width: 100%; aspect-ratio: 1 / 1;"
