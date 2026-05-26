@@ -586,3 +586,57 @@
 .explore-view-fen-actions button:hover {
     border-color: var(--accent, #6c9ee0);
 }
+
+/* ---- Board views inside the shell --------------------------------- */
+/*
+ * Explore / Puzzles / Play reuse the legacy `.review-layout` 3-column
+ * grid, but inside .shell-content the proportions are off (gutters
+ * too wide, board fixed at 480px while there's a full window of empty
+ * space around it). Override so the board fills available height and
+ * the side panes stay tight. Scoped under `.shell-content` so the
+ * legacy pages keep their original layout untouched.
+ */
+.shell-content .review-layout {
+    grid-template-columns: 220px minmax(0, 1fr) 320px;
+    gap: 0.75rem;
+    min-height: calc(100vh - 5rem);
+    align-items: stretch;
+}
+
+.shell-content .moves-pane {
+    max-width: none;
+    overflow-y: auto;
+    min-height: 0;
+}
+
+.shell-content .detail-pane {
+    max-width: none;
+    overflow-y: auto;
+    min-height: 0;
+    justify-self: stretch;
+}
+
+.shell-content .board-pane {
+    min-width: 0;
+}
+
+.shell-content .board-pane > .cg-wrap {
+    max-width: min(72vh, 100%);
+    max-height: 72vh;
+    margin: 0 auto;
+    width: 100% !important;
+}
+
+.shell-content .board-controls {
+    flex-shrink: 0;
+}
+
+/* Friendly placeholder for empty move-history pane. */
+.shell-content .moves-pane .review-moves:empty::before {
+    content: "No moves yet.";
+    display: block;
+    padding: 0.5rem 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-style: italic;
+}

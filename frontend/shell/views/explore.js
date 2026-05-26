@@ -38,7 +38,9 @@ const ANALYZE_ENDPOINT = "/api/explore/analyze";
 const ANALYZE_DEBOUNCE_MS = 250;   // legacy uses ~200–300ms between drags
 const ANALYZE_DEPTH = 18;
 const ANALYZE_MULTIPV = 3;
-const BOARD_SIZE = 480;
+// The InteractiveBoard fills its parent (.explore-view-board) which is
+// sized by CSS; passing size=null lets it grow with the window.
+const BOARD_SIZE = null;
 
 
 // ---------------------------------------------------------------------------

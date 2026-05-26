@@ -22,6 +22,10 @@ import { useEffect, useRef } from "preact/hooks";
 import { Chessground } from "chessground";
 
 
+// `size` accepts a number (px, fixed) or null/undefined (responsive: fills
+// the parent's width and keeps a 1:1 aspect ratio). For card grids use a
+// fixed size; for big analysis boards inside a flex/grid cell let it
+// flow with the container.
 export function MiniBoard({
     fen,
     orientation = "white",
@@ -73,12 +77,16 @@ export function MiniBoard({
         }
     }, [lastMove]);
 
-    // Chessground requires .cg-wrap on the container for its CSS to
-    // work; size goes inline so callers can use any pixel dimension.
+    // Chessground requires .cg-wrap on the container for its CSS. When
+    // size is null/undefined, fall back to a responsive square that
+    // fills the parent (caller controls width via CSS).
+    const styleStr = size == null
+        ? "width: 100%; aspect-ratio: 1 / 1;"
+        : `width: ${size}px; height: ${size}px;`;
     return h("div", {
         ref: hostRef,
         class: "cg-wrap",
-        style: `width: ${size}px; height: ${size}px;`,
+        style: styleStr,
     });
 }
 
@@ -86,7 +94,7 @@ export function MiniBoard({
 export function InteractiveBoard({
     fen,
     orientation = "white",
-    size = 480,
+    size = null,              // null = responsive (fills parent, 1:1 ratio)
     movableColor = "both",   // "white" | "black" | "both" | null (view only)
     lastMove = null,
     check = false,
@@ -154,9 +162,12 @@ export function InteractiveBoard({
         }
     }, [lastMove, check, movableColor]);
 
+    const styleStr = size == null
+        ? "width: 100%; aspect-ratio: 1 / 1;"
+        : `width: ${size}px; height: ${size}px;`;
     return h("div", {
         ref: hostRef,
         class: "cg-wrap",
-        style: `width: ${size}px; height: ${size}px;`,
+        style: styleStr,
     });
 }

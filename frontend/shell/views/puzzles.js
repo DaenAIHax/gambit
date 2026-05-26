@@ -439,7 +439,7 @@ function BoardPane({
         h(InteractiveBoard, {
             fen,
             orientation,
-            size: 480,
+            size: null,        // responsive: fills .board-pane
             movableColor,
             lastMove,
             onMove,
