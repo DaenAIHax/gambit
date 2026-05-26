@@ -1,0 +1,861 @@
+// Play view — migrated to Preact for the new shell.
+//
+// Mirrors the CORE of the legacy /play page (frontend/app.js + index.html):
+//   - Pre-game: pick engine (Stockfish / Maia / Leela), color, strength → POST /api/games.
+//   - In-game: interactive board (drag-to-move), live engine, eval bar,
+//     hint button (3-state: idle → piece highlight → arrow → off),
+//     move list, game-over banner with result + termination.
+//   - End game: local reset back to the setup panel (matches legacy
+//     btn-end-game behaviour — there's no backend resign endpoint).
+//
+// Server is the source of truth: every GameStateResponse carries fen,
+// legal_moves_uci, user_to_move, is_game_over, current_eval_cp/mate,
+// last_user_move, last_engine_move. The engine reply is included in the
+// POST /move response — no polling needed.
+//
+// EXPLICITLY OUT OF SCOPE (matches the migration brief):
+//   - Analyze position during play (LLM, /coach/analyze-position).
+//   - LLM-driven coach hint (kept the deterministic /hint engine call).
+//   - Per-position advanced eval panels (eval bar is enough for now).
+//   - Engine-gating UI (Maia/Leela "not installed" hint) — surfaced via
+//     a single fetch on mount + disabled radios; no install docs link.
+//
+// Promotion: same window.prompt fallback as legacy and puzzles.js. A real
+// picker can come later.
+
+import { h, Fragment } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Chess } from "chess.js";
+
+import { InteractiveBoard } from "../components/board.js";
+
+
+// ---------------------------------------------------------------------------
+// Constants — mirror frontend/start-game-dialog.js + app.js sidebar.
+// ---------------------------------------------------------------------------
+
+const BOARD_SIZE = 480;
+
+const MAIA_RATINGS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
+const LEELA_TIERS = [
+    { value: "small", label: "Small (CPU-friendly)" },
+    { value: "medium", label: "Medium" },
+    { value: "big", label: "Big · BT4 (slow on CPU)" },
+];
+const LEELA_MOVE_TIMES = [
+    { value: 0.5, label: "0.5s" },
+    { value: 1, label: "1s" },
+    { value: 2, label: "2s" },
+    { value: 5, label: "5s" },
+    { value: 10, label: "10s" },
+];
+// Curated Stockfish ladder. "" = full strength (no UCI_Elo cap).
+const STOCKFISH_LEVELS = [
+    { value: "", label: "Full strength (no cap)" },
+    { value: "1320", label: "1320 — weakest" },
+    { value: "1500", label: "1500" },
+    { value: "1800", label: "1800" },
+    { value: "2100", label: "2100" },
+    { value: "2400", label: "2400" },
+    { value: "2700", label: "2700" },
+    { value: "3000", label: "3000" },
+];
+
+// Termination labels — copied verbatim from legacy app.js so the banner reads
+// the same.
+const TERMINATION_LABEL = {
+    checkmate: "by checkmate",
+    stalemate: "by stalemate",
+    insufficient_material: "by insufficient material",
+    fifty_moves: "by the 50-move rule",
+    threefold_repetition: "by threefold repetition",
+    fivefold_repetition: "by fivefold repetition",
+    seventyfive_moves: "by the 75-move rule",
+    variant_win: "variant win",
+    variant_loss: "variant loss",
+    variant_draw: "variant draw",
+};
+
+// localStorage keys — same prefixes as legacy so settings carry over.
+const LS = {
+    engine: "mrblunder.engine",
+    maia: "mrblunder.maia_rating",
+    leelaTier: "mrblunder.leela_tier",
+    leelaTime: "mrblunder.leela_move_time",
+    stockfish: "mrblunder.strength",
+    stockfishFull: "mrblunder.strength_full",
+};
+
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function squaresFromUci(uci) {
+    if (!uci || uci.length < 4) return null;
+    return [uci.slice(0, 2), uci.slice(2, 4)];
+}
+
+function lastMoveFromState(s) {
+    if (!s) return null;
+    const m = s.last_engine_move || s.last_user_move;
+    return m ? squaresFromUci(m) : null;
+}
+
+function turnColorFromFen(fen) {
+    return (fen || "").split(" ")[1] === "b" ? "black" : "white";
+}
+
+function colorWord(c) {
+    return c === "w" ? "white" : "black";
+}
+
+function classifyResultForUser(result, userColor) {
+    if (result === "1/2" || result === "1/2-1/2") return "draw";
+    if (result === "1-0") return userColor === "w" ? "win" : "loss";
+    if (result === "0-1") return userColor === "b" ? "win" : "loss";
+    return "draw";
+}
+
+function fmtEvalLabel(s) {
+    if (!s) return { pct: 50, label: "—" };
+    if (s.current_eval_mate != null) {
+        const m = s.current_eval_mate;
+        return {
+            pct: m > 0 ? 100 : 0,
+            label: (m > 0 ? "+" : "-") + "M" + Math.abs(m),
+        };
+    }
+    if (s.current_eval_cp != null) {
+        const cp = Math.max(-1000, Math.min(1000, s.current_eval_cp));
+        const t = Math.tanh(cp / 400);
+        const pct = 50 + 50 * t;
+        const v = s.current_eval_cp / 100;
+        return { pct, label: (v >= 0 ? "+" : "") + v.toFixed(2) };
+    }
+    return { pct: 50, label: "—" };
+}
+
+// Server only returns the flat history once after the game ends (or via
+// /moves), but we want a live move list as the user plays. Derive it from
+// the PGN that the server keeps fresh on every state response.
+function parseMovesFromPgn(pgn) {
+    if (!pgn) return [];
+    // Strip tag pairs and result.
+    let body = pgn.replace(/\[[^\]]*\]\s*/g, "")
+        .replace(/\{[^}]*\}/g, "")
+        .replace(/\b(1-0|0-1|1\/2-1\/2|\*)\s*$/, "")
+        .trim();
+    if (!body) return [];
+    // Tokens: "1." "e4" "e5" "2." "Nf3" ...
+    const tokens = body.split(/\s+/).filter(Boolean);
+    const sanList = [];
+    for (const t of tokens) {
+        if (/^\d+\.+$/.test(t)) continue;          // move number marker
+        if (/^\$\d+$/.test(t)) continue;            // NAGs
+        sanList.push(t);
+    }
+    // Group into full moves: [[white, black?], ...]
+    const moves = [];
+    for (let i = 0; i < sanList.length; i += 2) {
+        moves.push({
+            n: Math.floor(i / 2) + 1,
+            white: sanList[i] || "",
+            black: sanList[i + 1] || "",
+        });
+    }
+    return moves;
+}
+
+
+// ---------------------------------------------------------------------------
+// Setup form persistence — pulled from localStorage so the panel mirrors
+// the legacy sidebar's stickiness.
+// ---------------------------------------------------------------------------
+
+function loadInitialSetup() {
+    const engine = localStorage.getItem(LS.engine) || "stockfish";
+    const maia = parseInt(localStorage.getItem(LS.maia) || "1500", 10);
+    const leelaTier = localStorage.getItem(LS.leelaTier) || "medium";
+    const leelaTime = parseFloat(localStorage.getItem(LS.leelaTime) || "1");
+    const stockfish = localStorage.getItem(LS.stockfish) || "1500";
+    const stockfishFull = localStorage.getItem(LS.stockfishFull) === "1";
+    return {
+        engine: ["stockfish", "maia", "leela"].includes(engine) ? engine : "stockfish",
+        maia: MAIA_RATINGS.includes(maia) ? maia : 1500,
+        leelaTier: LEELA_TIERS.some((t) => t.value === leelaTier) ? leelaTier : "medium",
+        leelaTime: LEELA_MOVE_TIMES.some((t) => t.value === leelaTime) ? leelaTime : 1,
+        stockfish: stockfishFull ? "" : stockfish,
+    };
+}
+
+function persistSetup(s) {
+    localStorage.setItem(LS.engine, s.engine);
+    localStorage.setItem(LS.maia, String(s.maia));
+    localStorage.setItem(LS.leelaTier, s.leelaTier);
+    localStorage.setItem(LS.leelaTime, String(s.leelaTime));
+    if (s.stockfish === "") {
+        localStorage.setItem(LS.stockfishFull, "1");
+    } else {
+        localStorage.setItem(LS.stockfishFull, "0");
+        localStorage.setItem(LS.stockfish, s.stockfish);
+    }
+}
+
+function buildNewGameBody(setup, userColor) {
+    const body = {
+        user_color: userColor,
+        coach_mode: "silent",
+    };
+    if (setup.engine === "maia") {
+        body.opponent_engine = "maia";
+        body.opponent_strength = setup.maia;
+    } else if (setup.engine === "leela") {
+        body.opponent_engine = "leela";
+        body.opponent_tier = setup.leelaTier;
+        body.leela_move_time_s = setup.leelaTime;
+    } else {
+        body.opponent_engine = "stockfish";
+        body.opponent_strength = setup.stockfish === ""
+            ? null
+            : parseInt(setup.stockfish, 10);
+    }
+    return body;
+}
+
+
+// ---------------------------------------------------------------------------
+// Top-level view
+// ---------------------------------------------------------------------------
+
+export function PlayView({ tab }) { // eslint-disable-line no-unused-vars
+    // Phase: 'setup' before a game starts (or after End game), 'playing'
+    // while a game is in progress (banner still shows on game-over).
+    const [phase, setPhase] = useState("setup");
+    const [setup, setSetup] = useState(loadInitialSetup);
+
+    // Engine availability — gates Maia/Leela radios when those engines
+    // aren't installed.
+    const [enginesStatus, setEnginesStatus] = useState(null);
+
+    // Last GameStateResponse from the server. Source of truth for fen,
+    // legal moves, eval, game-over.
+    const [state, setState] = useState(null);
+
+    // Busy flags + transient status string ("Engine thinking…", errors).
+    const [busy, setBusy] = useState(false);
+    const [statusText, setStatusText] = useState("");
+
+    // Eval bar toggle. Persists in memory for the session; legacy hides it
+    // by default and shows it on user request.
+    const [showEvalBar, setShowEvalBar] = useState(false);
+
+    // Hint button state machine — 3 clicks cycle through:
+    //   idle  → fetch best move, paint blue ring on origin       ("Move")
+    //   piece → also paint red ring on dest + blue arrow         ("Hide")
+    //   arrow → clear, back to idle                              ("Hint")
+    const [hint, setHint] = useState({ phase: "idle", move: null, busy: false });
+
+    // Async lifecycle — block setState after unmount.
+    const aliveRef = useRef(true);
+    useEffect(() => () => { aliveRef.current = false; }, []);
+
+    // Engine availability check (fires once on mount).
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch("/api/analysis/engines");
+                if (!res.ok) return;
+                const data = await res.json();
+                if (cancelled || !aliveRef.current) return;
+                setEnginesStatus(data);
+                // If saved engine isn't installed, snap to stockfish.
+                if ((setup.engine === "maia" && !data.maia) ||
+                    (setup.engine === "leela" && !data.leela)) {
+                    setSetup((s) => ({ ...s, engine: "stockfish" }));
+                }
+            } catch { /* ignore */ }
+        })();
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // -----------------------------------------------------------------------
+    // New game
+    // -----------------------------------------------------------------------
+
+    async function newGame(userColor /* 'w' | 'b' | 'random' */) {
+        if (busy) return;
+        let color = userColor;
+        if (color === "random") color = Math.random() < 0.5 ? "w" : "b";
+        persistSetup(setup);
+        setBusy(true);
+        setStatusText("Starting game…");
+        try {
+            const res = await fetch("/api/games", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(buildNewGameBody(setup, color)),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            const s = await res.json();
+            if (!aliveRef.current) return;
+            setState(s);
+            setPhase("playing");
+            setStatusText("");
+            setHint({ phase: "idle", move: null, busy: false });
+        } catch (err) {
+            if (!aliveRef.current) return;
+            setStatusText(`Failed to start: ${err.message || err}`);
+        } finally {
+            if (aliveRef.current) setBusy(false);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // User move
+    // -----------------------------------------------------------------------
+
+    async function onUserMove(orig, dest) {
+        if (!state || busy || state.is_game_over || !state.user_to_move) return;
+
+        // Promotion detection: same trick as legacy — check whether the
+        // base UCI is illegal but UCI+q is legal in this position.
+        let promo = "";
+        const looksLikePromo =
+            state.legal_moves_uci.includes(orig + dest + "q") &&
+            !state.legal_moves_uci.includes(orig + dest);
+        if (looksLikePromo) {
+            const choice = (window.prompt("Promote to (q/r/b/n)?", "q") || "q").toLowerCase();
+            promo = ["q", "r", "b", "n"].includes(choice) ? choice : "q";
+        }
+        const uci = orig + dest + promo;
+
+        setBusy(true);
+        setStatusText("Engine thinking…");
+        // Clear any hint shapes — legacy auto-resets the hint on state change.
+        setHint({ phase: "idle", move: null, busy: false });
+
+        try {
+            const res = await fetch(`/api/games/${state.id}/move`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ uci }),
+            });
+            if (!res.ok) {
+                const txt = await res.text();
+                if (!aliveRef.current) return;
+                setStatusText(`Server rejected move: ${txt}`);
+                // Force a re-sync to snap the board back.
+                setState({ ...state });
+                return;
+            }
+            const s = await res.json();
+            if (!aliveRef.current) return;
+            setState(s);
+            setStatusText("");
+        } catch (err) {
+            if (!aliveRef.current) return;
+            setStatusText(`Network error: ${err.message || err}`);
+            setState({ ...state });
+        } finally {
+            if (aliveRef.current) setBusy(false);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Hint button
+    // -----------------------------------------------------------------------
+
+    async function onHint() {
+        if (!state || state.is_game_over || !state.user_to_move) return;
+
+        if (hint.phase === "arrow") {
+            setHint({ phase: "idle", move: null, busy: false });
+            return;
+        }
+        if (hint.phase === "piece" && hint.move) {
+            setHint({ phase: "arrow", move: hint.move, busy: false });
+            return;
+        }
+
+        // Idle → fetch best move from /hint.
+        setHint({ phase: "idle", move: null, busy: true });
+        try {
+            const res = await fetch(`/api/games/${state.id}/hint`);
+            if (!res.ok) {
+                if (!aliveRef.current) return;
+                setHint({ phase: "idle", move: null, busy: false });
+                setStatusText(`Hint failed: ${await res.text()}`);
+                return;
+            }
+            const data = await res.json();
+            if (!aliveRef.current) return;
+            setHint({ phase: "piece", move: data, busy: false });
+        } catch (err) {
+            if (!aliveRef.current) return;
+            setHint({ phase: "idle", move: null, busy: false });
+            setStatusText(`Hint error: ${err.message || err}`);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // End game / new game button (when game is over)
+    // -----------------------------------------------------------------------
+
+    function endGame() {
+        // Legacy btn-end-game does a local-only reset back to the pre-game
+        // board. No backend resign endpoint exists; the half-played game
+        // simply stays "open" on the server until garbage-collected.
+        setState(null);
+        setStatusText("");
+        setHint({ phase: "idle", move: null, busy: false });
+        setPhase("setup");
+    }
+
+    // -----------------------------------------------------------------------
+    // Derived board props
+    // -----------------------------------------------------------------------
+
+    // Build the shapes (auto-arrows) to overlay for the current hint phase.
+    const hintShapes = (() => {
+        if (!hint.move) return [];
+        const { from_square, to_square } = hint.move;
+        if (hint.phase === "piece") {
+            return [{ orig: from_square, brush: "blue" }];
+        }
+        if (hint.phase === "arrow") {
+            return [
+                { orig: from_square, brush: "blue" },
+                { orig: to_square, brush: "red" },
+                { orig: from_square, dest: to_square, brush: "blue" },
+            ];
+        }
+        return [];
+    })();
+
+    let boardFen, boardOrientation, boardMovable, boardLastMove;
+    if (state) {
+        boardFen = state.fen;
+        boardOrientation = colorWord(state.user_color);
+        boardLastMove = lastMoveFromState(state);
+        boardMovable = (state.is_game_over || !state.user_to_move || busy)
+            ? null
+            : colorWord(state.user_color);
+    } else {
+        // Setup phase placeholder board.
+        boardFen = new Chess().fen();
+        boardOrientation = "white";
+        boardLastMove = null;
+        boardMovable = null;
+    }
+
+    const moves = state ? parseMovesFromPgn(state.pgn) : [];
+
+    // -----------------------------------------------------------------------
+    // Render
+    // -----------------------------------------------------------------------
+
+    return h("div", { class: "play-view" },
+        h("div", { class: "review-layout" },
+            h(LeftPane, {
+                phase, state, moves, statusText,
+            }),
+            h(BoardPane, {
+                fen: boardFen,
+                orientation: boardOrientation,
+                movableColor: boardMovable,
+                lastMove: boardLastMove,
+                onMove: onUserMove,
+                showEvalBar,
+                evalInfo: fmtEvalLabel(state),
+                gameOver: state && state.is_game_over,
+                gameOverBanner: state && state.is_game_over ? {
+                    outcome: classifyResultForUser(state.result, state.user_color),
+                    score: state.result === "1/2" ? "½–½" : (state.result || ""),
+                    term: TERMINATION_LABEL[state.termination]
+                        || (state.termination || "").replace(/_/g, " "),
+                    gameId: state.id,
+                } : null,
+                onNewGameFromBanner: endGame,
+                shapes: hintShapes,
+            }),
+            h(DetailPane, {
+                phase,
+                setup, setSetup,
+                enginesStatus,
+                busy,
+                statusText,
+                onNewGame: newGame,
+                state,
+                hint,
+                onHint,
+                showEvalBar,
+                onToggleEvalBar: () => setShowEvalBar((v) => !v),
+                onEndGame: endGame,
+            }),
+        ),
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// LeftPane — move list (live, parsed from server PGN).
+// ---------------------------------------------------------------------------
+
+function LeftPane({ phase, state, moves, statusText }) {
+    if (phase === "setup") {
+        return h("aside", { class: "moves-pane" },
+            h("div", { class: "moves-pane-header" },
+                h("span", { class: "muted" }, "Move history"),
+            ),
+            h("ol", { class: "review-moves" },
+                h("li", {
+                    class: "muted",
+                    style: "border-left-color: transparent;",
+                }, "No game in progress"),
+            ),
+        );
+    }
+
+    return h("aside", { class: "moves-pane" },
+        h("div", { class: "moves-pane-header" },
+            h("span", { class: "muted" },
+                state ? `Moves · ${moves.length} full` : "Move history",
+            ),
+        ),
+        h("ol", { class: "review-moves" },
+            moves.length === 0
+                ? h("li", {
+                    class: "muted",
+                    style: "border-left-color: transparent;",
+                }, statusText || "—")
+                : moves.map((m) => h("li", { key: `m-${m.n}` },
+                    h("span", { class: "ply-num" }, `${m.n}.`),
+                    h("span", { class: "move-label" }, m.white),
+                    h("span", { class: "cpl" }, m.black || ""),
+                )),
+        ),
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// BoardPane — interactive board + eval bar + game-over overlay.
+// ---------------------------------------------------------------------------
+
+function BoardPane({
+    fen, orientation, movableColor, lastMove, onMove,
+    showEvalBar, evalInfo, gameOver, gameOverBanner,
+    onNewGameFromBanner, shapes,
+}) {
+    return h("main", { class: "board-pane play-view-board-pane" },
+        h("div", { class: "play-view-board-row" },
+            showEvalBar
+                ? h("div", { class: "play-view-eval-col" },
+                    h("div", { class: "eval-label" }, evalInfo.label),
+                    h("div", { class: "eval-bar" },
+                        h("div", {
+                            class: "eval-bar-fill",
+                            style: `height: ${evalInfo.pct.toFixed(2)}%;`,
+                        }),
+                    ),
+                )
+                : null,
+            h("div", { class: "play-view-board-stack" },
+                h(InteractiveBoard, {
+                    fen,
+                    orientation,
+                    size: BOARD_SIZE,
+                    movableColor,
+                    lastMove,
+                    onMove,
+                    config: {
+                        drawable: {
+                            enabled: true,
+                            autoShapes: shapes,
+                        },
+                    },
+                }),
+                gameOver && gameOverBanner
+                    ? h(GameOverBanner, {
+                        info: gameOverBanner,
+                        onNewGame: onNewGameFromBanner,
+                    })
+                    : null,
+            ),
+        ),
+    );
+}
+
+
+function GameOverBanner({ info, onNewGame }) {
+    let title;
+    if (info.outcome === "win") title = "You won";
+    else if (info.outcome === "loss") title = "You lost";
+    else title = "Draw";
+    const subtitle = [info.score, info.term].filter(Boolean).join(" · ");
+    return h("div", { class: "game-over-banner" },
+        h("div", { class: `gob-title ${info.outcome}` }, title),
+        h("div", { class: "gob-subtitle" }, subtitle),
+        h("div", { class: "gob-actions" },
+            h("button", {
+                type: "button",
+                class: "gob-btn",
+                onClick: () => {
+                    if (info.gameId) window.location.href = `/games/${info.gameId}`;
+                },
+            }, "Review"),
+            h("button", {
+                type: "button",
+                class: "gob-btn primary",
+                onClick: onNewGame,
+            }, "New game"),
+        ),
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// DetailPane — setup form when pre-game; live tools when in-game.
+// ---------------------------------------------------------------------------
+
+function DetailPane({
+    phase, setup, setSetup, enginesStatus, busy, statusText, onNewGame,
+    state, hint, onHint, showEvalBar, onToggleEvalBar, onEndGame,
+}) {
+    if (phase === "setup") {
+        return h("aside", { class: "detail-pane play-view-setup" },
+            h(SetupForm, {
+                setup, setSetup, enginesStatus, busy,
+                statusText, onNewGame,
+            }),
+        );
+    }
+
+    return h("aside", { class: "detail-pane play-view-tools" },
+        h(InGameTools, {
+            state, busy, statusText, hint, onHint,
+            showEvalBar, onToggleEvalBar, onEndGame,
+        }),
+    );
+}
+
+
+function SetupForm({ setup, setSetup, enginesStatus, busy, statusText, onNewGame }) {
+    const maiaDisabled = enginesStatus && !enginesStatus.maia;
+    const leelaDisabled = enginesStatus && !enginesStatus.leela;
+
+    function setField(key, value) {
+        setSetup((s) => ({ ...s, [key]: value }));
+    }
+
+    return h(Fragment, null,
+        h("h3", { class: "play-view-section-title" }, "New game"),
+
+        // --- Engine picker ---
+        h("div", { class: "play-view-section" },
+            h("div", { class: "muted" }, "Opponent"),
+            h("div", { class: "engine-row" },
+                h("label", null,
+                    h("input", {
+                        type: "radio",
+                        name: "engine",
+                        value: "stockfish",
+                        checked: setup.engine === "stockfish",
+                        onChange: () => setField("engine", "stockfish"),
+                    }),
+                    " Stockfish",
+                ),
+                h("label", {
+                    style: maiaDisabled ? "opacity: 0.5;" : "",
+                    title: maiaDisabled ? "Maia not installed" : "",
+                },
+                    h("input", {
+                        type: "radio",
+                        name: "engine",
+                        value: "maia",
+                        checked: setup.engine === "maia",
+                        disabled: maiaDisabled,
+                        onChange: () => setField("engine", "maia"),
+                    }),
+                    " Maia (human-like)",
+                ),
+                h("label", {
+                    style: leelaDisabled ? "opacity: 0.5;" : "",
+                    title: leelaDisabled ? "Leela not installed" : "",
+                },
+                    h("input", {
+                        type: "radio",
+                        name: "engine",
+                        value: "leela",
+                        checked: setup.engine === "leela",
+                        disabled: leelaDisabled,
+                        onChange: () => setField("engine", "leela"),
+                    }),
+                    " Leela (neural)",
+                ),
+            ),
+        ),
+
+        // --- Stockfish strength ---
+        setup.engine === "stockfish"
+            ? h("label", { class: "strength-row" },
+                h("span", null, "Stockfish strength"),
+                h("select", {
+                    value: setup.stockfish,
+                    onChange: (e) => setField("stockfish", e.target.value),
+                },
+                    STOCKFISH_LEVELS.map((lvl) =>
+                        h("option", { key: lvl.value, value: lvl.value }, lvl.label),
+                    ),
+                ),
+            )
+            : null,
+
+        // --- Maia rating ---
+        setup.engine === "maia"
+            ? h("label", { class: "strength-row" },
+                h("span", null, "Maia level"),
+                h("select", {
+                    value: String(setup.maia),
+                    onChange: (e) => setField("maia", parseInt(e.target.value, 10)),
+                },
+                    MAIA_RATINGS.map((r) =>
+                        h("option", { key: r, value: String(r) }, String(r)),
+                    ),
+                ),
+            )
+            : null,
+
+        // --- Leela tier + move time ---
+        setup.engine === "leela"
+            ? h(Fragment, null,
+                h("label", { class: "strength-row" },
+                    h("span", null, "Leela network"),
+                    h("select", {
+                        value: setup.leelaTier,
+                        onChange: (e) => setField("leelaTier", e.target.value),
+                    },
+                        LEELA_TIERS.map((t) =>
+                            h("option", { key: t.value, value: t.value }, t.label),
+                        ),
+                    ),
+                ),
+                h("label", { class: "strength-row" },
+                    h("span", null, "Move time"),
+                    h("select", {
+                        value: String(setup.leelaTime),
+                        onChange: (e) => setField("leelaTime", parseFloat(e.target.value)),
+                    },
+                        LEELA_MOVE_TIMES.map((t) =>
+                            h("option", { key: t.value, value: String(t.value) }, t.label),
+                        ),
+                    ),
+                ),
+            )
+            : null,
+
+        // --- Play as ---
+        h("div", { class: "play-view-section" },
+            h("div", { class: "muted" }, "Play as"),
+            h("div", { class: "color-choice play-view-color-choice" },
+                h("button", {
+                    type: "button",
+                    class: "color-btn color-white",
+                    disabled: busy,
+                    onClick: () => onNewGame("w"),
+                },
+                    h("span", { class: "color-swatch", "aria-hidden": "true" }, "♔"),
+                    h("span", null, "White"),
+                ),
+                h("button", {
+                    type: "button",
+                    class: "color-btn color-black",
+                    disabled: busy,
+                    onClick: () => onNewGame("b"),
+                },
+                    h("span", { class: "color-swatch", "aria-hidden": "true" }, "♚"),
+                    h("span", null, "Black"),
+                ),
+                h("button", {
+                    type: "button",
+                    class: "color-btn",
+                    disabled: busy,
+                    onClick: () => onNewGame("random"),
+                    title: "Random side",
+                },
+                    h("span", { class: "color-swatch", "aria-hidden": "true" }, "⚄"),
+                    h("span", null, "Random"),
+                ),
+            ),
+        ),
+
+        statusText
+            ? h("div", { class: "play-view-status muted" }, statusText)
+            : null,
+    );
+}
+
+
+function InGameTools({
+    state, busy, statusText, hint, onHint,
+    showEvalBar, onToggleEvalBar, onEndGame,
+}) {
+    if (!state) return null;
+
+    const sideToMove = turnColorFromFen(state.fen);
+    const sideName = sideToMove === "white" ? "White" : "Black";
+    const turnText = state.is_game_over
+        ? `Game over · ${state.result || ""}`
+        : (state.user_to_move
+            ? `${sideName} to move · Your turn`
+            : `${sideName} to move · Engine thinking…`);
+
+    const hintLabel = hint.busy
+        ? "Calcolo…"
+        : hint.phase === "piece"
+            ? "Move"
+            : hint.phase === "arrow"
+                ? "Hide"
+                : "Hint";
+
+    const hintDisabled = hint.busy
+        || state.is_game_over
+        || !state.user_to_move
+        || busy;
+
+    return h(Fragment, null,
+        h("h3", { class: "play-view-section-title" }, "Game"),
+        h("div", { class: `play-view-turn ${state.is_game_over ? "over" : "active"}` },
+            turnText,
+        ),
+        statusText
+            ? h("div", { class: "play-view-status muted" }, statusText)
+            : null,
+
+        h("div", { class: "play-view-tool-buttons" },
+            h("button", {
+                type: "button",
+                onClick: onToggleEvalBar,
+            }, showEvalBar ? "Hide eval bar" : "Show eval bar"),
+            h("button", {
+                type: "button",
+                onClick: onHint,
+                disabled: hintDisabled,
+                title: "Show engine hint",
+            }, hintLabel),
+            h("button", {
+                type: "button",
+                onClick: onEndGame,
+                title: "End the current game and start a new setup",
+            }, "End game · new game"),
+        ),
+
+        // Opponent info — a tiny reminder of who they're playing.
+        h("div", { class: "play-view-opponent muted small" },
+            `Playing as ${colorWord(state.user_color)}`,
+        ),
+    );
+}

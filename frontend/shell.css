@@ -640,3 +640,124 @@
     font-size: 0.82rem;
     font-style: italic;
 }
+
+/* ---- Play view ---------------------------------------------------- */
+
+.play-view-section { margin: 0.6rem 0; }
+
+.play-view-section-title {
+    margin: 0 0 0.6rem 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--fg);
+}
+
+.play-view-color-choice {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 0.4rem;
+    margin-top: 0.4rem;
+}
+
+.play-view-color-choice .color-btn {
+    padding: 0.5rem;
+    font-size: 0.85rem;
+}
+
+.play-view-status {
+    margin-top: 0.6rem;
+    font-size: 0.78rem;
+}
+
+.play-view-turn {
+    font-size: 0.88rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid #2a2d32;
+    margin-bottom: 0.6rem;
+}
+.play-view-turn.over { color: var(--muted); font-style: italic; }
+
+.play-view-tool-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.6rem 0;
+}
+
+.play-view-tool-buttons button {
+    padding: 0.5rem 0.7rem;
+    font-size: 0.85rem;
+    background: transparent;
+    color: var(--fg);
+    border: 1px solid #2a2d32;
+    border-radius: 6px;
+    cursor: pointer;
+    text-align: left;
+}
+.play-view-tool-buttons button:hover { border-color: var(--accent); }
+.play-view-tool-buttons button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.play-view-opponent { margin-top: 0.6rem; }
+
+/* Stack board + game-over banner so the banner overlays. */
+.play-view-board-row {
+    display: flex;
+    gap: 0.6rem;
+    align-items: stretch;
+    justify-content: center;
+    width: 100%;
+}
+
+.play-view-eval-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    flex-shrink: 0;
+}
+
+.play-view-eval-col .eval-bar {
+    width: 18px;
+    height: min(72vh, 100%);
+    background: #0d1117;
+    border: 1px solid #2a2d32;
+    border-radius: 3px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+}
+.play-view-eval-col .eval-bar-fill {
+    width: 100%;
+    background: #f0f3f7;
+    transition: height 0.25s ease;
+}
+.play-view-eval-col .eval-label {
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.play-view-board-stack {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Banner already styled in style.css (.game-over-banner). Inside the
+ * Preact view we want it centered over the board, not the full pane. */
+.play-view-board-stack .game-over-banner {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    background: rgba(13, 17, 23, 0.78);
+    backdrop-filter: blur(2px);
+    border-radius: 6px;
+    z-index: 5;
+    pointer-events: auto;
+}

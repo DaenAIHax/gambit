@@ -23,6 +23,7 @@ import { OpeningsView } from "./views/openings.js";
 import { TrainView } from "./views/train.js";
 import { PuzzlesView } from "./views/puzzles.js";
 import { ExploreView } from "./views/explore.js";
+import { PlayView } from "./views/play.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -95,6 +96,7 @@ const VIEWS = {
     train: TrainView,
     puzzles: PuzzlesView,
     explore: ExploreView,
+    play: PlayView,
     // review:  ReviewView,   // pending — most complex (M4)
 };
 
@@ -106,7 +108,7 @@ const VIEWS = {
 // what to put in each from the sidebar.
 const SINGLETON_TYPES = new Set([
     "settings", "profile", "games", "search",
-    "openings", "train", "puzzles", "explore",
+    "openings", "train", "puzzles", "explore", "play",
 ]);
 
 // Sidebar launchers: what the user can click to open a new tab. Icons
@@ -141,6 +143,7 @@ const ICON = {
         'M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
     ],
     puzzle: 'M19 11h2a2 2 0 0 1 0 4h-2v4a2 2 0 0 1-2 2h-4v-2a2 2 0 0 0-4 0v2H5a2 2 0 0 1-2-2v-4H1a2 2 0 0 1 0-4h2V7a2 2 0 0 1 2-2h4V3a2 2 0 1 1 4 0v2h4a2 2 0 0 1 2 2v4z',
+    play: 'M6 4l14 8-14 8z',
     book: [
         'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z',
         'M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z',
@@ -149,6 +152,7 @@ const ICON = {
 
 const LAUNCHERS = [
     { type: "home", title: "Home", icon: ICON.home },
+    { type: "play", title: "Play", icon: ICON.play },
     { type: "profile", title: "Profile", icon: ICON.user },
     { type: "games", title: "Games", icon: ICON.list },
     { type: "openings", title: "Openings", icon: ICON.book },
