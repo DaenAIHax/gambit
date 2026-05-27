@@ -341,6 +341,13 @@ def _termination(board: chess.Board) -> tuple[str, str] | None:
 
 def _build_pgn(board: chess.Board, user_color: chess.Color) -> str:
     g = chess.pgn.Game()
+    # Honor custom starting positions (games spawned from /explore or
+    # the repertoire "Play vs engine from here" CTA). Without setup(),
+    # PGN reconstruction replays board.move_stack on top of the regular
+    # starting position and trips san() with an "illegal move" assertion.
+    root_fen = board.root().fen()
+    if root_fen != chess.STARTING_FEN:
+        g.setup(root_fen)
     g.headers["Event"] = "mrblunder local"
     g.headers["White"] = "User" if user_color == chess.WHITE else "Stockfish"
     g.headers["Black"] = "Stockfish" if user_color == chess.WHITE else "User"

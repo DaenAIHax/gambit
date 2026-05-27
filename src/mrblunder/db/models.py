@@ -502,9 +502,10 @@ class RepertoireCard(Base):
     position_key: Mapped[str] = mapped_column(Text, nullable=False)
     fen: Mapped[str] = mapped_column(Text, nullable=False)
 
-    # The move the user is expected to play (back of the card). UCI stored
+    # The move the user is expected to play from this position. UCI stored
     # primarily (engine-friendly); SAN cached for display so we don't have
-    # to re-render every card load.
+    # to re-render every card load. Lines are reconstructed by chaining
+    # cards: card[i+1].fen == apply(card[i].fen, card[i].expected_move_uci).
     expected_move_uci: Mapped[str] = mapped_column(Text, nullable=False)
     expected_move_san: Mapped[str] = mapped_column(Text, nullable=False)
 

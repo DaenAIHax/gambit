@@ -26,6 +26,7 @@ import { ExploreView } from "./views/explore.js";
 import { PlayView } from "./views/play.js";
 import { EnginesView } from "./views/engines.js";
 import { ReviewView } from "./views/review.js";
+import { RepertoireView } from "./views/repertoire.js";
 
 // ---------------------------------------------------------------------------
 // State
@@ -101,6 +102,7 @@ const VIEWS = {
     play: PlayView,
     engines: EnginesView,
     review: ReviewView,
+    repertoire: RepertoireView,
 };
 
 // Tabs that should only ever exist once. Opening a second tab of these
@@ -112,6 +114,7 @@ const VIEWS = {
 const SINGLETON_TYPES = new Set([
     "settings", "profile", "games", "search",
     "openings", "train", "puzzles", "explore", "play", "engines",
+    "repertoire",
 ]);
 
 // Sidebar launchers: what the user can click to open a new tab. Icons
@@ -156,6 +159,11 @@ const ICON = {
         'M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z',
         'M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z',
     ],
+    layers: [
+        'M12 2 2 7l10 5 10-5z',
+        'M2 17l10 5 10-5',
+        'M2 12l10 5 10-5',
+    ],
 };
 
 const LAUNCHERS = [
@@ -166,6 +174,7 @@ const LAUNCHERS = [
     { type: "openings", title: "Openings", icon: ICON.book },
     { type: "explore", title: "Explore", icon: ICON.compass },
     { type: "train", title: "Train", icon: ICON.target },
+    { type: "repertoire", title: "Repertoire", icon: ICON.layers },
     { type: "puzzles", title: "Puzzles", icon: ICON.puzzle },
     { type: "search", title: "Search", icon: ICON.search },
     { type: "settings", title: "Settings", icon: ICON.settings },

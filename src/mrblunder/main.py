@@ -35,6 +35,7 @@ from mrblunder.api.openings import router as openings_router
 from mrblunder.api.packs import router as packs_router
 from mrblunder.api.profile import router as profile_router
 from mrblunder.api.puzzles import router as puzzles_router
+from mrblunder.api.repertoire import router as repertoire_router
 from mrblunder.api.search import router as search_router
 from mrblunder.api.training import router as training_router
 from mrblunder.coach import OllamaClient, make_llm_client
@@ -177,6 +178,7 @@ app.include_router(packs_router, prefix="/api/packs", tags=["packs"])
 app.include_router(analysis_router, prefix="/api/analysis", tags=["analysis"])
 app.include_router(search_router, prefix="/api/search", tags=["search"])
 app.include_router(catalog_router, prefix="/api/catalog", tags=["catalog"])
+app.include_router(repertoire_router, prefix="/api/repertoires", tags=["repertoire"])
 
 
 @app.get("/", include_in_schema=False)
