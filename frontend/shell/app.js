@@ -42,12 +42,48 @@ function loadInitialTabs() {
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return null;
         // Sanitize: drop entries that don't look like tabs.
-        return parsed.filter(t => t && typeof t.id === "string"
+        const tabs = parsed.filter(t => t && typeof t.id === "string"
                                   && typeof t.type === "string"
                                   && typeof t.title === "string");
+        // Backfill per-tab navigation history for tabs persisted before
+        // the history feature existed: start with a single entry equal
+        // to the current state so back/forward begin disabled.
+        return tabs.map(t => Array.isArray(t.history) && t.history.length > 0
+            ? t
+            : { ...t, history: [historyEntry(t)], historyIndex: 0 });
     } catch {
         return null;
     }
+}
+
+// One history entry mirrors the navigable surface of a tab: type, title,
+// and (for review/play tabs spawned around a specific gameId) the seed.
+// Anything else on the tab object (id, closable) is stable and lives
+// outside the history.
+function historyEntry(tab) {
+    const e = { type: tab.type, title: tab.title };
+    if (tab.gameId) e.gameId = tab.gameId;
+    return e;
+}
+
+// Push `entry` onto the tab's history at the current cursor position,
+// truncating any "forward" entries beyond it — same model as a browser.
+// No-op if the head already matches (avoid stacking duplicates when the
+// user re-clicks the launcher they're already on).
+function pushedHistory(tab, entry) {
+    const base = Array.isArray(tab.history) && tab.history.length > 0
+        ? tab.history
+        : [historyEntry(tab)];
+    const idx = Math.min(tab.historyIndex ?? 0, base.length - 1);
+    const truncated = base.slice(0, idx + 1);
+    const head = truncated[truncated.length - 1];
+    if (head
+        && head.type === entry.type
+        && (head.gameId || null) === (entry.gameId || null)) {
+        return { history: truncated, historyIndex: truncated.length - 1 };
+    }
+    const next = [...truncated, entry];
+    return { history: next, historyIndex: next.length - 1 };
 }
 
 const restored = loadInitialTabs();
@@ -56,10 +92,13 @@ const restoredActive = (() => {
     catch { return null; }
 })();
 
+function freshHomeTab() {
+    const tab = { id: "home", type: "home", title: "Home", closable: false };
+    return { ...tab, history: [historyEntry(tab)], historyIndex: 0 };
+}
+
 export const openTabs = signal(
-    restored && restored.length > 0
-        ? restored
-        : [{ id: "home", type: "home", title: "Home", closable: false }]
+    restored && restored.length > 0 ? restored : [freshHomeTab()]
 );
 export const activeTabId = signal(
     openTabs.value.some(t => t.id === restoredActive)
@@ -229,6 +268,8 @@ export function openTab(type, title, opts = {}) {
         title,
         closable: opts.closable !== false,
     };
+    tab.history = [historyEntry(tab)];
+    tab.historyIndex = 0;
     openTabs.value = [...openTabs.value, tab];
     activeTabId.value = tab.id;
     return tab.id;
@@ -240,9 +281,7 @@ export function closeTab(id) {
     if (idx === -1) return;
     if (tabs[idx].closable === false) return;
     const next = tabs.filter(t => t.id !== id);
-    openTabs.value = next.length > 0
-        ? next
-        : [{ id: "home", type: "home", title: "Home", closable: false }];
+    openTabs.value = next.length > 0 ? next : [freshHomeTab()];
     // If we just closed the active one, focus a neighbor (prefer left).
     if (activeTabId.value === id) {
         const neighborIdx = Math.max(0, idx - 1);
@@ -283,11 +322,54 @@ export function setActiveTabType(type, title) {
     }
     // Replacing into a launcher type drops any gameId payload from the
     // outgoing tab — the new content shouldn't be seeded by stale state.
-    openTabs.value = openTabs.value.map(t =>
-        t.id === activeId
-            ? { id: t.id, type, title, closable: t.closable }
-            : t
-    );
+    openTabs.value = openTabs.value.map(t => {
+        if (t.id !== activeId) return t;
+        const replaced = { id: t.id, type, title, closable: t.closable };
+        const { history, historyIndex } = pushedHistory(t, { type, title });
+        return { ...replaced, history, historyIndex };
+    });
+}
+
+// Back/forward inside a single tab. Browser-style: mutate the tab in
+// place along its own history without spawning a new tab. The singleton
+// rule is intentionally bypassed here — internal navigation is not the
+// same act as "the user asked to open Games", so we don't pull focus to
+// another tab that happens to share the type.
+export function goBack(id) {
+    const tabs = openTabs.value;
+    const tab = tabs.find(t => t.id === id);
+    if (!tab || !Array.isArray(tab.history)) return;
+    const idx = tab.historyIndex ?? 0;
+    if (idx <= 0) return;
+    const entry = tab.history[idx - 1];
+    openTabs.value = tabs.map(t => t.id === id
+        ? applyHistoryEntry(t, entry, idx - 1)
+        : t);
+}
+
+export function goForward(id) {
+    const tabs = openTabs.value;
+    const tab = tabs.find(t => t.id === id);
+    if (!tab || !Array.isArray(tab.history)) return;
+    const idx = tab.historyIndex ?? 0;
+    if (idx >= tab.history.length - 1) return;
+    const entry = tab.history[idx + 1];
+    openTabs.value = tabs.map(t => t.id === id
+        ? applyHistoryEntry(t, entry, idx + 1)
+        : t);
+}
+
+function applyHistoryEntry(tab, entry, newIndex) {
+    const next = {
+        id: tab.id,
+        closable: tab.closable,
+        type: entry.type,
+        title: entry.title,
+        history: tab.history,
+        historyIndex: newIndex,
+    };
+    if (entry.gameId) next.gameId = entry.gameId;
+    return next;
 }
 
 // "+" in the tab bar. Always creates a fresh closable home tab; user
@@ -318,6 +400,8 @@ export function openReviewTab(gameId, title) {
         closable: true,
         gameId,
     };
+    tab.history = [historyEntry(tab)];
+    tab.historyIndex = 0;
     openTabs.value = [...openTabs.value, tab];
     activeTabId.value = tab.id;
     return tab.id;
@@ -346,6 +430,8 @@ export function openPlayTab(gameId, title) {
         closable: true,
         gameId,
     };
+    tab.history = [historyEntry(tab)];
+    tab.historyIndex = 0;
     openTabs.value = [...openTabs.value, tab];
     activeTabId.value = tab.id;
     return tab.id;
@@ -410,7 +496,30 @@ function LauncherButton({ launcher }) {
 function TabBar() {
     const tabs = openTabs.value;
     const activeId = activeTabId.value;
+    const activeTab = tabs.find(t => t.id === activeId);
+    const hist = activeTab && Array.isArray(activeTab.history) ? activeTab.history : null;
+    const histIdx = activeTab ? (activeTab.historyIndex ?? 0) : 0;
+    const canBack = !!hist && histIdx > 0;
+    const canForward = !!hist && histIdx < hist.length - 1;
     return h("div", { class: "shell-tabbar" },
+        h("div", { class: "shell-nav-buttons" },
+            h("button", {
+                type: "button",
+                class: "shell-nav-btn",
+                title: "Indietro",
+                "aria-label": "Indietro",
+                disabled: !canBack,
+                onClick: () => activeId && goBack(activeId),
+            }, "‹"),
+            h("button", {
+                type: "button",
+                class: "shell-nav-btn",
+                title: "Avanti",
+                "aria-label": "Avanti",
+                disabled: !canForward,
+                onClick: () => activeId && goForward(activeId),
+            }, "›"),
+        ),
         ...tabs.map(t => h("div", {
                 key: t.id,
                 class: "shell-tab" + (t.id === activeId ? " is-active" : ""),
@@ -460,13 +569,40 @@ function PendingView({ tab }) {
             "This view hasn't been migrated to the new shell yet."));
 }
 
+const HOME_CARD_DESCRIPTIONS = {
+    play: "Gioca contro il motore",
+    profile: "Statistiche e progressi",
+    games: "Cronologia partite",
+    openings: "Studia le aperture",
+    explore: "Esplora posizioni",
+    train: "Allenamento mirato",
+    repertoire: "Il tuo repertoire",
+    puzzles: "Tattica",
+    search: "Cerca posizioni",
+    settings: "Impostazioni",
+    engines: "Motori scacchistici",
+};
+
 function HomeView() {
+    const cards = LAUNCHERS.filter(l => l.type !== "home" && l.type !== "legacy");
     return h("div", { class: "shell-home" },
         h("h2", null, "Mr Blunder"),
-        h("p", { class: "muted" },
-            "Open a tab from the sidebar to get started."),
+        h("p", { class: "muted" }, "Scegli da dove iniziare."),
+        h("div", { class: "shell-home-grid" },
+            ...cards.map(l => h("button", {
+                    key: l.type,
+                    type: "button",
+                    class: "shell-home-card",
+                    onClick: () => setActiveTabType(l.type, l.title),
+                },
+                h("span", { class: "shell-home-card-icon" }, renderIcon(l.icon)),
+                h("span", { class: "shell-home-card-title" }, l.title),
+                h("span", { class: "shell-home-card-desc" },
+                    HOME_CARD_DESCRIPTIONS[l.type] || ""),
+            )),
+        ),
         h("p", { class: "shell-home-hint" },
-            "Tip: tabs persist across reloads. Tabs marked with × can be closed."));
+            "Tip: le tab persistono al reload. Quelle con × sono chiudibili."));
 }
 
 function App() {

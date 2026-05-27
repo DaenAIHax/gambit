@@ -2210,13 +2210,17 @@ tr.is-selected {
     display: none !important;
 }
 
-/* Review view layout — the legacy page sizes itself with `height: 100vh`
- * inside `.review-page`. Inside the SPA shell that would overflow the
- * scrollable content area, so we drop the viewport-height anchor and
- * let `.shell-content` own the scroll. */
+/* Review view layout — the legacy page anchors itself to `height: 100vh`.
+ * Inside the SPA shell we instead want to fill the parent .shell-content
+ * exactly, so the board stays locked at the top and the moves/detail
+ * panes scroll independently. Without `overflow: hidden` here, a long
+ * move list pushes the page taller than .shell-content and triggers the
+ * outer scroll — which is what made advancing through a long game
+ * jerk the whole layout up to keep the active ply visible. */
 .review-view.review-page {
-    height: auto;
+    height: 100%;
     padding: 0;
+    overflow: hidden;
 }
 /* Board + eval-bar row: explicit board width drives aspect-ratio →
  * height; eval-bar stretches via flexbox cross-axis to match. Without

@@ -32,7 +32,10 @@ for _ in $(seq 0 20); do
     exec 3>&- 2>/dev/null || true
     PORT=$((PORT + 1))
 done
-URL="http://127.0.0.1:${PORT}"
+# BASE_URL = root for health checks against /api. URL = the page Brave
+# opens, pointing at the SPA shell at /app rather than the legacy index.
+BASE_URL="http://127.0.0.1:${PORT}"
+URL="${BASE_URL}/app"
 if [[ "$PORT" != "$START_PORT" ]]; then
     printf '[mrblunder-app] port %s busy, using %s instead\n' "$START_PORT" "$PORT"
 fi
@@ -88,7 +91,7 @@ echo $! > "$UVICORN_PID_FILE"
 # Wait for the port to actually accept connections (up to ~20s).
 log "waiting for $URL..."
 for i in $(seq 1 40); do
-    if curl --silent --output /dev/null --max-time 1 "$URL/api/games"; then
+    if curl --silent --output /dev/null --max-time 1 "$BASE_URL/api/games"; then
         log "server up after ~$((i * 500))ms"
         break
     fi
