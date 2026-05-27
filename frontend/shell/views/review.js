@@ -30,6 +30,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chess } from "chess.js";
 
 import { ReviewBoard } from "../components/board.js";
+import { SaveToRepertoireDialog } from "../components/save-to-rep-dialog.js";
 import { openPlayTab } from "../app.js";
 
 
@@ -172,6 +173,17 @@ function accuracyPct(mean) {
     return Math.max(0, Math.min(100, 100 - mean * 0.2));
 }
 
+// Mirror of backend `_engine_label` for the loading state, when we
+// haven't yet received a result and so can't read result.label.
+function defaultEngineLabel(engineId) {
+    if (engineId === "stockfish") return "Stockfish";
+    if (engineId.startsWith("leela:"))
+        return `Leela (${engineId.slice("leela:".length)})`;
+    if (engineId.startsWith("maia:"))
+        return `Maia ${engineId.slice("maia:".length)}`;
+    return engineId;
+}
+
 
 // ---------------------------------------------------------------------------
 // View
@@ -194,6 +206,8 @@ export function ReviewView({ tab }) {
     const [analyzeStatus, setAnalyzeStatus] = useState(null);
     const [annotationMenu, setAnnotationMenu] = useState(null);
     const [loadError, setLoadError] = useState(null);
+    const [saveToRepDialog, setSaveToRepDialog] = useState(null);
+    const [saveStatus, setSaveStatus] = useState("");
     // Live analysis cache — keyed by ply. Stored in a ref so updates
     // don't re-render the whole tree; we bump liveAnalysisVersion
     // when a value changes for the *current* ply to force a refresh
@@ -201,6 +215,72 @@ export function ReviewView({ tab }) {
     const liveAnalysisRef = useRef(new Map());
     const liveTokenRef = useRef(0);
     const [liveAnalysisVersion, setLiveAnalysisVersion] = useState(0);
+
+    // Live results for every non-Stockfish engine in the stack (Maia,
+    // Leela tiers, …). Kept separate from liveAnalysisRef because those
+    // engines answer in one shot — no Quick→Balanced→Deep ladder — and
+    // we want each engine's absence/error to be independent.
+    //   Shape: Map<ply, Map<engineId, {label, depth, eval_cp, eval_mate,
+    //                                  multipv: [{move_uci, move_san, ...}],
+    //                                  error: string?}>>
+    const liveEnginesRef = useRef(new Map());
+    const enginesTokenRef = useRef(0);
+    const [enginesVersion, setEnginesVersion] = useState(0);
+
+    // Capability snapshot — drives which engines populate the stack.
+    // Fetched once on mount; refetching on focus would be overkill since
+    // installing a new engine requires a process restart anyway.
+    const [enginesStatus, setEnginesStatus] = useState(null);
+
+    // Per-engine UI state for the analysis stack:
+    //   - collapsed: header-only vs. full body. The chevron toggles this.
+    //   - active:    is the engine asked to compute at all? When inactive,
+    //                no /multi-engine request fires for this id. Lets the
+    //                user keep heavy networks (maia, leela:big) idle until
+    //                they actively click the engine on.
+    // Both persisted in localStorage so preferences survive reloads.
+    const COLLAPSED_KEY = "review.collapsedEngines";
+    const ACTIVE_KEY = "review.activeEngines";
+    const [collapsedEngines, setCollapsedEngines] = useState(() => {
+        try {
+            const raw = localStorage.getItem(COLLAPSED_KEY);
+            if (raw) return new Set(JSON.parse(raw));
+        } catch { /* fall through */ }
+        // Default: every engine starts collapsed — header-only view.
+        return new Set(["stockfish", "maia", "leela", "leela:small",
+            "leela:medium", "leela:big"]);
+    });
+    const [activeEngines, setActiveEngines] = useState(() => {
+        try {
+            const raw = localStorage.getItem(ACTIVE_KEY);
+            if (raw) return new Set(JSON.parse(raw));
+        } catch { /* fall through */ }
+        // Default: only Stockfish active. User opts into heavy engines
+        // explicitly by clicking the card header.
+        return new Set(["stockfish"]);
+    });
+    function toggleEngineCollapsed(id) {
+        setCollapsedEngines((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            try {
+                localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+            } catch { /* private mode */ }
+            return next;
+        });
+    }
+    function toggleEngineActive(id) {
+        setActiveEngines((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            try {
+                localStorage.setItem(ACTIVE_KEY, JSON.stringify([...next]));
+            } catch { /* private mode */ }
+            return next;
+        });
+    }
 
     // --- Initial load ------------------------------------------------------
 
@@ -261,10 +341,148 @@ export function ReviewView({ tab }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [game, currentPly, branchState]);
 
+    // --- Engine capability detection -------------------------------------
+    // One-shot fetch to know whether Maia is installed (and at which
+    // ratings). The Maia panel renders conditionally on this.
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch("/api/analysis/engines");
+                if (!res.ok) return;
+                const data = await res.json();
+                if (!cancelled) setEnginesStatus(data);
+            } catch { /* ignore */ }
+        })();
+        return () => { cancelled = true; };
+    }, []);
+
+    // Engines beyond Stockfish that the backend can actually run for
+    // this user. One card per engine kind — Maia/Leela show up only if
+    // installed, and we pick the strongest installed variant.
+    const availableEngineIds = useMemo(() => {
+        if (!enginesStatus) return [];
+        const ids = [];
+        const maiaRatings = enginesStatus.maia_ratings || [];
+        if (enginesStatus.maia && maiaRatings.length) {
+            ids.push(`maia:${Math.max(...maiaRatings)}`);
+        }
+        const leelaTiers = enginesStatus.leela_tiers || [];
+        if (enginesStatus.leela && leelaTiers.length) {
+            const TIER_RANK = { big: 3, medium: 2, small: 1 };
+            const bestTier = leelaTiers
+                .slice()
+                .sort((a, b) => (TIER_RANK[b] || 0) - (TIER_RANK[a] || 0))[0];
+            if (bestTier) ids.push(`leela:${bestTier}`);
+        }
+        return ids;
+    }, [enginesStatus]);
+    // Subset the user has actually toggled on. The /multi-engine effect
+    // only fetches these — inactive engines stay idle (no card body,
+    // no engine boot, no RAM cost).
+    const dynamicEngineIds = useMemo(
+        () => availableEngineIds.filter((id) => activeEngines.has(id)),
+        [availableEngineIds, activeEngines],
+    );
+    const dynamicEnginesKey = dynamicEngineIds.join(",");
+
+    // --- Live engine stack (Maia / Leela / …) ----------------------------
+    // One /multi-engine call per (ply, engine-set). Two safety nets so
+    // rapid arrow-key scrolling through a game doesn't pile up engine
+    // processes:
+    //   1. 250ms debounce — give the user time to land on a ply before
+    //      we spawn lc0 / maia / leela (each boot loads a weights file,
+    //      and lc0+big is multi-second cold).
+    //   2. AbortController — when currentPly changes, cancel the
+    //      previous fetch so the browser's 6-connection-per-host pool
+    //      doesn't end up gated by stale analysis requests (this was
+    //      starving /api/games and showing "Loading…" forever in the
+    //      Games tab).
+    useEffect(() => {
+        if (!game || currentPly === 0 || branchState) return;
+        if (!dynamicEngineIds.length) return;
+        const m = game.moves[currentPly - 1];
+        if (!m) return;
+
+        const cached = liveEnginesRef.current.get(currentPly) || new Map();
+        const missing = dynamicEngineIds.filter((id) => !cached.has(id));
+        if (!missing.length) return;
+
+        const myPly = currentPly;
+        const myToken = ++enginesTokenRef.current;
+        const fen = m.fen_after;
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            (async () => {
+                try {
+                    const res = await fetch("/api/analysis/multi-engine", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            fen,
+                            multipv: 3,
+                            engines: missing,
+                        }),
+                        signal: controller.signal,
+                    });
+                    if (!res.ok) return;
+                    if (myToken !== enginesTokenRef.current) return;
+                    const data = await res.json();
+                    const bucket = liveEnginesRef.current.get(myPly)
+                        || new Map();
+                    for (const result of (data.results || [])) {
+                        if (!result || !result.engine) continue;
+                        const lines = (result.multipv || []).map((line) => {
+                            let san = line.move_uci;
+                            if (line.move_uci && line.move_uci.length >= 4) {
+                                try {
+                                    const c = new Chess(fen);
+                                    const mv = c.move({
+                                        from: line.move_uci.slice(0, 2),
+                                        to: line.move_uci.slice(2, 4),
+                                        promotion: line.move_uci.slice(4) || undefined,
+                                    });
+                                    if (mv) san = mv.san;
+                                } catch { /* fall back to UCI */ }
+                            }
+                            return { ...line, move_san: san };
+                        });
+                        bucket.set(result.engine, {
+                            label: result.label || result.engine,
+                            depth: result.depth,
+                            eval_cp: result.eval_cp,
+                            eval_mate: result.eval_mate,
+                            multipv: lines,
+                            error: result.error || null,
+                            available: result.available !== false,
+                        });
+                    }
+                    liveEnginesRef.current.set(myPly, bucket);
+                    if (myPly === currentPly) {
+                        setEnginesVersion((v) => v + 1);
+                    }
+                } catch (err) {
+                    if (err && err.name === "AbortError") return;
+                }
+            })();
+        }, 250);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+        // We depend on dynamicEnginesKey (a string) instead of the array
+        // itself so identity-stable arrays don't re-trigger; new engines
+        // appearing in the set do.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [game, currentPly, branchState, dynamicEnginesKey]);
+
     // --- Live position analysis (when saved multipv is missing) ----------
 
     useEffect(() => {
         if (!game || currentPly === 0 || branchState) return;
+        // Skip the Stockfish ladder entirely when the user has turned
+        // Stockfish off in the analysis stack.
+        if (!activeEngines.has("stockfish")) return;
         const m = game.moves[currentPly - 1];
         if (!m) return;
         // Saved analysis present? skip — the detail pane will use it.
@@ -276,6 +494,7 @@ export function ReviewView({ tab }) {
         const myPly = currentPly;
         const myToken = ++liveTokenRef.current;
         const fen = m.fen_after;
+        const controller = new AbortController();
         (async () => {
             for (let i = 0; i < LIVE_STAGES.length; i++) {
                 if (myToken !== liveTokenRef.current) return;
@@ -287,6 +506,7 @@ export function ReviewView({ tab }) {
                         body: JSON.stringify({
                             fen, depth: stage.depth, multipv: 3,
                         }),
+                        signal: controller.signal,
                     });
                     if (!res.ok) return;
                     if (myToken !== liveTokenRef.current) return;
@@ -304,7 +524,8 @@ export function ReviewView({ tab }) {
                 }
             }
         })();
-    }, [game, currentPly, branchState]);
+        return () => { controller.abort(); };
+    }, [game, currentPly, branchState, activeEngines]);
 
     // --- Navigation actions ----------------------------------------------
 
@@ -323,12 +544,69 @@ export function ReviewView({ tab }) {
         setOrientation(o => (o === "white" ? "black" : "white"));
     }
 
+    function openSaveLineToRep() {
+        // Build the cards payload from the game's mainline. `m.fen_after`
+        // is the FEN *after* a move, so for card[i] the fen_before is
+        // either the game's starting FEN (i === 0) or m[i-1].fen_after.
+        if (!game || !game.moves || game.moves.length === 0) return;
+        const startFen = game.starting_fen
+            || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        const cards = game.moves
+            .filter((m) => m.uci)  // skip end-of-game sentinels if any
+            .map((m, i, arr) => ({
+                fen: i === 0 ? startFen : arr[i - 1].fen_after,
+                expected_move_uci: m.uci,
+            }));
+        setSaveToRepDialog({ cards });
+    }
+
     // --- Branch actions --------------------------------------------------
 
     function enterBranch(fromPly, baseFen, uciPv) {
         const plies = expandPv(baseFen, uciPv);
         if (!plies.length) return;
         setBranchState({ startPly: fromPly, baseFen, plies, position: 1 });
+    }
+
+    // Drag-to-explore handler — fires from the board's `onMove` when the
+    // user drags a piece. Either starts a new branch from the current
+    // position (when not already exploring) or extends/truncates the
+    // existing branch (so a fresh drag at branch-position 3 becomes the
+    // 4th ply and drops anything that was at positions 4+).
+    function onBoardMove(from, to) {
+        // The board emits orig/dest; build a UCI with auto-queen
+        // promotion. The branch can be re-derived by the user if they
+        // wanted a minor promotion (rare in exploration).
+        try {
+            const fenNow = view.fen;
+            const c = new Chess(fenNow);
+            const probe = c.move({ from, to, promotion: "q" });
+            if (!probe) return;
+            const uci = probe.from + probe.to + (probe.promotion || "");
+            if (branchState) {
+                setBranchState((s) => {
+                    if (!s) return s;
+                    const head = s.position === 0
+                        ? s.baseFen
+                        : s.plies[s.position - 1].fen;
+                    const newPlies = expandPv(head, [uci]);
+                    if (!newPlies.length) return s;
+                    const kept = s.plies.slice(0, s.position);
+                    const combined = [...kept, ...newPlies];
+                    return {
+                        ...s,
+                        plies: combined,
+                        position: combined.length,
+                    };
+                });
+                return;
+            }
+            // Brand-new branch from the position the user is looking at.
+            // startPly = currentPly + 1 because the drag represents the
+            // hypothetical next move (so "save as variation" lands at
+            // after_ply = currentPly).
+            enterBranch(currentPly + 1, fenNow, [uci]);
+        } catch { /* ignore illegal drag */ }
     }
 
     function goToBranch(idx) {
@@ -577,6 +855,25 @@ export function ReviewView({ tab }) {
         };
     }, [game, currentPly, branchState]);
 
+    // Legal-move dests for the position currently shown on the board.
+    // Drives drag-to-explore: chessground only accepts drags that land
+    // on a legal destination. Empty map = the board ends up effectively
+    // view-only, which is what we want at game-over positions.
+    const boardDests = useMemo(() => {
+        try {
+            const c = new Chess(view.fen);
+            const m = new Map();
+            for (const mv of c.moves({ verbose: true })) {
+                const arr = m.get(mv.from) || [];
+                if (!arr.includes(mv.to)) arr.push(mv.to);
+                m.set(mv.from, arr);
+            }
+            return m;
+        } catch {
+            return new Map();
+        }
+    }, [view.fen]);
+
     // Best-move arrow shapes.
     const autoShapes = useMemo(() => {
         if (!game || currentPly === 0 || branchState) return [];
@@ -615,6 +912,24 @@ export function ReviewView({ tab }) {
 
     return h("div", { class: "review-page review-view" },
         h(ReviewHeader, { game }),
+        saveToRepDialog
+            ? h(SaveToRepertoireDialog, {
+                cards: saveToRepDialog.cards,
+                title: `Save game (${saveToRepDialog.cards.length} moves) to repertoire`,
+                onClose: () => setSaveToRepDialog(null),
+                onDone: ({ created, skipped, repName }) => {
+                    const tail = skipped
+                        ? `, skipped ${skipped} existing`
+                        : "";
+                    setSaveStatus(
+                        `Saved ${created} card${created === 1 ? "" : "s"} into "${repName || "repertoire"}"${tail}.`,
+                    );
+                },
+            })
+            : null,
+        saveStatus
+            ? h("div", { class: "explore-save-banner muted" }, saveStatus)
+            : null,
         h("div", { class: "review-layout" },
             h(MovesPane, {
                 game, pgnTree, currentPly,
@@ -622,10 +937,13 @@ export function ReviewView({ tab }) {
                 onOpenAnnotation: (ply, anchorEl, ann) =>
                     setAnnotationMenu({ ply, anchorEl, ann }),
                 onDeleteVariation: deleteVariation,
+                onSaveLineToRep: openSaveLineToRep,
                 analyzeStatus,
             }),
             h(BoardPane, {
                 game, currentPly, view, orientation, autoShapes,
+                boardDests,
+                onBoardMove,
                 branchState,
                 onSeek: seek,
                 onFlip: flipBoard,
@@ -637,6 +955,13 @@ export function ReviewView({ tab }) {
                 game, currentPly, branchState, orientation,
                 liveAnalysis: liveAnalysisRef.current,
                 liveAnalysisVersion,
+                liveEngines: liveEnginesRef.current,
+                enginesVersion,
+                availableEngineIds,
+                collapsedEngines,
+                onToggleEngine: toggleEngineCollapsed,
+                activeEngines,
+                onToggleEngineActive: toggleEngineActive,
                 showBestArrow,
                 onToggleBestArrow: toggleBestArrow,
                 onEnterBranch: enterBranch,
@@ -694,6 +1019,7 @@ function ReviewHeader({ game }) {
 function MovesPane({
     game, pgnTree, currentPly, onSeek,
     onOpenAnnotation, onDeleteVariation, analyzeStatus,
+    onSaveLineToRep,
 }) {
     const userMoves = game.moves.filter(m => m.by_user);
     const stats = classificationCounts(userMoves);
@@ -737,6 +1063,15 @@ function MovesPane({
     return h("aside", { class: "moves-pane" },
         h("div", { class: "moves-pane-header" },
             h("span", { id: "moves-summary", class: "muted" }, summary),
+            onSaveLineToRep
+                ? h("button", {
+                    type: "button",
+                    class: "moves-pane-save",
+                    title: "Save this game's mainline to a repertoire",
+                    onClick: onSaveLineToRep,
+                    disabled: !game || !game.moves || game.moves.length === 0,
+                }, "💾 Save to rep")
+                : null,
         ),
         analyzeBanner,
         h("ol", {
@@ -847,6 +1182,7 @@ function VariationsSection({ game, pgnTree, onDeleteVariation }) {
 
 function BoardPane({
     game, currentPly, view, orientation, autoShapes,
+    boardDests, onBoardMove,
     branchState, onSeek, onFlip,
     onBranchGoto, onBranchSave, onBranchExit,
 }) {
@@ -866,6 +1202,8 @@ function BoardPane({
                     orientation,
                     lastMove: view.lastMove,
                     autoShapes,
+                    dests: boardDests,
+                    onMove: onBoardMove,
                 }),
             ),
             h(EvalBar, { game, currentPly, branchState }),
@@ -983,6 +1321,9 @@ function EvalBar({ game, currentPly, branchState }) {
 function DetailPane({
     game, currentPly, branchState, orientation,
     liveAnalysis, liveAnalysisVersion,
+    liveEngines, enginesVersion, availableEngineIds,
+    collapsedEngines, onToggleEngine,
+    activeEngines, onToggleEngineActive,
     showBestArrow, onToggleBestArrow,
     onEnterBranch, onReplay, onStartAnalyze, analyzeStatus,
     coachReview, coachLoading, coachCollapsed,
@@ -1005,6 +1346,9 @@ function DetailPane({
                 : h(PerMoveDetail, {
                     game, currentPly,
                     liveAnalysis, liveAnalysisVersion,
+                    liveEngines, enginesVersion, availableEngineIds,
+                    collapsedEngines, onToggleEngine,
+                    activeEngines, onToggleEngineActive,
                     showBestArrow, onToggleBestArrow,
                     onEnterBranch, onReplay,
                     onStartAnalyze, analyzeStatus,
@@ -1291,8 +1635,60 @@ function StatsSummary({ game }) {
 }
 
 
+// Collapsible "card" for one engine in the analysis stack. Two click
+// targets in the header:
+//   - chevron (left) → expand/collapse the body (multipv lines)
+//   - main bar (label + headline + right side) → toggle active/inactive,
+//     which controls whether the engine is asked to compute at all
+// Visual: active = full-opacity with accent border; inactive = muted.
+function EngineSection({
+    id, label, headline,
+    isCollapsed, onToggleCollapsed,
+    isActive, onToggleActive,
+    children,
+}) {
+    return h("div", {
+        class: "engine-section"
+            + (isCollapsed ? " collapsed" : "")
+            + (isActive ? " active" : " inactive"),
+    },
+        h("div", { class: "engine-section-header" },
+            h("button", {
+                type: "button",
+                class: "engine-section-arrow-btn",
+                title: isCollapsed ? "Show top lines" : "Hide top lines",
+                "aria-expanded": String(!isCollapsed),
+                onClick: (e) => {
+                    e.stopPropagation();
+                    onToggleCollapsed(id);
+                },
+            }, isCollapsed ? "▸" : "▾"),
+            h("button", {
+                type: "button",
+                class: "engine-section-toggle",
+                title: isActive
+                    ? "Spegni " + label
+                    : "Accendi " + label,
+                "aria-pressed": String(!!isActive),
+                onClick: () => onToggleActive(id),
+            },
+                h("span", { class: "engine-section-label" }, label),
+                h("span", { class: "engine-section-headline" },
+                    isActive ? headline : "spento"),
+            ),
+        ),
+        isCollapsed || !isActive
+            ? null
+            : h("div", { class: "engine-section-body" }, children),
+    );
+}
+
+
 function PerMoveDetail({
     game, currentPly, liveAnalysis, liveAnalysisVersion,
+    liveEngines, enginesVersion, availableEngineIds,
+    collapsedEngines, onToggleEngine,
+    activeEngines, onToggleEngineActive,
     showBestArrow, onToggleBestArrow, onEnterBranch, onReplay,
     onStartAnalyze, analyzeStatus,
 }) {
@@ -1340,19 +1736,25 @@ function PerMoveDetail({
         && (analyzeStatus.status === "running"
             || analyzeStatus.status === "starting");
 
-    const mpvBlock = mpvData
-        ? h("div", { class: "mpv-block" },
-            h("div", { class: "mpv-title" },
-                mpvSource === "live"
-                    ? h(Fragment, null,
-                        `Top engine lines (live, depth ${mpvDepth})`,
-                        h("span", {
-                            class: "live-stage"
-                                + (mpvStage === "Deep" ? "" : " running"),
-                        }, `${mpvStage}${mpvStage === "Deep" ? "" : "…"}`),
-                    )
-                    : "Top lines (multipv) — click to explore:",
-            ),
+    // Stockfish stack section — wraps the existing mpv body and surfaces
+    // a header line readable when collapsed (eval + depth + stage tag).
+    const sfTop = (mpvData && mpvData[0]) || null;
+    const sfTopEval = sfTop ? fmtEval(sfTop.eval_cp, sfTop.eval_mate) : null;
+    const sfHeadlineParts = [];
+    if (sfTopEval) sfHeadlineParts.push(sfTopEval);
+    if (mpvDepth) sfHeadlineParts.push(`d${mpvDepth}`);
+    if (mpvSource === "live" && mpvStage)
+        sfHeadlineParts.push(`${mpvStage}${mpvStage === "Deep" ? "" : "…"}`);
+    const sfHeadline = sfHeadlineParts.length
+        ? sfHeadlineParts.join(" · ")
+        : (m.best_move_uci ? "best move only" : "no analysis");
+
+    const sfBody = mpvData
+        ? h(Fragment, null,
+            mpvSource === "live"
+                ? null
+                : h("div", { class: "mpv-title mpv-title-inline" },
+                    "Click a line to explore."),
             ...mpvData.map((line, idx) => {
                 const v = fmtEval(line.eval_cp, line.eval_mate);
                 const pv = line.pv && line.pv.length
@@ -1365,8 +1767,6 @@ function PerMoveDetail({
                     key: `mpv-${idx}`,
                     onClick: () => {
                         if (!mpvIsClickable) return;
-                        // For the saved-data path the PV is UCI strings
-                        // in line.pv; live also uses line.pv (UCI).
                         const uciPv = line.pv || [];
                         if (!uciPv.length) return;
                         onEnterBranch(currentPly, m.fen_before, uciPv);
@@ -1380,12 +1780,109 @@ function PerMoveDetail({
             }),
         )
         : (m.best_move_uci
-            ? h("div", { class: "mpv-block" },
-                h("div", { class: "mpv-title" }, "Engine best:"),
-                h("div", { class: "mpv-line" },
-                    h("span", { class: "mpv-move" }, m.best_move_uci)),
-            )
-            : null);
+            ? h("div", { class: "mpv-line" },
+                h("span", { class: "mpv-move" }, m.best_move_uci))
+            : h("div", { class: "muted small" }, "No analysis yet."));
+
+    const sfCollapsed = collapsedEngines && collapsedEngines.has("stockfish");
+    const sfActive = activeEngines && activeEngines.has("stockfish");
+    const stockfishSection = h(EngineSection, {
+        id: "stockfish",
+        label: "Stockfish",
+        headline: sfHeadline,
+        isCollapsed: sfCollapsed,
+        onToggleCollapsed: onToggleEngine,
+        isActive: sfActive,
+        onToggleActive: onToggleEngineActive,
+    }, sfBody);
+
+    // Dynamic sections — one card per engine ID surfaced by the backend
+    // (Maia rating, the strongest installed Leela tier, …). The card is
+    // rendered for every available engine; only ACTIVE ones actually
+    // fetch and show body content.
+    void enginesVersion;  // dep is consumed via liveEngines.get below
+    const bucketForPly = liveEngines && liveEngines.get
+        ? liveEngines.get(currentPly)
+        : null;
+    const dynamicSections = (availableEngineIds || []).map((engineId) => {
+        const entry = bucketForPly && bucketForPly.get
+            ? bucketForPly.get(engineId)
+            : null;
+        const label = entry && entry.label
+            ? entry.label
+            : defaultEngineLabel(engineId);
+        const isMaia = engineId.startsWith("maia:");
+        const isCollapsed = collapsedEngines
+            && collapsedEngines.has(engineId);
+        const isActive = activeEngines && activeEngines.has(engineId);
+        // Headline: top eval + depth for real-eval engines, or the
+        // predicted SAN for Maia (no eval). Loading placeholder while
+        // we wait for the network round-trip.
+        let headline;
+        let body;
+        if (!entry) {
+            headline = "computing…";
+            body = h("div", { class: "muted small" }, "Awaiting analysis.");
+        } else if (entry.error) {
+            headline = "unavailable";
+            body = h("div", { class: "muted small" }, entry.error);
+        } else if (!entry.multipv || !entry.multipv.length) {
+            headline = "no moves";
+            body = h("div", { class: "muted small" }, "Engine returned nothing.");
+        } else {
+            const top = entry.multipv[0];
+            if (isMaia) {
+                headline = top.move_san || top.move_uci || "—";
+            } else {
+                const parts = [fmtEval(top.eval_cp, top.eval_mate)];
+                if (entry.depth) parts.push(`d${entry.depth}`);
+                headline = parts.join(" · ");
+            }
+            body = h(Fragment, null,
+                ...entry.multipv.map((line, idx) => {
+                    const v = isMaia ? "—" : fmtEval(line.eval_cp, line.eval_mate);
+                    const pv = line.pv && line.pv.length
+                        ? line.pv : (line.pv_san || []);
+                    const pvText = pv.length ? pv.join(" ") : "";
+                    const moveLabel = line.move_san || line.move_uci || "";
+                    // The exploration branch only makes sense for engines
+                    // that returned a real PV (Stockfish/Leela). Maia's
+                    // "PV" is a single ply, so clicking it would just
+                    // play the predicted move — not useful as a branch.
+                    const clickable = !isMaia && pv.length > 0;
+                    return h("div", {
+                        class: "mpv-line" + (clickable ? " clickable" : ""),
+                        key: `${engineId}-${idx}`,
+                        onClick: () => {
+                            if (!clickable) return;
+                            onEnterBranch(currentPly, m.fen_before, pv);
+                        },
+                    },
+                        h("span", { class: "mpv-rank" }, `${idx + 1}.`),
+                        h("span", { class: "mpv-move" }, moveLabel),
+                        h("span", { class: "mpv-eval" }, v),
+                        h("span", { class: "mpv-pv" },
+                            isMaia ? "(predicted human move)" : pvText),
+                    );
+                }),
+            );
+        }
+        return h(EngineSection, {
+            id: engineId,
+            key: engineId,
+            label,
+            headline,
+            isCollapsed,
+            onToggleCollapsed: onToggleEngine,
+            isActive,
+            onToggleActive: onToggleEngineActive,
+        }, body);
+    });
+
+    const engineStack = h("div", { class: "engine-stack" },
+        stockfishSection,
+        ...dynamicSections,
+    );
 
     return h(Fragment, null,
         h("div", { class: "detail-move-line" },
@@ -1413,7 +1910,7 @@ function PerMoveDetail({
                 h("strong", null, m.centipawn_loss))
             : null,
         m.phase ? h("div", { class: "phase" }, m.phase) : null,
-        mpvBlock,
+        engineStack,
         haveBest
             ? h("label", { class: "best-toggle" },
                 h("input", {

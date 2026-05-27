@@ -284,8 +284,10 @@
     text-align: center;
 }
 .shell-pending h2 {
-    font-family: var(--font-display, "Fraunces", serif);
+    font-family: 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif;
     font-size: 1.6rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
     margin: 0 0 0.5rem;
 }
 
@@ -295,8 +297,10 @@
     padding: 0 1rem;
 }
 .shell-home h2 {
-    font-family: var(--font-display, "Fraunces", serif);
+    font-family: 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif;
     font-size: 2rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
     margin: 0 0 0.5rem;
 }
 .shell-home-hint {
@@ -352,7 +356,7 @@
     height: 22px;
 }
 .shell-home-card-title {
-    font-family: var(--font-display, "Fraunces", serif);
+    font-family: 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif;
     font-size: 1.05rem;
     font-weight: 600;
 }
@@ -916,6 +920,18 @@
     align-items: stretch;
 }
 
+/* Drop the Fraunces serif headline on .profile-header h1 inside the SPA
+ * — the shell uses Inter for view titles to read as a cohesive product
+ * UI rather than an editorial page. Legacy /games, /profile pages keep
+ * the original style because this override is scoped to .shell-content. */
+.shell-content .profile-header h1,
+.shell-content .review-view-title {
+    font-family: 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-weight: 600;
+    font-variation-settings: normal;
+    font-style: normal;
+}
+
 .shell-content .moves-pane {
     max-width: none;
     overflow-y: auto;
@@ -952,6 +968,107 @@
     color: var(--muted);
     font-size: 0.82rem;
     font-style: italic;
+}
+
+/* ---- Engine analysis stack (Review / Explore right pane) ---------- */
+/* Vertical stack of one collapsible card per engine. The header is
+ * always visible and shows the headline (eval/best move); the body
+ * with the top-N lines folds away under a chevron. */
+.engine-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.6rem 0;
+}
+.engine-section {
+    border: 1px solid var(--panel-border, #2a2d32);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.015);
+    overflow: hidden;
+    transition: border-color 120ms ease, background 120ms ease,
+        opacity 120ms ease;
+}
+.engine-section.active {
+    border-color: rgba(var(--accent-rgb, 212, 160, 23), 0.5);
+    background: rgba(var(--accent-rgb, 212, 160, 23), 0.06);
+}
+.engine-section.inactive {
+    opacity: 0.72;
+}
+.engine-section-header {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+}
+.engine-section-arrow-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.9rem;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-right: 1px solid var(--panel-border, #2a2d32);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 0.85rem;
+    line-height: 1;
+    transition: color 100ms ease, background 100ms ease;
+}
+.engine-section-arrow-btn:hover {
+    color: var(--fg);
+    background: rgba(255, 255, 255, 0.04);
+}
+.engine-section-toggle {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.7rem;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+    transition: background 100ms ease, color 100ms ease;
+}
+.engine-section-toggle:hover {
+    background: rgba(255, 255, 255, 0.04);
+}
+.engine-section.active .engine-section-toggle:hover {
+    background: rgba(var(--accent-rgb, 212, 160, 23), 0.10);
+}
+.engine-section-label {
+    font-weight: 600;
+    font-size: 0.85rem;
+    color: var(--fg);
+}
+.engine-section.active .engine-section-label {
+    color: var(--accent, #d4a017);
+}
+.engine-section-headline {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 60%;
+}
+.engine-section.collapsed.active .engine-section-headline {
+    color: var(--fg);
+}
+.engine-section-body {
+    padding: 0.3rem 0.7rem 0.55rem;
+    border-top: 1px solid var(--panel-border, #2a2d32);
+}
+.engine-section-body .mpv-title-inline {
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin: 0.35rem 0 0.25rem;
 }
 
 /* ---- Play view ---------------------------------------------------- */
@@ -2065,4 +2182,395 @@
 }
 .games-view-row[draggable="true"]:active {
     cursor: grabbing;
+}
+
+/* === Save-to-repertoire dialog ===================================== */
+.save-to-rep-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+.save-to-rep-dialog {
+    background: var(--panel-bg, #1a1a1a);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 1.1rem 1.2rem;
+    min-width: 360px;
+    max-width: 480px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.save-to-rep-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.save-to-rep-header h3 {
+    margin: 0;
+    font-family: 'Inter', system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+.save-to-rep-close {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 1.25rem;
+    cursor: pointer;
+    padding: 0 0.4rem;
+    line-height: 1;
+}
+.save-to-rep-close:hover { color: var(--fg); }
+.save-to-rep-meta {
+    font-size: 0.82rem;
+    margin-bottom: 0.2rem;
+}
+.save-to-rep-loading, .save-to-rep-error {
+    padding: 0.4rem 0.5rem;
+    font-size: 0.85rem;
+}
+.save-to-rep-error {
+    color: #f0c6c6;
+    background: rgba(220, 100, 100, 0.13);
+    border: 1px solid rgba(220, 100, 100, 0.4);
+    border-radius: 4px;
+}
+.save-to-rep-mode {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+.save-to-rep-select,
+.save-to-rep-new input[type="text"] {
+    font: inherit;
+    padding: 0.4rem 0.55rem;
+    background: var(--input-bg, rgba(0,0,0,0.25));
+    border: 1px solid var(--panel-border);
+    color: var(--fg);
+    border-radius: 4px;
+    font-size: 0.88rem;
+    width: 100%;
+    margin-left: 1.3rem;
+    box-sizing: border-box;
+    width: calc(100% - 1.3rem);
+}
+.save-to-rep-new {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+.save-to-rep-color-row {
+    display: flex;
+    gap: 0.85rem;
+    font-size: 0.85rem;
+    margin-left: 1.3rem;
+}
+.save-to-rep-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.3rem;
+}
+.save-to-rep-cancel,
+.save-to-rep-submit {
+    font: inherit;
+    padding: 0.45rem 0.95rem;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.88rem;
+    border: 1px solid var(--panel-border);
+}
+.save-to-rep-cancel {
+    background: transparent;
+    color: var(--muted);
+}
+.save-to-rep-cancel:hover:not(:disabled) {
+    color: var(--fg);
+    border-color: var(--muted);
+}
+.save-to-rep-submit {
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.18), rgba(var(--accent-rgb), 0.05));
+    border-color: rgba(var(--accent-rgb), 0.55);
+    color: var(--accent);
+}
+.save-to-rep-submit:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.25), rgba(var(--accent-rgb), 0.08));
+}
+.save-to-rep-submit:disabled, .save-to-rep-cancel:disabled {
+    opacity: 0.5; cursor: not-allowed;
+}
+
+.moves-pane-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.moves-pane-save {
+    font: inherit;
+    background: transparent;
+    border: 1px solid var(--panel-border);
+    color: var(--muted);
+    padding: 0.2rem 0.55rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.72rem;
+}
+.moves-pane-save:hover:not(:disabled) {
+    color: var(--accent);
+    border-color: rgba(var(--accent-rgb), 0.45);
+}
+.moves-pane-save:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.explore-save-banner {
+    padding: 0.5rem 0.75rem;
+    margin: 0.5rem 0;
+    background: rgba(140, 200, 90, 0.10);
+    border: 1px solid rgba(140, 200, 90, 0.3);
+    border-radius: 5px;
+    font-size: 0.85rem;
+    color: #d6e6c2;
+}
+
+/* === Position editor modal ========================================= */
+.position-editor-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+.position-editor {
+    background: var(--panel-bg, #1a1a1a);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 1rem 1.2rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+    /* Fixed width so the modal doesn't jitter when the armed-status
+       text changes length (different piece labels = different pixel
+       widths). Set on the outer container so both the board column
+       and side panel stay locked. */
+    width: 780px;
+    max-width: 95vw;
+}
+.position-editor-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.position-editor-header h3 {
+    margin: 0;
+    font-family: var(--font-display, "Fraunces", serif);
+    font-size: 1.15rem;
+}
+.position-editor-close {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 1.4rem;
+    cursor: pointer;
+    padding: 0 0.4rem;
+    line-height: 1;
+}
+.position-editor-close:hover { color: var(--fg); }
+
+.position-editor-body {
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 1.2rem;
+    align-items: start;
+}
+.position-editor-board {
+    width: 380px;
+    height: 380px;
+}
+.position-editor-side {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+}
+.position-editor-section-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-top: 0.25rem;
+}
+.position-editor-section-label:first-of-type { margin-top: 0; }
+
+.position-editor-hint { font-size: 0.65rem; text-transform: none; letter-spacing: 0; }
+.position-editor-palette {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 0.3rem;
+}
+.position-editor-palette-trash-row { margin-top: 0.2rem; }
+.position-editor-piece {
+    font: inherit;
+    line-height: 1;
+    /* Platinum-ish background so both black and white SVG pieces read
+       cleanly on the same tile, regardless of theme. Same tile color
+       for both colours keeps the palette visually uniform. */
+    background: linear-gradient(180deg, #c7cbd2 0%, #aab0b9 100%);
+    border: 1px solid var(--panel-border);
+    color: var(--fg);
+    border-radius: 5px;
+    padding: 0.25rem;
+    cursor: pointer;
+    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1 / 1;
+    transition: border-color 100ms ease, box-shadow 100ms ease, transform 80ms ease;
+}
+.position-editor-piece-img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    user-select: none;
+}
+.position-editor-piece:hover {
+    border-color: rgba(var(--accent-rgb), 0.5);
+    transform: translateY(-1px);
+}
+.position-editor-piece.armed {
+    border-color: var(--accent);
+    border-width: 2px;
+    /* Compensate for the 1px wider border so the tile size doesn't
+       jump — keeps the palette grid pixel-stable across arm/disarm. */
+    padding: calc(0.25rem - 1px);
+    box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.4), 0 0 14px rgba(var(--accent-rgb), 0.55);
+    transform: translateY(-2px);
+}
+.position-editor-piece.trash {
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--muted);
+    font-size: 0.85rem;
+    padding: 0.4rem 0.6rem;
+    width: 100%;
+    aspect-ratio: auto;  /* trash button is a wide pill, not square */
+}
+.position-editor-piece.trash.armed {
+    color: var(--accent);
+    background: rgba(var(--accent-rgb), 0.10);
+}
+.position-editor-armed-status {
+    font-size: 0.78rem;
+    padding: 0.4rem 0.55rem;
+    border-radius: 4px;
+    border: 1px solid var(--panel-border);
+}
+.position-editor-armed-status.active {
+    background: rgba(var(--accent-rgb), 0.08);
+    border-color: rgba(var(--accent-rgb), 0.35);
+    color: var(--accent);
+}
+.position-editor-armed-status.idle {
+    background: rgba(255, 255, 255, 0.02);
+    color: var(--muted);
+}
+
+.position-editor-turn-row,
+.position-editor-preset-row,
+.position-editor-fen-actions {
+    display: flex;
+    gap: 0.3rem;
+}
+.position-editor-turn-btn,
+.position-editor-preset-row button,
+.position-editor-fen-actions button {
+    font: inherit;
+    background: transparent;
+    border: 1px solid var(--panel-border);
+    color: var(--fg);
+    padding: 0.3rem 0.6rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.82rem;
+    flex: 1;
+}
+.position-editor-turn-btn.active {
+    color: var(--accent);
+    border-color: rgba(var(--accent-rgb), 0.55);
+    background: rgba(var(--accent-rgb), 0.10);
+}
+.position-editor-fen {
+    font: inherit;
+    font-family: monospace;
+    font-size: 0.75rem;
+    padding: 0.4rem 0.5rem;
+    background: var(--input-bg, rgba(0,0,0,0.25));
+    border: 1px solid var(--panel-border);
+    color: var(--fg);
+    border-radius: 4px;
+    resize: vertical;
+    width: 100%;
+    box-sizing: border-box;
+}
+.position-editor-error {
+    color: #f0c6c6;
+    background: rgba(220, 100, 100, 0.13);
+    border: 1px solid rgba(220, 100, 100, 0.4);
+    padding: 0.4rem 0.55rem;
+    border-radius: 4px;
+    font-size: 0.82rem;
+}
+.position-editor-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+.position-editor-cancel,
+.position-editor-apply {
+    font: inherit;
+    padding: 0.5rem 1.1rem;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    border: 1px solid var(--panel-border);
+}
+.position-editor-cancel {
+    background: transparent;
+    color: var(--muted);
+}
+.position-editor-cancel:hover { color: var(--fg); border-color: var(--muted); }
+.position-editor-apply {
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.20), rgba(var(--accent-rgb), 0.06));
+    border-color: rgba(var(--accent-rgb), 0.55);
+    color: var(--accent);
+}
+.position-editor-apply:hover {
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.28), rgba(var(--accent-rgb), 0.10));
+}
+
+.position-editor-armed-icon {
+    width: 1.1em;
+    height: 1.1em;
+    vertical-align: middle;
+    margin: 0 0.15em;
+    /* Same platinum tile as the palette so a white piece on a dark
+       banner stays readable. Without the tile background, white SVG
+       pieces are invisible. */
+    background: linear-gradient(180deg, #c7cbd2 0%, #aab0b9 100%);
+    border-radius: 2px;
+    padding: 1px;
+    box-sizing: content-box;
 }

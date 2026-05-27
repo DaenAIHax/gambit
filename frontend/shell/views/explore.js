@@ -28,6 +28,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chess } from "chess.js";
 
 import { InteractiveBoard } from "../components/board.js";
+import { PositionEditor } from "../components/position-editor.js";
+import { SaveToRepertoireDialog } from "../components/save-to-rep-dialog.js";
 
 
 // ---------------------------------------------------------------------------
@@ -102,6 +104,11 @@ export function ExploreView({ tab }) { // eslint-disable-line no-unused-vars
     const [fen, setFen] = useState(new Chess().fen());
     const [lastMove, setLastMove] = useState(null);
     const [orientation, setOrientation] = useState("white");
+    // Bump this whenever the board needs a forced resync — chessground
+    // animates illegal-move attempts optimistically and won't snap back
+    // on its own if the React fen prop is unchanged. We pass syncEpoch
+    // to InteractiveBoard, which re-applies the current fen on bump.
+    const [syncEpoch, setSyncEpoch] = useState(0);
 
     // Engine analysis for the currently-displayed position.
     //   { loading: bool, data: AnalyzeResponse | null, error: string | null }
@@ -109,7 +116,15 @@ export function ExploreView({ tab }) { // eslint-disable-line no-unused-vars
 
     // FEN setter UI state.
     const [fenInput, setFenInput] = useState("");
+
+    // Save-to-repertoire dialog state. null = closed; {cards, title}
+    // when open. Computed at trigger time so it captures the history
+    // snapshot the user clicked from (not whatever ply they navigate
+    // to while the dialog is open).
+    const [saveToRepDialog, setSaveToRepDialog] = useState(null);
+    const [saveStatus, setSaveStatus] = useState("");
     const [fenError, setFenError] = useState("");
+    const [editorOpen, setEditorOpen] = useState(false);
 
     // Async lifecycle.
     const aliveRef = useRef(true);
@@ -254,11 +269,14 @@ export function ExploreView({ tab }) { // eslint-disable-line no-unused-vars
             // Illegal — snap board back to the current position. The fen
             // state is unchanged but we need to nudge InteractiveBoard to
             // re-apply it because chessground already animated the piece
-            // to its new square optimistically.
+            // to its new square optimistically. Bumping syncEpoch forces
+            // a re-set even when the fen prop didn't change.
             const current = chessFromHistory(history, currentPly + 1, startFen).fen();
             setFen(current);
+            setSyncEpoch((e) => e + 1);
         }
     }
+
 
     function goTo(targetPly) {
         let next = targetPly;
@@ -331,18 +349,66 @@ export function ExploreView({ tab }) { // eslint-disable-line no-unused-vars
 
     const plyIndicator = `${currentPly + 1} / ${history.length}`;
 
+    function openSaveToRep() {
+        // Build the bulk-cards payload from history[0..currentPly]. fenBefore
+        // of card[i] is the FEN *before* the move was played — either the
+        // root startFen or the previous ply's resulting FEN.
+        const slice = history.slice(0, currentPly + 1);
+        if (slice.length === 0) return;
+        const rootFen = startFen || new Chess().fen();
+        const cards = slice.map((entry, i) => ({
+            fen: i === 0 ? rootFen : slice[i - 1].fen,
+            expected_move_uci: entry.uci,
+        }));
+        setSaveToRepDialog({ cards });
+    }
+
     return h("div", { class: "explore-view" },
+        editorOpen
+            ? h(PositionEditor, {
+                initialFen: fen,
+                orientation,
+                onCancel: () => setEditorOpen(false),
+                onApply: (newFen) => {
+                    // Same path as Apply FEN: drop history, seed startFen
+                    // with the editor's output. Runs analyze for free
+                    // because applyPosition triggers the analyze effect.
+                    applyPosition([], -1, newFen);
+                    setEditorOpen(false);
+                },
+            })
+            : null,
+        saveToRepDialog
+            ? h(SaveToRepertoireDialog, {
+                cards: saveToRepDialog.cards,
+                title: `Save ${saveToRepDialog.cards.length}-move line to repertoire`,
+                onClose: () => setSaveToRepDialog(null),
+                onDone: ({ created, skipped, repName }) => {
+                    const tail = skipped
+                        ? `, skipped ${skipped} existing`
+                        : "";
+                    setSaveStatus(
+                        `Saved ${created} card${created === 1 ? "" : "s"} into "${repName || "repertoire"}"${tail}.`,
+                    );
+                },
+            })
+            : null,
+        saveStatus
+            ? h("div", { class: "explore-save-banner muted" }, saveStatus)
+            : null,
         h("div", { class: "review-layout" },
             h(MovesPane, {
                 history,
                 currentPly,
                 onClickPly: goTo,
+                onSaveToRep: openSaveToRep,
             }),
             h(BoardPane, {
                 fen,
                 orientation,
                 movableColor: sideToMove,
                 lastMove,
+                syncEpoch,
                 onMove: onUserMove,
                 onStart: () => goTo(-1),
                 onPrev: () => goTo(currentPly - 1),
@@ -350,6 +416,7 @@ export function ExploreView({ tab }) { // eslint-disable-line no-unused-vars
                 onEnd: () => goTo(history.length - 1),
                 onFlip: flipBoard,
                 onReset: resetBoard,
+                onEdit: () => setEditorOpen(true),
                 plyIndicator,
                 canBack: currentPly > -1,
                 canForward: currentPly < history.length - 1,
@@ -372,10 +439,20 @@ export function ExploreView({ tab }) { // eslint-disable-line no-unused-vars
 // Subcomponents
 // ---------------------------------------------------------------------------
 
-function MovesPane({ history, currentPly, onClickPly }) {
+function MovesPane({ history, currentPly, onClickPly, onSaveToRep }) {
+    const canSave = currentPly >= 0;  // need at least one ply
     return h("aside", { class: "moves-pane" },
         h("div", { class: "moves-pane-header" },
             h("span", { class: "muted" }, "Move history"),
+            h("button", {
+                type: "button",
+                class: "moves-pane-save",
+                title: canSave
+                    ? "Save current line to a repertoire"
+                    : "Play a move first",
+                onClick: onSaveToRep,
+                disabled: !canSave,
+            }, "💾 Save to rep"),
         ),
         h("ol", { class: "review-moves" },
             history.length === 0
@@ -400,8 +477,8 @@ function MovesPane({ history, currentPly, onClickPly }) {
 }
 
 function BoardPane({
-    fen, orientation, movableColor, lastMove, onMove,
-    onStart, onPrev, onNext, onEnd, onFlip, onReset,
+    fen, orientation, movableColor, lastMove, onMove, syncEpoch,
+    onStart, onPrev, onNext, onEnd, onFlip, onReset, onEdit,
     plyIndicator, canBack, canForward,
 }) {
     return h("main", { class: "board-pane" },
@@ -411,6 +488,7 @@ function BoardPane({
             size: BOARD_SIZE,
             movableColor,
             lastMove,
+            syncEpoch,
             onMove,
         }),
         h("div", { class: "board-controls" },
@@ -421,6 +499,7 @@ function BoardPane({
             h("button", { type: "button", title: "End (End)", onClick: onEnd, disabled: !canForward }, "⏭"),
             h("button", { type: "button", title: "Flip board", onClick: onFlip }, "↻"),
             h("button", { type: "button", title: "Reset to starting position", onClick: onReset }, "Reset"),
+            h("button", { type: "button", title: "Edit position from scratch", onClick: onEdit }, "✎ Edit"),
         ),
     );
 }
