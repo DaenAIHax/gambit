@@ -6,6 +6,7 @@ from .maia import AVAILABLE_RATINGS as MAIA_RATINGS
 from .maia import installed_ratings as maia_installed_ratings
 from .maia import maia_available, open_maia
 from .maia import play_move as maia_play_move
+from .maia import policy_top as maia_policy_top
 from .stockfish import (
     SYSTEM_STOCKFISH_ID,
     analyze_position,
@@ -32,6 +33,7 @@ __all__ = [
     "maia_available",
     "maia_installed_ratings",
     "maia_play_move",
+    "maia_policy_top",
     "open_komodo",
     "open_leela",
     "open_stockfish",

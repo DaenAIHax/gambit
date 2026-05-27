@@ -32,6 +32,7 @@ from mrblunder.engines import (
     maia_available,
     maia_installed_ratings,
     maia_play_move,
+    maia_policy_top,
 )
 from mrblunder.engines.pool import get_engine
 
@@ -200,10 +201,12 @@ def _run_one(engine_id: str, fen: str, depth: int, multipv: int) -> MultiEngineR
         return MultiEngineResult(
             engine=engine_id, label=label, available=True, error=str(exc),
         )
-    # Maia is a 1-node policy network — `engine.analyse` at any meaningful
-    # depth doesn't apply and `multipv` isn't surfaced. Special-case it:
-    # ask Maia for its single predicted move and ship it as a one-line
-    # "multipv" with no eval, so the frontend can render it uniformly.
+    # Maia is a 1-node policy network — depth-based search doesn't apply.
+    # We surface the top-N most likely moves via `analyse(nodes=1, multipv=n)`
+    # so the user sees "an 1800 human would most likely play Nf6, then e4,
+    # then Bc5" instead of just the single top pick. The Lc0 score with 1
+    # node is the policy prior (Q-value scaled to cp) — useful as a
+    # relative confidence signal, not a hard eval.
     if engine_id.startswith("maia:"):
         if board.is_game_over(claim_draw=True):
             return MultiEngineResult(
@@ -212,18 +215,34 @@ def _run_one(engine_id: str, fen: str, depth: int, multipv: int) -> MultiEngineR
             )
         try:
             with get_engine(engine_id) as engine:
-                move = maia_play_move(engine, board)
+                top_moves = maia_policy_top(engine, board, n=multipv)
         except Exception as exc:  # noqa: BLE001
             logger.warning("maia analysis failed for %s: %s", engine_id, exc)
             return MultiEngineResult(
                 engine=engine_id, label=label, available=True, error=str(exc),
             )
-        uci = move.uci()
+        if not top_moves:
+            return MultiEngineResult(
+                engine=engine_id, label=label, available=True, depth=None,
+                multipv=[],
+            )
+        lines = [
+            QuickMultipvLine(
+                rank=i + 1,
+                move_uci=mv.uci(),
+                eval_cp=cp,
+                eval_mate=None,
+                pv=[mv.uci()],
+            )
+            for i, (mv, cp) in enumerate(top_moves)
+        ]
         return MultiEngineResult(
             engine=engine_id, label=label, available=True,
-            depth=None, eval_cp=None, eval_mate=None,
-            best_move_uci=uci,
-            multipv=[QuickMultipvLine(rank=1, move_uci=uci, eval_cp=None, eval_mate=None, pv=[uci])],
+            depth=None,
+            eval_cp=lines[0].eval_cp,
+            eval_mate=None,
+            best_move_uci=lines[0].move_uci,
+            multipv=lines,
         )
     try:
         with get_engine(engine_id) as engine:
@@ -331,21 +350,37 @@ def _stream_engine_worker(engine_id: str, fen: str, multipv: int,
 
     try:
         with get_engine(engine_id) as eng:
-            # Maia is a 1-node policy network — single emit, no streaming.
+            # Maia is a 1-node policy network — single emit, no streaming
+            # (there's no progressive deepening to stream). We surface the
+            # top-N policy moves via maia_policy_top so the UI can show
+            # the trained model's full preference distribution.
             if engine_id.startswith("maia:"):
                 if board.is_game_over(claim_draw=True):
                     emit({"engine": engine_id, "label": label, "type": "done",
                           "multipv": []})
                     return
-                move = maia_play_move(eng, board)
-                uci = move.uci()
+                top_moves = maia_policy_top(eng, board, n=multipv)
+                if not top_moves:
+                    emit({"engine": engine_id, "label": label, "type": "done",
+                          "multipv": []})
+                    return
+                lines = [
+                    {
+                        "rank": i + 1,
+                        "move_uci": mv.uci(),
+                        "eval_cp": cp,
+                        "eval_mate": None,
+                        "pv": [mv.uci()],
+                    }
+                    for i, (mv, cp) in enumerate(top_moves)
+                ]
                 emit({
                     "engine": engine_id, "label": label, "type": "done",
-                    "depth": None, "eval_cp": None, "eval_mate": None,
-                    "best_move_uci": uci,
-                    "multipv": [{"rank": 1, "move_uci": uci,
-                                 "eval_cp": None, "eval_mate": None,
-                                 "pv": [uci]}],
+                    "depth": None,
+                    "eval_cp": lines[0]["eval_cp"],
+                    "eval_mate": None,
+                    "best_move_uci": lines[0]["move_uci"],
+                    "multipv": lines,
                 })
                 return
 

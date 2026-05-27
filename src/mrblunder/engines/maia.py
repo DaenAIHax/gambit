@@ -63,6 +63,43 @@ def play_move(engine: chess.engine.SimpleEngine, board: chess.Board) -> chess.Mo
     return engine.play(board, chess.engine.Limit(nodes=1)).move
 
 
+def policy_top(
+    engine: chess.engine.SimpleEngine,
+    board: chess.Board,
+    n: int = 3,
+) -> list[tuple[chess.Move, int | None]]:
+    """Top-N most likely moves at the Maia rating. Returns (move, score_cp).
+
+    Maia is a 1-node policy network — `engine.analyse(..., multipv=n)`
+    here surfaces the raw policy distribution, not a search ladder.
+    Lc0's score is a Q-value scaled to centipawns; with 1 node it's
+    largely the policy prior, so treat it as a relative confidence
+    signal ("this is how strongly the NN prefers this move") rather
+    than a hard eval. Useful for showing "an 1800-rated human would
+    most likely play Nf6, then e4, then Bc5" instead of just the top one.
+    """
+    infos = engine.analyse(
+        board,
+        chess.engine.Limit(nodes=1),
+        multipv=max(1, n),
+    )
+    # python-chess returns a list when multipv is set, but a dict when
+    # the engine ignores the option — normalize so callers don't care.
+    if isinstance(infos, dict):
+        infos = [infos]
+    out: list[tuple[chess.Move, int | None]] = []
+    for info in infos:
+        pv = info.get("pv") or []
+        if not pv:
+            continue
+        score = info.get("score")
+        cp = None
+        if score is not None:
+            cp = score.pov(board.turn).score(mate_score=None)
+        out.append((pv[0], cp))
+    return out
+
+
 def installed_ratings() -> tuple[int, ...]:
     """Subset of AVAILABLE_RATINGS whose weights file is actually on disk.
 
