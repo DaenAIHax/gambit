@@ -1009,12 +1009,10 @@
  * the side panes stay tight. Scoped under `.shell-content` so the
  * legacy pages keep their original layout untouched.
  */
-.shell-content .review-layout {
-    grid-template-columns: 220px minmax(0, 1fr) 320px;
-    gap: 0.75rem;
-    min-height: calc(100vh - 5rem);
-    align-items: stretch;
-}
+/* Layout columns + sizing live in style.css now (flex w/ shrink priorities).
+   The previous `min-height: calc(100vh - 5rem)` here forced the layout
+   ~30-50px below the visible viewport — the bottom of the detail pane
+   (and its scrollbar) got clipped, hiding Coach Review. */
 
 /* Drop the Fraunces serif headline on .profile-header h1 inside the SPA
  * — the shell uses Inter for view titles to read as a cohesive product

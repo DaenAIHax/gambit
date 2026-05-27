@@ -545,15 +545,45 @@ body.pre-game .in-game-only { display: none; }
 .review-meta { color: var(--muted); font-size: 0.82rem; }
 
 .review-layout {
-    flex: 1;
-    display: grid;
-    /* mirror left and right columns so the board sits dead-center */
-    grid-template-columns: minmax(240px, 1fr) auto minmax(240px, 1fr);
+    flex: 1 1 0;
+    height: 0;
+    display: flex;
     gap: 0.6rem;
     min-height: 0;
+    min-width: 0;
+    /* No horizontal scrollbar: the panes shrink instead of overflowing. */
+    overflow: hidden;
 }
-.moves-pane { max-width: 280px; }
-.detail-pane { max-width: 420px; justify-self: start; }
+/* Shrink priority (when the window narrows):
+ *   1st to shrink: detail pane (flex-shrink: 100)
+ *   2nd: moves pane (flex-shrink: 10)
+ *   last:  board pane (flex-shrink: 1) — only shrinks once the others
+ *          hit their min-width floors.
+ * Everything is anchored to the left because nobody has flex-grow > 0
+ * except the board (which grows up to its viewport-height cap).
+ */
+.moves-pane {
+    flex: 0 10 260px;
+    min-width: 180px;
+    min-height: 0;
+}
+.board-pane {
+    /* basis = viewport-height-bound square edge. When the window has
+       room, this is the board's natural size. When it doesn't, board
+       shrinks (flex-shrink: 1) but only after detail (shrink:100) and
+       moves (shrink:10) have hit their min-widths. */
+    flex: 0 1 calc(100vh - 220px);
+    min-width: 0;
+    /* min-height:0 stops the aspect-ratio square from inflating the row
+       (and the whole layout) past the parent's height, which clipped the
+       bottom of the detail pane. */
+    min-height: 0;
+}
+.detail-pane {
+    flex: 0 100 480px;
+    min-width: 280px;
+    min-height: 0;
+}
 
 .moves-pane, .detail-pane {
     background: var(--panel);
@@ -570,24 +600,43 @@ body.pre-game .in-game-only { display: none; }
     font-variant-numeric: tabular-nums;
     font-size: 0.82rem;
 }
-.review-moves li {
+.review-moves li.move-row {
     display: grid;
-    grid-template-columns: 2.5rem 1fr auto;
-    gap: 0.4rem;
-    padding: 0.2rem 0.35rem;
-    cursor: pointer;
-    border-left: 2px solid transparent;
+    grid-template-columns: 2.2rem 1fr 1fr;
+    gap: 0.2rem;
+    padding: 0.15rem 0.25rem;
     border-radius: 3px;
 }
-.review-moves li:hover { background: rgba(255, 255, 255, 0.03); }
-.review-moves li.user-move { border-left-color: rgba(108, 158, 224, 0.6); }
-.review-moves li.current {
-    background: rgba(108, 158, 224, 0.18);
-    border-left-color: var(--accent);
+.review-moves .ply-num {
+    color: var(--muted);
+    align-self: center;
+    font-size: 0.78rem;
 }
-.review-moves .ply-num { color: var(--muted); }
-.review-moves .move-label { color: var(--fg); }
-.review-moves .cpl { color: var(--muted); font-size: 0.72rem; align-self: center; }
+.review-moves .cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.15rem 0.4rem;
+    border-radius: 3px;
+    cursor: pointer;
+    color: var(--fg);
+    min-width: 0;
+}
+.review-moves .cell .move-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.review-moves .cell.empty { cursor: default; }
+.review-moves .cell:hover:not(.empty) { background: rgba(255, 255, 255, 0.04); }
+.review-moves .cell.user { font-weight: 600; }
+.review-moves .cell.current {
+    background: rgba(108, 158, 224, 0.22);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+.review-moves .move-comment, .review-moves .move-nag {
+    font-size: 0.72rem;
+}
 
 .board-pane {
     display: flex;
@@ -2274,26 +2323,19 @@ tr.is-selected {
     display: flex;
     gap: 0.5rem;
     align-items: stretch;
-    justify-content: center;
+    justify-content: flex-start;
     width: 100%;
     min-width: 0;
 }
 .review-view .review-view-board-wrap {
-    flex: 0 1 auto;
-    /* Width is capped by two real constraints, not by an arbitrary
-     * pixel max — let the user pull the window wide and the board
-     * grows with it:
-     *   - vertical: leave room for shell tab-bar + review-header +
-     *     branch-banner + board-controls + content padding (~220px).
-     *   - horizontal: stay inside the middle grid column, leaving
-     *     30px for the eval-bar + gap. `100%` here = `.board-pane`
-     *     width (the 1fr column of `.review-layout`).
-     * No max, no min: the column-width cap stops a tiny window from
-     * exploding the layout, and a small floor isn't needed because
-     * the column can't go below the 320×320 readable minimum
-     * imposed by chessground's piece textures.
-     */
-    width: min(calc(100vh - 220px), calc(100% - 30px));
+    flex: 1 1 auto;
+    /* fill the board-pane's width (sized by the flex container above). */
+    min-width: 0;
+    /* Cap height to the layout's vertical room so aspect-ratio doesn't
+       push the board (and the whole detail pane next to it) past the
+       viewport bottom — which made the lower part of detail-pane
+       (Coach Review) unreachable even by scrolling. */
+    max-height: 100%;
     aspect-ratio: 1 / 1;
 }
 .review-view .review-view-board-wrap .cg-wrap {

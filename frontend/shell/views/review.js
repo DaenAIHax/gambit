@@ -1103,11 +1103,27 @@ function MovesPane({
     useEffect(() => {
         const ol = movesListRef.current;
         if (!ol) return;
-        const cur = ol.querySelector("li.current");
+        const cur = ol.querySelector(".cell.current");
         if (cur && cur.scrollIntoView) {
             cur.scrollIntoView({ block: "nearest", behavior: "smooth" });
         }
     }, [currentPly]);
+
+    // Pair white + black moves into rows keyed by move_number, so the
+    // moves list reads "1. e4 Nf6" / "2. Nf3 Nc6" horizontally rather
+    // than stacking each ply on its own row.
+    const rows = [];
+    {
+        let cur = null;
+        for (const m of game.moves) {
+            if (!cur || cur.move_number !== m.move_number) {
+                cur = { move_number: m.move_number, white: null, black: null };
+                rows.push(cur);
+            }
+            if (m.side === "w") cur.white = m;
+            else cur.black = m;
+        }
+    }
 
     const analyzeBanner = analyzeStatus && analyzeStatus.status === "running"
         ? h("div", { class: "analyze-banner" },
@@ -1138,10 +1154,10 @@ function MovesPane({
             class: "review-moves",
             ref: movesListRef,
         },
-            ...game.moves.map(m => h(MoveItem, {
-                key: `m-${m.ply}`,
-                m, currentPly,
-                annotation: annByPly.get(m.ply),
+            ...rows.map(row => h(MoveRow, {
+                key: `row-${row.move_number}`,
+                row, currentPly,
+                annByPly,
                 onSeek, onOpenAnnotation,
             })),
             pgnTree && pgnTree.variations && pgnTree.variations.length
@@ -1154,39 +1170,53 @@ function MovesPane({
 }
 
 
-function MoveItem({ m, currentPly, annotation, onSeek, onOpenAnnotation }) {
+function MoveCell({ m, currentPly, annotation, onSeek, onOpenAnnotation }) {
+    if (!m) {
+        // Placeholder cell when a side didn't play in a given move number
+        // (e.g. starting-FEN games where black moves first).
+        return h("span", { class: "cell empty" });
+    }
     const cls = m.classification ? `cls-${m.classification}` : "";
-    const dot = m.side === "w" ? "." : "...";
-    const cpl = m.centipawn_loss != null ? `−${m.centipawn_loss}` : "";
-    const liClass = [
-        m.by_user ? "user-move" : "",
-        m.ply === currentPly ? "current" : "",
-    ].filter(Boolean).join(" ");
-    const onClick = () => onSeek(m.ply);
+    const userTag = m.by_user ? " user" : "";
+    const isCurrent = m.ply === currentPly ? " current" : "";
+    const onClick = (e) => {
+        e.stopPropagation();
+        onSeek(m.ply);
+    };
     const onContext = (e) => {
         e.preventDefault();
+        e.stopPropagation();
         onOpenAnnotation(m.ply, e.currentTarget, annotation);
     };
-    return h("li", {
-        class: liClass,
+    return h("span", {
+        class: `cell ${cls}${userTag}${isCurrent}`,
         "data-ply": m.ply,
         onClick, onContextMenu: onContext,
     },
-        h("span", { class: "ply-num" }, `${m.move_number}${dot}`),
-        h("span", { class: `move-label ${cls}` },
-            m.san || "?",
-            annotation && annotation.nags.length
-                ? h("span", { class: "move-nag" },
-                    nagGlyphsFor(annotation.nags))
-                : null,
-        ),
-        h("span", { class: "cpl" }, cpl),
-        annotation && annotation.comment
-            ? h("span", {
-                class: "move-comment",
-                title: annotation.comment,
-            }, "💬")
+        h("span", { class: "move-label" }, m.san || "?"),
+        annotation && annotation.nags.length
+            ? h("span", { class: "move-nag" },
+                nagGlyphsFor(annotation.nags))
             : null,
+        annotation && annotation.comment
+            ? h("span", { class: "move-comment", title: annotation.comment }, "💬")
+            : null,
+    );
+}
+
+function MoveRow({ row, currentPly, annByPly, onSeek, onOpenAnnotation }) {
+    return h("li", { class: "move-row" },
+        h("span", { class: "ply-num" }, `${row.move_number}.`),
+        h(MoveCell, {
+            m: row.white, currentPly,
+            annotation: row.white ? annByPly.get(row.white.ply) : null,
+            onSeek, onOpenAnnotation,
+        }),
+        h(MoveCell, {
+            m: row.black, currentPly,
+            annotation: row.black ? annByPly.get(row.black.ply) : null,
+            onSeek, onOpenAnnotation,
+        }),
     );
 }
 
