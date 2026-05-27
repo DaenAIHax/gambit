@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import uuid
 from typing import Literal
 
@@ -204,6 +205,12 @@ class NewGameRequest(BaseModel):
     # instead of the regular chess starting position. start_moves are
     # still applied on top if both are present.
     starting_fen: str | None = None
+    # Fischer-increment time control. Both fields together: None = untimed.
+    # Set both > 0 to enable the clock — backend decrements wall-time
+    # spent on each move from the mover's clock and adds the increment
+    # back. Time-out ends the game with termination="time".
+    time_initial_seconds: int | None = None
+    time_increment_seconds: int | None = None
 
 
 class MoveRequest(BaseModel):
@@ -229,6 +236,14 @@ class GameStateResponse(BaseModel):
     # Populated from the latest Evaluation row; null if not yet evaluated.
     current_eval_cp: int | None = None
     current_eval_mate: int | None = None
+    # Fischer time-control state. None across the board means untimed.
+    time_initial_seconds: int | None = None
+    time_increment_seconds: int | None = None
+    # Clock at the moment the response was built (no in-flight elapsed —
+    # the client ticks its own counter between requests). Client should
+    # treat these as the authoritative ground truth on every refresh.
+    white_clock_ms: int | None = None
+    black_clock_ms: int | None = None
 
 
 def _persist_position(
@@ -238,6 +253,7 @@ def _persist_position(
     move_played: chess.Move | None,
     move_san: str | None,
     eval_data: dict,
+    elapsed_ms: int | None = None,
 ) -> None:
     pos = Position(
         game_id=game_id,
@@ -247,6 +263,7 @@ def _persist_position(
         position_key=board.epd(),
         move_san=move_san,
         move_uci=move_played.uci() if move_played else None,
+        elapsed_ms=elapsed_ms,
     )
     db.add(pos)
     db.flush()
@@ -301,6 +318,8 @@ def _persist_session(
         opponent_strength=sess.opponent_strength,
         source="in-app",
         pgn=_build_pgn(sess.board, sess.user_color),
+        time_initial_seconds=sess.time_initial_seconds,
+        time_increment_seconds=sess.time_increment_seconds,
     )
     db.add(game)
     db.flush()
@@ -415,6 +434,8 @@ def _state_response(
         termination = None
         pgn = _build_pgn(board, sess.user_color)
         user_color_str = "w" if sess.user_color == chess.WHITE else "b"
+    board_over = board.is_game_over(claim_draw=True)
+    time_over = sess.timed_out_color is not None
     return GameStateResponse(
         id=str(sess.game_id),
         fen=board.fen(),
@@ -422,9 +443,9 @@ def _state_response(
         pgn=pgn,
         last_user_move=last_user,
         last_engine_move=last_engine,
-        user_to_move=user_to_move and not board.is_game_over(claim_draw=True),
+        user_to_move=user_to_move and not board_over and not time_over,
         legal_moves_uci=[m.uci() for m in board.legal_moves],
-        is_game_over=board.is_game_over(claim_draw=True),
+        is_game_over=board_over or time_over,
         coach_mode=sess.coach_mode,
         last_user_cp_loss=sess.last_user_cp_loss,
         coach_hint_available=sess.last_hint_ctx is not None,
@@ -432,6 +453,10 @@ def _state_response(
         termination=termination,
         current_eval_cp=eval_cp,
         current_eval_mate=eval_mate,
+        time_initial_seconds=sess.time_initial_seconds,
+        time_increment_seconds=sess.time_increment_seconds,
+        white_clock_ms=sess.white_clock_ms,
+        black_clock_ms=sess.black_clock_ms,
     )
 
 
@@ -444,12 +469,47 @@ class GameListItem(BaseModel):
     opponent_type: str
     opponent_strength: int | None
     time_control: str | None
+    # Fischer increment fields (v1.0.48+). null = untimed or pre-v1.0.48
+    # game; the UI shows "—" for both cases.
+    time_initial_seconds: int | None
+    time_increment_seconds: int | None
     result: str | None
     termination: str | None
     eco_code: str | None
     opening_name: str | None
     mean_user_cp_loss: float | None
     n_user_moves_with_cpl: int
+
+
+# Lichess-style category buckets (estimated_total = initial + 40*increment):
+#   < 30 s         → ultraBullet (skipped — no engine support)
+#   < 180 s        → bullet
+#   < 480 s        → blitz
+#   < 1500 s       → rapid
+#   >= 1500 s      → classical
+def _time_category(initial: int | None, increment: int | None) -> str:
+    if initial is None:
+        return "untimed"
+    total = initial + 40 * (increment or 0)
+    if total < 30:
+        return "ultraBullet"
+    if total < 180:
+        return "bullet"
+    if total < 480:
+        return "blitz"
+    if total < 1500:
+        return "rapid"
+    return "classical"
+
+
+_TIME_CATEGORY_BOUNDS = {
+    # category → (min_total_inclusive, max_total_exclusive) over `initial+40*inc`
+    "untimed":   None,  # handled separately (NULL initial)
+    "bullet":    (30, 180),
+    "blitz":     (180, 480),
+    "rapid":     (480, 1500),
+    "classical": (1500, 10**9),
+}
 
 
 @router.get("", response_model=list[GameListItem])
@@ -461,9 +521,16 @@ def list_games(
     kind: str | None = None,
     min_moves: int = 5,
     collection_id: str | None = None,
+    time_category: str | None = None,
 ):
     if kind is not None and kind not in ("played", "study"):
         raise HTTPException(400, f"kind must be 'played' or 'study', got {kind!r}")
+    if time_category is not None and time_category not in _TIME_CATEGORY_BOUNDS:
+        raise HTTPException(
+            400,
+            f"time_category must be one of "
+            f"{sorted(_TIME_CATEGORY_BOUNDS)}, got {time_category!r}",
+        )
     sql = """
         WITH per_game AS (
             SELECT p.game_id,
@@ -484,7 +551,9 @@ def list_games(
             GROUP BY p.game_id
         )
         SELECT g.id, g.played_at, g.source, g.kind, g.user_color, g.opponent_type,
-               g.opponent_strength, g.time_control, g.result, g.termination,
+               g.opponent_strength, g.time_control,
+               g.time_initial_seconds, g.time_increment_seconds,
+               g.result, g.termination,
                g.eco_code, g.opening_name,
                per_game.avg_user_cp_loss,
                COALESCE(per_game.n_user_moves_with_cpl, 0)
@@ -508,6 +577,17 @@ def list_games(
     if kind is not None:
         sql += " AND g.kind = :kind"
         params["kind"] = kind
+    if time_category == "untimed":
+        sql += " AND g.time_initial_seconds IS NULL"
+    elif time_category is not None:
+        lo, hi = _TIME_CATEGORY_BOUNDS[time_category]
+        sql += (
+            " AND g.time_initial_seconds IS NOT NULL"
+            " AND (g.time_initial_seconds + 40 * COALESCE(g.time_increment_seconds, 0)) >= :tc_lo"
+            " AND (g.time_initial_seconds + 40 * COALESCE(g.time_increment_seconds, 0)) <  :tc_hi"
+        )
+        params["tc_lo"] = lo
+        params["tc_hi"] = hi
     sql += " ORDER BY g.played_at DESC LIMIT :limit OFFSET :offset"
     rows = db.execute(text(sql), params).all()
     # SQLite returns DATETIME as ISO strings via raw text() (no ORM
@@ -537,12 +617,14 @@ def list_games(
             opponent_type=r[5],
             opponent_strength=r[6],
             time_control=r[7],
-            result=r[8],
-            termination=r[9],
-            eco_code=r[10],
-            opening_name=r[11],
-            mean_user_cp_loss=float(r[12]) if r[12] is not None else None,
-            n_user_moves_with_cpl=int(r[13]),
+            time_initial_seconds=r[8],
+            time_increment_seconds=r[9],
+            result=r[10],
+            termination=r[11],
+            eco_code=r[12],
+            opening_name=r[13],
+            mean_user_cp_loss=float(r[14]) if r[14] is not None else None,
+            n_user_moves_with_cpl=int(r[15]),
         )
         for r in rows
     ]
@@ -596,12 +678,87 @@ def _open_opponent(req: NewGameRequest):
 
 
 def _opponent_play(sess: session_module.GameSession, board: chess.Board) -> chess.Move:
-    """Dispatch a move request to whichever engine kind the session uses."""
+    """Dispatch a move request to whichever engine kind the session uses.
+
+    When the game has a Fischer clock and the opponent is Stockfish,
+    we pass the per-side clocks + increments as a UCI-style Limit so
+    Stockfish budgets its think-time the way it would in a real
+    tournament. Maia plays one-shot (1 node), Leela uses its own
+    fixed `leela_move_time_s` — neither is wall-clock-aware here, but
+    `_consume_clock_for_mover` still drains their side of the clock
+    based on the actual time they took, so the user can win on time."""
     if sess.opponent_kind == "maia":
         return maia_play_move(sess.opponent, board)
     if sess.opponent_kind == "leela":
         return leela_play_move(sess.opponent, board, time=sess.leela_move_time_s)
+    clock_limit = _engine_clock_limit(sess)
+    if clock_limit is not None:
+        return sess.opponent.play(board, clock_limit).move
     return play_move(sess.opponent, board, depth=OPPONENT_DEPTH)
+
+
+def _consume_clock_for_mover(
+    sess: session_module.GameSession, mover_color: chess.Color
+) -> int | None:
+    """Apply the wall time spent since `last_move_at` to the mover's
+    clock and add back the Fischer increment. Returns the elapsed time
+    in ms (None for untimed games). Also stamps `last_move_at` to now
+    so the next ply measures from the right baseline.
+
+    Mutates sess in-place. Caller checks `sess.timed_out_color` afterwards
+    to see if the move triggered a flag-fall."""
+    if sess.time_initial_seconds is None:
+        return None
+    now = time.monotonic()
+    last = sess.last_move_at if sess.last_move_at is not None else now
+    elapsed_ms = max(0, int((now - last) * 1000))
+    inc_ms = (sess.time_increment_seconds or 0) * 1000
+
+    if mover_color == chess.WHITE:
+        new_clock = (sess.white_clock_ms or 0) - elapsed_ms
+        if new_clock <= 0:
+            sess.white_clock_ms = 0
+            sess.timed_out_color = "w"
+        else:
+            sess.white_clock_ms = new_clock + inc_ms
+    else:
+        new_clock = (sess.black_clock_ms or 0) - elapsed_ms
+        if new_clock <= 0:
+            sess.black_clock_ms = 0
+            sess.timed_out_color = "b"
+        else:
+            sess.black_clock_ms = new_clock + inc_ms
+
+    sess.last_move_at = now
+    return elapsed_ms
+
+
+def _engine_clock_limit(
+    sess: session_module.GameSession,
+) -> chess.engine.Limit | None:
+    """Build a `chess.engine.Limit` honoring the per-side clock if the
+    game has time control; None falls back to the engine kind's default
+    (depth-based for Stockfish, time-based for Leela).
+
+    We pick an explicit per-move time budget rather than handing the
+    raw `wtime/btime/winc/binc` over to UCI. Stockfish's clock-mode
+    time management combines poorly with `UCI_LimitStrength=true` —
+    in practice it burns 50s on the first move of a 10+0 game even at
+    1500 Elo. The simple budget below (`clock/30 + 0.5*increment`,
+    capped at 5 seconds) keeps the engine snappy without giving the
+    user an unfair advantage, since the clock still drains by wall
+    time anyway."""
+    if sess.time_initial_seconds is None:
+        return None
+    color = sess.board.turn
+    clock_ms = sess.white_clock_ms if color == chess.WHITE else sess.black_clock_ms
+    inc_s = float(sess.time_increment_seconds or 0)
+    remaining_s = max(0.1, (clock_ms or 0) / 1000.0)
+    # Burn ~1/30 of remaining clock plus half the increment per move.
+    # Cap to 5s so even classical games don't make the user wait too
+    # long; floor to 0.1s so flag-falling positions still resolve.
+    budget = max(0.1, min(5.0, remaining_s / 30.0 + inc_s * 0.5))
+    return chess.engine.Limit(time=budget)
 
 
 @router.post("", response_model=GameStateResponse)
@@ -618,6 +775,21 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
     opponent, kind, label = _open_opponent(req)
     # analyzer always Stockfish at full strength regardless of opponent
     analyzer = open_stockfish()
+    # Time control. Pair must be both non-null or both null; treat any
+    # half-specification as "untimed" so the clock state stays consistent.
+    if req.time_initial_seconds and req.time_initial_seconds > 0:
+        time_initial = req.time_initial_seconds
+        time_increment = (
+            req.time_increment_seconds
+            if req.time_increment_seconds and req.time_increment_seconds >= 0
+            else 0
+        )
+        starting_clock_ms = time_initial * 1000
+    else:
+        time_initial = None
+        time_increment = None
+        starting_clock_ms = None
+
     sess = session_module.GameSession(
         game_id=uuid.uuid4(),
         board=board,
@@ -629,6 +801,13 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
         opponent_label=label,
         leela_move_time_s=req.leela_move_time_s,
         coach_mode=req.coach_mode,
+        time_initial_seconds=time_initial,
+        time_increment_seconds=time_increment,
+        white_clock_ms=starting_clock_ms,
+        black_clock_ms=starting_clock_ms,
+        last_move_at=(
+            time.monotonic() if time_initial is not None else None
+        ),
     )
 
     # stage starting position with its eval
@@ -672,6 +851,13 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
         _stage_position(sess, board, engine_move, san, eval_data)
         last_engine_uci = engine_move.uci()
 
+    # Reset the clock timestamp so the setup work above (start_moves
+    # replay + engine auto first move when user is black) doesn't get
+    # billed to the player who's about to move. Without this the user
+    # could start their first move already behind on time.
+    if sess.time_initial_seconds is not None:
+        sess.last_move_at = time.monotonic()
+
     session_module.add(sess)
 
     return _state_response(sess, None, db, last_engine=last_engine_uci)
@@ -714,12 +900,22 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
         prev_move_count = len(sess.board.move_stack)
 
         try:
+            # Charge the user's clock for the wall time spent on this
+            # move. Returns None for untimed games. If the deduction
+            # would flag-fall we still play the move (it was legal) and
+            # let the termination check below close out as time-loss.
+            user_color_for_clock = sess.board.turn  # before push
+            user_elapsed_ms = _consume_clock_for_mover(sess, user_color_for_clock)
+
             # apply user move
             user_san = sess.board.san(user_move)
             sess.board.push(user_move)
             eval_data = analyze_position(sess.analyzer, sess.board, depth=ANALYZER_DEPTH)
             fen_after = sess.board.fen()
-            _persist_position(db, game_id, sess.board, user_move, user_san, eval_data)
+            _persist_position(
+                db, game_id, sess.board, user_move, user_san, eval_data,
+                elapsed_ms=user_elapsed_ms,
+            )
 
             # cp_loss for the user's move (reset hint state every move)
             sess.last_hint_ctx = None
@@ -757,13 +953,20 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
 
             last_engine_uci: str | None = None
 
-            # engine reply
-            if not sess.board.is_game_over(claim_draw=True):
+            # If the user just flagged, skip the engine reply — the
+            # game is over on time and the rest of the move endpoint
+            # falls through to the result-writing branch below.
+            if sess.timed_out_color is None and not sess.board.is_game_over(claim_draw=True):
+                engine_color_for_clock = sess.board.turn  # before push
                 engine_move = _opponent_play(sess, sess.board)
+                engine_elapsed_ms = _consume_clock_for_mover(sess, engine_color_for_clock)
                 engine_san = sess.board.san(engine_move)
                 sess.board.push(engine_move)
                 eval_data = analyze_position(sess.analyzer, sess.board, depth=ANALYZER_DEPTH)
-                _persist_position(db, game_id, sess.board, engine_move, engine_san, eval_data)
+                _persist_position(
+                    db, game_id, sess.board, engine_move, engine_san, eval_data,
+                    elapsed_ms=engine_elapsed_ms,
+                )
                 last_engine_uci = engine_move.uci()
 
             game = db.get(Game, game_id)
@@ -773,6 +976,13 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
             term = _termination(sess.board)
             if term is not None:
                 game.result, game.termination = term
+            elif sess.timed_out_color is not None:
+                # Whoever flagged loses; opponent wins. "1/2-1/2" if the
+                # winner couldn't theoretically deliver mate is a
+                # FIDE-ish niche we skip — engine + king can always mate
+                # in practice for our purposes.
+                game.result = "0-1" if sess.timed_out_color == "w" else "1-0"
+                game.termination = "time"
 
             db.commit()
 

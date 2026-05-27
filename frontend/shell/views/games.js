@@ -61,6 +61,18 @@ function fmtDate(iso) {
     });
 }
 
+// Render "initial+increment" with initial in minutes when ≥ 60s.
+// Untimed / pre-v1.0.48 rows show "—".
+function fmtTimeControl(row) {
+    const init = row.time_initial_seconds;
+    if (init == null) return "—";
+    const inc = row.time_increment_seconds || 0;
+    const initLabel = init >= 60 && init % 60 === 0
+        ? `${Math.floor(init / 60)}m`
+        : `${init}s`;
+    return `${initLabel}+${inc}`;
+}
+
 function fmtCpLoss(v) {
     if (v == null) return "—";
     return v.toFixed(1) + " cp";
@@ -125,6 +137,7 @@ export function GamesView({ tab }) {
     const [until, setUntil] = useState("");
     const [result, setResult] = useState("");
     const [opening, setOpening] = useState("");
+    const [timeCategory, setTimeCategory] = useState("");  // "" = all
     const [page, setPage] = useState(0);
 
     const [collections, setCollections] = useState([]);
@@ -284,7 +297,7 @@ export function GamesView({ tab }) {
 
     useEffect(() => {
         setPage(0);
-    }, [kind, collectionId, since, until, result, opening]);
+    }, [kind, collectionId, since, until, result, opening, timeCategory]);
 
     useEffect(() => {
         let cancelled = false;
@@ -297,6 +310,7 @@ export function GamesView({ tab }) {
                 params.set("offset", String(page * PAGE_SIZE));
                 if (kind) params.set("kind", kind);
                 if (collectionId) params.set("collection_id", collectionId);
+                if (timeCategory) params.set("time_category", timeCategory);
                 const res = await fetch(`/api/games?${params.toString()}`);
                 if (!res.ok) throw new Error(await res.text());
                 const data = await res.json();
@@ -311,7 +325,7 @@ export function GamesView({ tab }) {
             }
         })();
         return () => { cancelled = true; };
-    }, [kind, collectionId, page, refreshTick]);
+    }, [kind, collectionId, page, refreshTick, timeCategory]);
 
     const visibleRows = useMemo(
         () => applyClientFilters(serverRows,
@@ -495,6 +509,7 @@ export function GamesView({ tab }) {
                 until, setUntil,
                 result, setResult,
                 opening, setOpening,
+                timeCategory, setTimeCategory,
             }),
             selected.size > 0
                 ? h(BulkBar, {
@@ -884,6 +899,7 @@ function Toolbar(props) {
         until, setUntil,
         result, setResult,
         opening, setOpening,
+        timeCategory, setTimeCategory,
     } = props;
     const [showFilters, setShowFilters] = useState(false);
     const rootRef = useRef(null);
@@ -905,7 +921,8 @@ function Toolbar(props) {
         (since ? 1 : 0)
         + (until ? 1 : 0)
         + (result ? 1 : 0)
-        + (opening ? 1 : 0);
+        + (opening ? 1 : 0)
+        + (timeCategory ? 1 : 0);
 
     return h("div", { class: "games-toolbar", ref: rootRef },
         h("div", {
@@ -978,6 +995,20 @@ function Toolbar(props) {
                             onInput: (e) => setOpening(e.target.value),
                         }),
                     ),
+                    h("label", { class: "games-toolbar-row" },
+                        h("span", null, "Time control"),
+                        h("select", {
+                            value: timeCategory,
+                            onChange: (e) => setTimeCategory(e.target.value),
+                        },
+                            h("option", { value: "" }, "All"),
+                            h("option", { value: "untimed" }, "Untimed"),
+                            h("option", { value: "bullet" }, "Bullet"),
+                            h("option", { value: "blitz" }, "Blitz"),
+                            h("option", { value: "rapid" }, "Rapid"),
+                            h("option", { value: "classical" }, "Classical"),
+                        ),
+                    ),
                     activeFilterCount > 0
                         ? h("div", { class: "games-toolbar-clear-row" },
                             h("button", {
@@ -986,6 +1017,7 @@ function Toolbar(props) {
                                 onClick: () => {
                                     setSince(""); setUntil("");
                                     setResult(""); setOpening("");
+                                    setTimeCategory("");
                                 },
                             }, "Clear filters"),
                         )
@@ -1078,6 +1110,7 @@ function TableCard(props) {
                         h("th", null, "You"),
                         h("th", null, "Opponent"),
                         h("th", { class: "num" }, "Rating"),
+                        h("th", null, "Time"),
                         h("th", { class: "num" }, "Result"),
                         h("th", null, "ECO"),
                         h("th", null, "Opening"),
@@ -1193,6 +1226,7 @@ function GameRow({
         h("td", null, row.opponent_type || "—"),
         h("td", { class: "num" },
             row.opponent_strength != null ? row.opponent_strength : "—"),
+        h("td", null, fmtTimeControl(row)),
         h("td", { class: "num" }, fmtResultCell(row.result, row.user_color)),
         h("td", null, row.eco_code || "—"),
         h("td", { title: row.opening_name || "" },

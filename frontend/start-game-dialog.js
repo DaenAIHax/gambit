@@ -91,6 +91,25 @@ function snapToStockfishLevel(value) {
     return String(snapToNumeric(value, numeric));
 }
 
+// Preset time controls. `initial`+`increment` in seconds; null = untimed.
+// Each preset's value is `"initial,increment"` (or "untimed" / "custom")
+// so the select round-trips cleanly via string compare.
+const TIME_PRESETS = [
+    { value: 'untimed',  label: 'Untimed' },
+    { value: '60,0',     label: 'Bullet · 1+0' },
+    { value: '120,1',    label: 'Bullet · 2+1' },
+    { value: '180,0',    label: 'Blitz · 3+0' },
+    { value: '180,2',    label: 'Blitz · 3+2' },
+    { value: '300,0',    label: 'Blitz · 5+0' },
+    { value: '300,3',    label: 'Blitz · 5+3' },
+    { value: '600,0',    label: 'Rapid · 10+0' },
+    { value: '600,5',    label: 'Rapid · 10+5' },
+    { value: '900,10',   label: 'Rapid · 15+10' },
+    { value: '1800,0',   label: 'Classical · 30+0' },
+    { value: '1800,20',  label: 'Classical · 30+20' },
+    { value: 'custom',   label: 'Custom…' },
+];
+
 export function openStartGameDialog(opts = {}) {
     const {
         title = 'Start game',
@@ -99,6 +118,7 @@ export function openStartGameDialog(opts = {}) {
         defaultStrength = null,
         defaultTier = 'medium',
         confirmLabel = 'Start',
+        defaultTimePreset = '180,2',  // 3+2 blitz — sensible warm-up default
     } = opts;
 
     ensureDialogStyle();
@@ -147,6 +167,21 @@ export function openStartGameDialog(opts = {}) {
                     <span>Leela network</span>
                     <select class="sgd-leela">${leelaOptions}</select>
                 </label>
+                <label class="sgd-row">
+                    <span>Time control</span>
+                    <select class="sgd-time">${
+                        TIME_PRESETS.map(p =>
+                            `<option value="${escapeHtml(p.value)}">${escapeHtml(p.label)}</option>`
+                        ).join('')
+                    }</select>
+                </label>
+                <div class="sgd-time-custom-row" style="display:none; grid-column: 1 / -1;">
+                    <div style="display:flex; gap:0.5rem; align-items:center; padding-left: 9rem; font-size:0.85rem;">
+                        <input class="sgd-time-init" type="number" min="0" step="5" placeholder="Initial (sec)" style="width:9rem;">
+                        <span>+</span>
+                        <input class="sgd-time-inc" type="number" min="0" step="1" placeholder="Increment (sec)" style="width:9rem;">
+                    </div>
+                </div>
                 <div class="sgd-actions">
                     <button type="button" class="sgd-cancel">Cancel</button>
                     <button type="button" class="sgd-start">${escapeHtml(confirmLabel)}</button>
@@ -191,6 +226,19 @@ export function openStartGameDialog(opts = {}) {
         updateEngineUI();
         $engine.addEventListener('change', updateEngineUI);
 
+        const $time = overlay.querySelector('.sgd-time');
+        const $timeCustomRow = overlay.querySelector('.sgd-time-custom-row');
+        const $timeInit = overlay.querySelector('.sgd-time-init');
+        const $timeInc = overlay.querySelector('.sgd-time-inc');
+        $time.value = TIME_PRESETS.some(p => p.value === defaultTimePreset)
+            ? defaultTimePreset
+            : '180,2';
+        function updateTimeUI() {
+            $timeCustomRow.style.display = $time.value === 'custom' ? '' : 'none';
+        }
+        updateTimeUI();
+        $time.addEventListener('change', updateTimeUI);
+
         // Disable opponent options whose engine isn't installed in this
         // Mr Blunder instance (Maia/Leela are off in the lean Stockfish-only
         // Docker build until the user runs the engine-pack installer).
@@ -226,6 +274,22 @@ export function openStartGameDialog(opts = {}) {
                 // stockfish: empty value = full strength = leave opponent_strength unset
                 const v = $stockfish.value;
                 if (v) out.opponent_strength = parseInt(v, 10);
+            }
+            // Time control: serialise "initial,increment" presets or
+            // pull from the custom inputs. Untimed leaves both fields
+            // unset so the backend keeps the legacy untimed code path.
+            const tv = $time.value;
+            if (tv === 'custom') {
+                const init = parseInt($timeInit.value, 10);
+                const inc = parseInt($timeInc.value, 10);
+                if (Number.isFinite(init) && init > 0) {
+                    out.time_initial_seconds = init;
+                    out.time_increment_seconds = Number.isFinite(inc) && inc >= 0 ? inc : 0;
+                }
+            } else if (tv && tv !== 'untimed') {
+                const [initStr, incStr] = tv.split(',');
+                out.time_initial_seconds = parseInt(initStr, 10);
+                out.time_increment_seconds = parseInt(incStr, 10);
             }
             finish(out);
         }

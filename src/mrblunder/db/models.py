@@ -34,6 +34,11 @@ class Game(Base):
     opponent_type: Mapped[str] = mapped_column(Text, nullable=False)
     opponent_strength: Mapped[int | None] = mapped_column(Integer)
     time_control: Mapped[str | None] = mapped_column(Text)
+    # Fischer-increment time control. NULL initial = untimed game; when
+    # set, the move endpoint decrements the side-to-move's clock by the
+    # elapsed wall time and adds back the increment after each ply.
+    time_initial_seconds: Mapped[int | None] = mapped_column(Integer)
+    time_increment_seconds: Mapped[int | None] = mapped_column(Integer)
     eco_code: Mapped[str | None] = mapped_column(CHAR(3))
     opening_name: Mapped[str | None] = mapped_column(Text)
     # nullable while game in progress; set on termination
@@ -87,6 +92,9 @@ class Position(Base):
     # NULL only on the initial position of a game
     move_san: Mapped[str | None] = mapped_column(Text)
     move_uci: Mapped[str | None] = mapped_column(Text)
+    # Wall-clock time (milliseconds) the player spent on this move.
+    # NULL on the root position and on pre-v1.0.48 games (back-compat).
+    elapsed_ms: Mapped[int | None] = mapped_column(Integer)
 
     game: Mapped[Game] = relationship(back_populates="positions")
     evaluation: Mapped[Evaluation | None] = relationship(

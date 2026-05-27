@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import dataclass, field
 from threading import Lock
@@ -42,6 +43,21 @@ class GameSession:
     # before persistence (when there's no DB row to read from).
     pending_eval_white_cp: int | None = None
     pending_eval_white_mate: int | None = None
+
+    # Fischer-increment time control. When time_initial_seconds is None
+    # the game is untimed and the clock fields below are ignored. Otherwise
+    # both clocks start at time_initial_seconds; each ply we decrement the
+    # mover's clock by (now - last_move_at) and add back time_increment_seconds.
+    # `last_move_at` is monotonic so a wall-clock jump doesn't deduct time.
+    time_initial_seconds: int | None = None
+    time_increment_seconds: int | None = None
+    white_clock_ms: int | None = None
+    black_clock_ms: int | None = None
+    last_move_at: float | None = None  # time.monotonic() of the last clock-tick
+    # When time runs out, we record who lost on time so endgame responses
+    # can surface the right result + termination without recomputing.
+    timed_out_color: str | None = None  # "w" / "b" / None
+
     lock: Lock = field(default_factory=Lock)
 
     def close(self) -> None:
