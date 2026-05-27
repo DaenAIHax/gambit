@@ -91,6 +91,11 @@ const LS = {
     // Same role for Komodo. No "system" sentinel — Komodo is opt-in
     // (never on PATH by default), so the id is always a catalog id.
     komodoId: "mrblunder.komodo_id",
+    // Which color the user wants to play this session. Picked in the
+    // setup form before clicking Play — was previously fired on the
+    // color click, which made it impossible to fix the rest of the
+    // setup AFTER picking side.
+    side: "mrblunder.play_side",
 };
 
 
@@ -210,6 +215,7 @@ function loadInitialSetup() {
     const stockfishFull = localStorage.getItem(LS.stockfishFull) === "1";
     const stockfishId = localStorage.getItem(LS.stockfishId) || "stockfish-system";
     const komodoId = localStorage.getItem(LS.komodoId) || "";
+    const side = localStorage.getItem(LS.side) || "w";
     const timePreset = localStorage.getItem(LS_TIME) || "180,2";
     const timeCustom = localStorage.getItem(LS_TIME_CUSTOM) || "300,3";
     return {
@@ -220,6 +226,7 @@ function loadInitialSetup() {
         stockfish: stockfishFull ? "" : stockfish,
         stockfishId,
         komodoId,
+        side: ["w", "b", "random"].includes(side) ? side : "w",
         timePreset: TIME_PRESETS.some((p) => p.value === timePreset) ? timePreset : "180,2",
         timeCustom,
     };
@@ -238,6 +245,7 @@ function persistSetup(s) {
     }
     if (s.stockfishId) localStorage.setItem(LS.stockfishId, s.stockfishId);
     if (s.komodoId) localStorage.setItem(LS.komodoId, s.komodoId);
+    if (s.side) localStorage.setItem(LS.side, s.side);
     if (s.timePreset) localStorage.setItem(LS_TIME, s.timePreset);
     if (s.timeCustom) localStorage.setItem(LS_TIME_CUSTOM, s.timeCustom);
 }
@@ -1200,39 +1208,54 @@ function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, sta
             )
             : null,
 
-        // --- Play as ---
+        // --- Play as (color selector — Play button below kicks off) ---
         h("div", { class: "play-view-section" },
             h("div", { class: "muted" }, "Play as"),
             h("div", { class: "color-choice play-view-color-choice" },
                 h("button", {
                     type: "button",
-                    class: "color-btn color-white",
+                    class: "color-btn color-white"
+                        + (setup.side === "w" ? " is-active" : ""),
                     disabled: busy,
-                    onClick: () => onNewGame("w"),
+                    onClick: () => setField("side", "w"),
+                    "aria-pressed": setup.side === "w" ? "true" : "false",
                 },
                     h("span", { class: "color-swatch", "aria-hidden": "true" }, "♔"),
                     h("span", null, "White"),
                 ),
                 h("button", {
                     type: "button",
-                    class: "color-btn color-black",
+                    class: "color-btn color-black"
+                        + (setup.side === "b" ? " is-active" : ""),
                     disabled: busy,
-                    onClick: () => onNewGame("b"),
+                    onClick: () => setField("side", "b"),
+                    "aria-pressed": setup.side === "b" ? "true" : "false",
                 },
                     h("span", { class: "color-swatch", "aria-hidden": "true" }, "♚"),
                     h("span", null, "Black"),
                 ),
                 h("button", {
                     type: "button",
-                    class: "color-btn",
+                    class: "color-btn"
+                        + (setup.side === "random" ? " is-active" : ""),
                     disabled: busy,
-                    onClick: () => onNewGame("random"),
+                    onClick: () => setField("side", "random"),
                     title: "Random side",
+                    "aria-pressed": setup.side === "random" ? "true" : "false",
                 },
                     h("span", { class: "color-swatch", "aria-hidden": "true" }, "⚄"),
                     h("span", null, "Random"),
                 ),
             ),
+        ),
+
+        h("div", { class: "play-view-section" },
+            h("button", {
+                type: "button",
+                class: "play-view-start-btn",
+                disabled: busy,
+                onClick: () => onNewGame(setup.side || "w"),
+            }, busy ? "Starting…" : "▶ Play"),
         ),
 
         statusText
