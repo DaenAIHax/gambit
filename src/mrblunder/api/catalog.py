@@ -35,8 +35,13 @@ from typing import Literal
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy.orm import Session as DbSession
+
+from mrblunder.db.models import AppSetting
+
+from .games import get_db
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +95,48 @@ def _load_catalog() -> dict:
 
 def _is_installed(engine_id: str) -> bool:
     return (_engines_dir() / engine_id).exists()
+
+
+# --- Active engine preferences -------------------------------------------
+#
+# Single row in app_settings with key='active_engine_binaries'.
+# Value is a {kind -> engine_id} dict, e.g.
+#     {"stockfish": "stockfish-18-linux-x86-64-bmi2"}
+# Resolvers (engines/stockfish.py …) read this to pick the user's chosen
+# binary instead of falling back to system PATH. Dict shape keeps Maia /
+# Lc0 expansion to one extra key.
+
+ACTIVE_ENGINES_KEY = "active_engine_binaries"
+
+
+def _engine_kind_from_id(engine_id: str) -> str | None:
+    """Map a catalog id to the resolver kind. The id prefix is the
+    convention used throughout the catalog (stockfish-*, maia-*, lc0-*).
+    """
+    if engine_id.startswith("stockfish-"):
+        return "stockfish"
+    if engine_id.startswith("maia-"):
+        return "maia"
+    if engine_id.startswith("lc0-") or engine_id.startswith("leela-"):
+        return "leela"
+    return None
+
+
+def _load_active_engines(db: DbSession) -> dict[str, str]:
+    row = db.get(AppSetting, ACTIVE_ENGINES_KEY)
+    if row is None:
+        return {}
+    return dict(row.value or {})
+
+
+def _save_active_engines(db: DbSession, value: dict[str, str]) -> None:
+    row = db.get(AppSetting, ACTIVE_ENGINES_KEY)
+    if row is None:
+        row = AppSetting(key=ACTIVE_ENGINES_KEY, value=value)
+        db.add(row)
+    else:
+        row.value = value
+    db.commit()
 
 
 # --- Progress tracking ---------------------------------------------------
@@ -264,6 +311,7 @@ class EngineEntry(BaseModel):
     notes: str | None = None
     sha256: str | None = None
     installed: bool
+    active: bool = False
 
 
 class EngineCatalogResponse(BaseModel):
@@ -293,10 +341,16 @@ class DownloadStatusResponse(BaseModel):
 # --- Endpoints -----------------------------------------------------------
 
 @router.get("/engines", response_model=EngineCatalogResponse)
-def list_engines():
+def list_engines(db: DbSession = Depends(get_db)):
     cat = _load_catalog()
+    active = _load_active_engines(db)
     out: list[EngineEntry] = []
     for raw in cat.get("engines", []):
+        kind_resolver = _engine_kind_from_id(raw["id"])
+        is_active = (
+            kind_resolver is not None
+            and active.get(kind_resolver) == raw["id"]
+        )
         out.append(
             EngineEntry(
                 id=raw["id"],
@@ -314,6 +368,7 @@ def list_engines():
                 notes=raw.get("notes"),
                 sha256=raw.get("sha256"),
                 installed=_is_installed(raw["id"]),
+                active=is_active,
             )
         )
     return EngineCatalogResponse(
@@ -363,12 +418,59 @@ def download_status(task_id: str):
 
 
 @router.delete("/engines/{engine_id}")
-def uninstall(engine_id: str):
+def uninstall(engine_id: str, db: DbSession = Depends(get_db)):
     target = _engines_dir() / engine_id
     if not target.exists():
         raise HTTPException(404, "engine is not installed")
     shutil.rmtree(target)
+    # If we just removed the currently-active engine for its kind, clear
+    # the preference so resolvers fall back to system PATH instead of
+    # pointing at a deleted binary.
+    kind = _engine_kind_from_id(engine_id)
+    if kind is not None:
+        active = _load_active_engines(db)
+        if active.get(kind) == engine_id:
+            active.pop(kind, None)
+            _save_active_engines(db, active)
     return {"ok": True, "engine_id": engine_id}
+
+
+class ActivateResponse(BaseModel):
+    ok: bool
+    engine_id: str
+    kind: str
+    active: dict[str, str]
+
+
+@router.post("/engines/{engine_id}/activate", response_model=ActivateResponse)
+def activate_engine(engine_id: str, db: DbSession = Depends(get_db)):
+    """Mark a downloaded engine as the preferred binary for its kind.
+
+    Resolvers (engines/stockfish.py, …) read this on every engine spawn,
+    so the next game/analysis picks it up without a server restart.
+    """
+    cat = _load_catalog()
+    entry = next((e for e in cat.get("engines", []) if e["id"] == engine_id), None)
+    if entry is None:
+        raise HTTPException(404, f"unknown engine id: {engine_id}")
+    if not _is_installed(engine_id):
+        raise HTTPException(400, "engine is not installed; download it first")
+    kind = _engine_kind_from_id(engine_id)
+    if kind is None:
+        raise HTTPException(
+            400, f"cannot infer resolver kind from id '{engine_id}'"
+        )
+    active = _load_active_engines(db)
+    active[kind] = engine_id
+    _save_active_engines(db, active)
+    return ActivateResponse(ok=True, engine_id=engine_id, kind=kind, active=active)
+
+
+@router.get("/engines/active", response_model=dict[str, str])
+def get_active_engines(db: DbSession = Depends(get_db)):
+    """Current {kind -> engine_id} preference map. Empty dict if nothing
+    has been activated yet."""
+    return _load_active_engines(db)
 
 
 # --- Installed engines (for the Play view dropdown) ----------------------
@@ -410,7 +512,7 @@ def _maia_rating_from_id(engine_id: str) -> int | None:
 
 
 @router.get("/engines/installed", response_model=PlayableEnginesResponse)
-def list_playable_engines():
+def list_playable_engines(db: DbSession = Depends(get_db)):
     """What the Play view shows in its opponent dropdown.
 
     Combines the always-present Stockfish with whatever the user has
@@ -418,6 +520,7 @@ def list_playable_engines():
     configuration, not per file."""
     catalog = _load_catalog()
     engines_dir = _engines_dir()
+    active = _load_active_engines(db)
 
     out: list[PlayableEngine] = []
 
@@ -437,6 +540,11 @@ def list_playable_engines():
         return PlayableEnginesResponse(engines=out)
 
     # Downloaded Stockfish binaries — one entry each, distinguished by id.
+    # Build label as "Stockfish 18 (linux, bmi2)" so two builds of the
+    # same version on the same OS don't collapse into identical rows.
+    # The currently-active binary picks up an "(active)" suffix so the
+    # user can tell at a glance which one the backend defaults to.
+    active_stockfish = active.get("stockfish")
     for entry in catalog.get("engines", []):
         if entry["kind"] != "engine":
             continue
@@ -444,9 +552,13 @@ def list_playable_engines():
             continue
         if not (engines_dir / entry["id"]).exists():
             continue
+        parts = [p for p in (entry.get("os"), entry.get("cpu_feature")) if p]
+        label = f"{entry['name']} ({', '.join(parts)})" if parts else entry["name"]
+        if entry["id"] == active_stockfish:
+            label += " · active"
         out.append(PlayableEngine(
             id=entry["id"],
-            name=f"{entry['name']} ({entry.get('os','')})",
+            name=label,
             kind="stockfish",
             strength=1500,
             leela_tier=None,

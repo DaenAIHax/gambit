@@ -990,6 +990,11 @@
     border-color: rgba(var(--accent-rgb), 0.55);
     background: rgba(var(--accent-rgb), 0.10);
 }
+.engines-view-badge-active {
+    color: #e6f0d8;
+    border-color: rgba(140, 200, 90, 0.65);
+    background: rgba(140, 200, 90, 0.18);
+}
 
 .engines-view-desc {
     font-size: 0.82rem;
@@ -1030,7 +1035,8 @@
 }
 
 .engines-view-download,
-.engines-view-uninstall {
+.engines-view-uninstall,
+.engines-view-activate {
     font: inherit;
     cursor: pointer;
     padding: 0.45rem 0.9rem;
@@ -1056,6 +1062,14 @@
 .engines-view-uninstall:hover {
     color: var(--fg);
     border-color: var(--muted);
+}
+.engines-view-activate {
+    color: var(--accent);
+    border-color: rgba(var(--accent-rgb), 0.45);
+}
+.engines-view-activate:hover {
+    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.18), rgba(var(--accent-rgb), 0.05));
+    border-color: rgba(var(--accent-rgb), 0.7);
 }
 
 .engines-view-progress-wrap {

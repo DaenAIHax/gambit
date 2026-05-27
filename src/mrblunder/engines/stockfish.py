@@ -29,6 +29,42 @@ def _engines_install_dir() -> Path:
     return Path(xdg).expanduser() / "mrblunder" / "engines"
 
 
+def _binary_in_engine_dir(engine_id: str) -> str | None:
+    """Find an executable named stockfish* inside a single engine dir."""
+    engine_dir = _engines_install_dir() / engine_id
+    if not engine_dir.is_dir():
+        return None
+    for candidate in engine_dir.rglob("stockfish*"):
+        if not candidate.is_file():
+            continue
+        name = candidate.name.lower()
+        if name.endswith((".txt", ".md", ".sh", ".py", ".cff", ".yml", ".cpp", ".h")):
+            continue
+        if os.access(candidate, os.X_OK) or name.endswith(".exe"):
+            return str(candidate)
+    return None
+
+
+def _get_active_stockfish_id() -> str | None:
+    """Read the user's preferred stockfish engine id from app_settings.
+
+    Lazy DB import — at import-time the API layer isn't wired yet and the
+    DB session factory may not exist. Catching any exception is intentional:
+    if the DB is unreachable, the schema is missing, or there's no
+    preference saved, we silently fall through to the legacy resolver
+    so the app keeps working."""
+    try:
+        from mrblunder.db.models import AppSetting
+        from mrblunder.db.session import SessionLocal
+        with SessionLocal() as db:
+            row = db.get(AppSetting, "active_engine_binaries")
+            if row is None or not row.value:
+                return None
+            return (row.value or {}).get("stockfish")
+    except Exception:
+        return None
+
+
 def _find_downloaded_stockfish() -> str | None:
     """Return the path of a Stockfish binary inside the user's downloaded
     engines dir, or None if nothing is installed.
@@ -45,15 +81,9 @@ def _find_downloaded_stockfish() -> str | None:
     for engine_dir in sorted(root.iterdir(), reverse=True):
         if not engine_dir.is_dir() or not engine_dir.name.startswith("stockfish-"):
             continue
-        for candidate in engine_dir.rglob("stockfish*"):
-            if not candidate.is_file():
-                continue
-            # Skip docs, scripts, source — must be the binary.
-            name = candidate.name.lower()
-            if name.endswith((".txt", ".md", ".sh", ".py", ".cff", ".yml", ".cpp", ".h")):
-                continue
-            if os.access(candidate, os.X_OK) or name.endswith(".exe"):
-                return str(candidate)
+        found = _binary_in_engine_dir(engine_dir.name)
+        if found:
+            return found
     return None
 
 
@@ -63,15 +93,24 @@ def default_stockfish_path() -> str:
 
     Order:
       1. STOCKFISH_PATH env override
-      2. Newest binary in the catalog's engines dir (downloaded via the
+      2. User-activated binary (preference saved in app_settings via
+         POST /api/catalog/engines/{id}/activate)
+      3. Newest binary in the catalog's engines dir (downloaded via the
          in-app download manager)
-      3. `stockfish` on the system PATH (nix devshell, system pkg, …)
-      4. literal 'stockfish' — lets python-chess raise its own
+      4. `stockfish` on the system PATH (nix devshell, system pkg, …)
+      5. literal 'stockfish' — lets python-chess raise its own
          FileNotFoundError with a helpful message.
     """
     explicit = os.environ.get("STOCKFISH_PATH")
     if explicit:
         return explicit
+    active_id = _get_active_stockfish_id()
+    if active_id:
+        preferred = _binary_in_engine_dir(active_id)
+        if preferred:
+            return preferred
+        # Fall through if the user activated something that's no longer
+        # on disk (manually deleted, dir corrupted, …).
     downloaded = _find_downloaded_stockfish()
     if downloaded:
         return downloaded

@@ -11,6 +11,7 @@
 //   GET    /api/catalog/engines/download/{task_id} -> { status, downloaded_bytes,
 //                                                       total_bytes, progress_pct, error }
 //   DELETE /api/catalog/engines/{id}               -> { ok: true }
+//   POST   /api/catalog/engines/{id}/activate      -> { ok, engine_id, kind, active }
 
 import { h, Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -76,6 +77,30 @@ function matchesSearch(engine, q) {
     return (engine.name || "").toLowerCase().includes(needle)
         || (engine.description || "").toLowerCase().includes(needle)
         || (engine.id || "").toLowerCase().includes(needle);
+}
+
+// Mirror of backend `_engine_kind_from_id` — both must agree, since the
+// preference map is keyed by resolver kind, not catalog kind.
+function resolverKindFromId(id) {
+    if (!id) return null;
+    if (id.startsWith("stockfish-")) return "stockfish";
+    if (id.startsWith("maia-")) return "maia";
+    if (id.startsWith("lc0-") || id.startsWith("leela-")) return "leela";
+    return null;
+}
+
+function sameResolverKind(a, b) {
+    const ka = resolverKindFromId(a);
+    const kb = resolverKindFromId(b);
+    return ka != null && ka === kb;
+}
+
+// Activate UI currently only wires Stockfish — Maia/Lc0 resolvers don't
+// read the preference yet. Showing the button for engines we don't honor
+// would silently mislead the user.
+function canActivate(engine) {
+    if (!engine || !engine.installed) return false;
+    return resolverKindFromId(engine.id) === "stockfish";
 }
 
 // ---------------------------------------------------------------------------
@@ -252,14 +277,42 @@ export function EnginesView({ tab }) { // eslint-disable-line no-unused-vars
             );
             if (!res.ok) throw new Error(await res.text());
             if (!aliveRef.current) return;
+            // Removed engine can't stay "active"; clear locally too.
             setEngines((list) => list.map((e) => (
-                e.id === engine.id ? { ...e, installed: false } : e
+                e.id === engine.id ? { ...e, installed: false, active: false } : e
             )));
             clearTask(engine.id);
             setStatus(`Uninstalled ${engine.name}.`);
         } catch (err) {
             if (!aliveRef.current) return;
             setStatus(`Uninstall failed: ${err.message}`);
+        }
+    }
+
+    async function activate(engine) {
+        if (!engine || !engine.id || !engine.installed) return;
+        setStatus(`Activating ${engine.name}…`);
+        try {
+            const res = await fetch(
+                `/api/catalog/engines/${encodeURIComponent(engine.id)}/activate`,
+                { method: "POST" },
+            );
+            if (!res.ok) throw new Error(await res.text());
+            const payload = await res.json();
+            if (!aliveRef.current) return;
+            // Flip `active` on the chosen row; flip off any other row of the
+            // same resolver kind (stockfish-* etc.) so the badge moves.
+            setEngines((list) => list.map((e) => {
+                if (e.id === engine.id) return { ...e, active: true };
+                if (sameResolverKind(e.id, engine.id) && e.active) {
+                    return { ...e, active: false };
+                }
+                return e;
+            }));
+            setStatus(`Activated ${engine.name} as preferred ${payload.kind}.`);
+        } catch (err) {
+            if (!aliveRef.current) return;
+            setStatus(`Activate failed: ${err.message || err}`);
         }
     }
 
@@ -310,6 +363,7 @@ export function EnginesView({ tab }) { // eslint-disable-line no-unused-vars
             tasks,
             onDownload: startDownload,
             onUninstall: uninstall,
+            onActivate: activate,
             totalShown: filtered.length,
             totalAll: engines.length,
         }),
@@ -393,7 +447,7 @@ function FiltersCard(props) {
 function AvailableCard(props) {
     const {
         grouped, loading, loadError, tasks,
-        onDownload, onUninstall, totalShown, totalAll,
+        onDownload, onUninstall, onActivate, totalShown, totalAll,
     } = props;
 
     const meta = loading
@@ -427,12 +481,13 @@ function AvailableCard(props) {
                             tasks,
                             onDownload,
                             onUninstall,
+                            onActivate,
                         })),
                     ),
     );
 }
 
-function EngineGroup({ label, rows, tasks, onDownload, onUninstall }) {
+function EngineGroup({ label, rows, tasks, onDownload, onUninstall, onActivate }) {
     return h("div", { class: "engines-view-group" },
         h("div", { class: "engines-view-group-label muted" }, label),
         rows.map((e) => h(EngineRow, {
@@ -441,12 +496,13 @@ function EngineGroup({ label, rows, tasks, onDownload, onUninstall }) {
             task: tasks[e.id] || null,
             onDownload,
             onUninstall,
+            onActivate,
         })),
     );
 }
 
-function EngineRow({ engine, task, onDownload, onUninstall }) {
-    const active = task && ACTIVE_STATUSES.has(task.status);
+function EngineRow({ engine, task, onDownload, onUninstall, onActivate }) {
+    const busy = task && ACTIVE_STATUSES.has(task.status);
     const failed = task && task.status === "failed";
 
     return h("div", { class: "engines-view-row" },
@@ -462,9 +518,11 @@ function EngineRow({ engine, task, onDownload, onUninstall }) {
                 engine.license
                     ? h("span", { class: "engines-view-badge" }, engine.license)
                     : null,
-                engine.installed && !active
-                    ? h("span", { class: "engines-view-badge engines-view-badge-installed" }, "Installed")
-                    : null,
+                engine.active
+                    ? h("span", { class: "engines-view-badge engines-view-badge-active" }, "Active")
+                    : (engine.installed && !busy)
+                        ? h("span", { class: "engines-view-badge engines-view-badge-installed" }, "Installed")
+                        : null,
             ),
             engine.description
                 ? h("div", { class: "engines-view-desc muted" }, engine.description)
@@ -488,13 +546,13 @@ function EngineRow({ engine, task, onDownload, onUninstall }) {
             ),
         ),
         h("div", { class: "engines-view-row-action" },
-            renderAction({ engine, task, active, failed, onDownload, onUninstall }),
+            renderAction({ engine, task, busy, failed, onDownload, onUninstall, onActivate }),
         ),
     );
 }
 
-function renderAction({ engine, task, active, failed, onDownload, onUninstall }) {
-    if (active) {
+function renderAction({ engine, task, busy, failed, onDownload, onUninstall, onActivate }) {
+    if (busy) {
         const pct = Math.max(0, Math.min(100, task.progressPct ?? 0));
         const label = fmtStatusLabel(task.status);
         const ratio = task.total
@@ -513,11 +571,21 @@ function renderAction({ engine, task, active, failed, onDownload, onUninstall })
         );
     }
     if (engine.installed) {
-        return h("button", {
-            type: "button",
-            class: "engines-view-uninstall",
-            onClick: () => onUninstall(engine),
-        }, "Uninstall");
+        const showActivate = canActivate(engine) && !engine.active;
+        return h("div", { class: "engines-view-action-stack" },
+            showActivate
+                ? h("button", {
+                    type: "button",
+                    class: "engines-view-activate",
+                    onClick: () => onActivate(engine),
+                }, "Activate")
+                : null,
+            h("button", {
+                type: "button",
+                class: "engines-view-uninstall",
+                onClick: () => onUninstall(engine),
+            }, "Uninstall"),
+        );
     }
     return h("div", { class: "engines-view-action-stack" },
         h("button", {
