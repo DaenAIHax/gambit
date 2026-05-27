@@ -243,12 +243,17 @@ export function GamesView({ tab }) {
         window.location.href = `/api/collections/${c.id}/export.pgn`;
     }
 
-    async function importCollectionPgn(c, file) {
+    async function importCollectionPgn(c, file, kind = "study") {
+        // `kind` controls how the new games are tagged. The default is
+        // "study" because the typical multi-PGN dump (master games, GM
+        // databases) is study material; "played" is used when the user
+        // is importing their own historical games — those should count
+        // toward personal stats and Elo aggregation.
         const form = new FormData();
         form.append("file", file);
         try {
             const res = await fetch(
-                `/api/collections/${c.id}/import?kind=study`,
+                `/api/collections/${c.id}/import?kind=${encodeURIComponent(kind)}`,
                 { method: "POST", body: form },
             );
             if (!res.ok) {
@@ -689,10 +694,41 @@ function CollectionItem({
     onToggleCollapsed, onExport, onImport, onMoveGame,
 }) {
     const fileInputRef = useRef(null);
+    // Tracks the kind the user picked in the import popover — must be
+    // set before the file picker opens so the change handler can read
+    // it at file-selected time. Ref instead of state because the popover
+    // closes before onChange fires and a stale closure would otherwise
+    // win.
+    const pendingKindRef = useRef("study");
     const [renameDraft, setRenameDraft] = useState(c.name);
     const [dragOver, setDragOver] = useState(false);
+    const [importMenuOpen, setImportMenuOpen] = useState(false);
 
     useEffect(() => { setRenameDraft(c.name); }, [c.name, editing]);
+
+    // Close the import popover on outside click / Escape so it feels
+    // like a native menu instead of a sticky pill.
+    useEffect(() => {
+        if (!importMenuOpen) return;
+        function onDocClick() { setImportMenuOpen(false); }
+        function onKey(e) { if (e.key === "Escape") setImportMenuOpen(false); }
+        document.addEventListener("click", onDocClick);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("click", onDocClick);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [importMenuOpen]);
+
+    function pickImportKind(kind) {
+        pendingKindRef.current = kind;
+        setImportMenuOpen(false);
+        // Defer to next tick so the menu's outside-click handler doesn't
+        // re-fire on the synthetic click bubbling from this option.
+        setTimeout(() => {
+            fileInputRef.current && fileInputRef.current.click();
+        }, 0);
+    }
 
     function submitRename(e) {
         e.preventDefault();
@@ -743,7 +779,7 @@ function CollectionItem({
             style: { display: "none" },
             onChange: (e) => {
                 const f = e.target.files && e.target.files[0];
-                if (f) onImport(f);
+                if (f) onImport(f, pendingKindRef.current);
                 e.target.value = "";
             },
         }),
@@ -784,15 +820,43 @@ function CollectionItem({
                         : null,
                 ),
                 h("div", { class: "collection-actions" },
-                    h("button", {
-                        type: "button",
-                        class: "collection-action",
-                        title: "Import PGN into this folder",
-                        onClick: (e) => {
-                            e.stopPropagation();
-                            fileInputRef.current && fileInputRef.current.click();
-                        },
-                    }, "⤒"),
+                    h("div", { class: "collection-import-wrap" },
+                        h("button", {
+                            type: "button",
+                            class: "collection-action",
+                            title: "Import PGN into this folder",
+                            "aria-haspopup": "menu",
+                            "aria-expanded": importMenuOpen ? "true" : "false",
+                            onClick: (e) => {
+                                e.stopPropagation();
+                                setImportMenuOpen((v) => !v);
+                            },
+                        }, "⤒"),
+                        importMenuOpen
+                            ? h("div", {
+                                class: "collection-import-menu",
+                                role: "menu",
+                                onClick: (e) => e.stopPropagation(),
+                            },
+                                h("div", { class: "collection-import-menu-hint muted" },
+                                    "Import as:"),
+                                h("button", {
+                                    type: "button",
+                                    class: "collection-import-menu-item",
+                                    role: "menuitem",
+                                    onClick: () => pickImportKind("played"),
+                                    title: "Counts toward personal stats / Elo",
+                                }, "🧑 Mine (played)"),
+                                h("button", {
+                                    type: "button",
+                                    class: "collection-import-menu-item",
+                                    role: "menuitem",
+                                    onClick: () => pickImportKind("study"),
+                                    title: "Master games / GM database — excluded from personal stats",
+                                }, "📚 Study"),
+                            )
+                            : null,
+                    ),
                     h("button", {
                         type: "button",
                         class: "collection-action",
