@@ -141,12 +141,16 @@ async def main():
             req_multi_stockfish))
         print_row(results[-1])
 
-        # NB: the "Heavy NN engines" scenario (maia+leela:big concurrent)
-        # is intentionally NOT run here. It exposed an unbounded engine
-        # pool — every request spawns fresh lc0 processes (~1.4GB each),
-        # so concurrency≥2 piles up tens of GB in seconds and the OS
-        # starts swap-thrashing. Re-enable once the backend grows a
-        # proper engine pool / queue.
+        # The "heavy NN engines" scenario used to be off-limits because
+        # every request spawned fresh lc0 processes (~1.4GB each); now
+        # that `engines/pool.py` keeps one subprocess alive per engine
+        # identity, we can hammer it. First request still pays the boot
+        # cost (~1-3s for leela:big cold), subsequent should be fast.
+        print("\n== Heavy NN engines (maia + leela:big) ==")
+        results.append(await run_concurrent(
+            client, "POST /multi-engine [maia,leela:big]", 6, 2,
+            req_multi_heavy))
+        print_row(results[-1])
 
         print("\n== Mixed: /api/games under Stockfish-only multi-engine load ==")
         bg_task = asyncio.create_task(run_concurrent(
@@ -159,6 +163,18 @@ async def main():
         print_row(fg)
         print_row(bg)
         results.extend([fg, bg])
+
+        print("\n== Mixed: /api/games under heavy NN load ==")
+        bg_heavy = asyncio.create_task(run_concurrent(
+            client, "BG /multi-engine [maia,leela:big]", 4, 2,
+            req_multi_heavy))
+        await asyncio.sleep(0.3)
+        fg_heavy = await run_concurrent(
+            client, "FG /api/games (during heavy)", 30, 6, req_games)
+        bg_heavy_res = await bg_heavy
+        print_row(fg_heavy)
+        print_row(bg_heavy_res)
+        results.extend([fg_heavy, bg_heavy_res])
 
     print("\nDone.")
     bad = [s for s in results

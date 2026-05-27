@@ -153,7 +153,7 @@ def _is_duplicate(db: DbSession, lichess_id: str | None) -> bool:
         return False
     return (
         db.query(Game.id)
-        .filter(Game.extra["lichess_id"].astext == lichess_id)
+        .filter(Game.extra["lichess_id"].as_string() == lichess_id)
         .first()
         is not None
     )

@@ -1,8 +1,27 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
-from pydantic import BaseModel
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy.orm import Session as DbSession
+
+# Platform username constraints. Chess.com allows 3-25 chars alphanumeric
+# + underscore/hyphen; Lichess allows 2-29 chars same alphabet. Anything
+# else means user-error (typo) or malicious shaping (path-segment
+# injection into the outbound API call) — reject at the API boundary.
+#
+# Two surfaces: Pydantic body models (StringConstraints), and FastAPI
+# query params (Query(pattern=…)). StringConstraints in Annotated only
+# fires for BaseModel fields, not for query params — keep both forms.
+CHESSCOM_USERNAME_RE = r"^[A-Za-z0-9_-]{3,25}$"
+LICHESS_USERNAME_RE = r"^[A-Za-z0-9_-]{2,29}$"
+ChesscomUsername = Annotated[
+    str, StringConstraints(pattern=CHESSCOM_USERNAME_RE)
+]
+LichessUsername = Annotated[
+    str, StringConstraints(pattern=LICHESS_USERNAME_RE)
+]
 
 from datetime import datetime, timezone
 
@@ -17,8 +36,11 @@ from mrblunder.ingest import (
     BaselineProgress,
     IngestProgress,
     build_elo_baseline,
+    ingest_chesscom_selected,
     ingest_chesscom_user,
     ingest_lichess_user,
+    list_chesscom_archive_months,
+    list_chesscom_month,
 )
 from mrblunder.ingest.pgn_import import import_pgn_payload
 
@@ -54,7 +76,7 @@ _baseline_progress: BaselineProgress | None = None
 
 
 class ChesscomIngestRequest(BaseModel):
-    username: str
+    username: ChesscomUsername
 
 
 class IngestStatusResponse(BaseModel):
@@ -114,15 +136,86 @@ def trigger_chesscom_ingest(
 
 
 @router.get("/chesscom/status", response_model=IngestStatusResponse)
-def chesscom_status(username: str):
+def chesscom_status(username: str = Query(..., pattern=CHESSCOM_USERNAME_RE)):
     p = _progress.get(("chesscom", username))
     if p is None:
         raise HTTPException(404, "no ingest started for this username")
     return _to_response(p)
 
 
+@router.get("/chesscom/archives")
+def chesscom_archive_months(username: str = Query(..., pattern=CHESSCOM_USERNAME_RE)):
+    """List available monthly archives for the user, newest first.
+    Powers the month dropdown in the browse-and-select UI."""
+    try:
+        months = list_chesscom_archive_months(username)
+    except Exception as exc:
+        raise HTTPException(502, f"chess.com archives lookup failed: {exc}")
+    return {
+        "username": username,
+        "months": [{"year": y, "month": m} for (y, m) in months],
+    }
+
+
+@router.get("/chesscom/preview")
+def chesscom_preview(
+    username: str = Query(..., pattern=CHESSCOM_USERNAME_RE),
+    year: int = Query(...),
+    month: int = Query(..., ge=1, le=12),
+):
+    """Fetch one month's metadata (no DB writes). The frontend then lets
+    the user tick which games to import."""
+    try:
+        games = list_chesscom_month(username, year, month)
+    except Exception as exc:
+        raise HTTPException(502, f"chess.com preview failed: {exc}")
+    return {
+        "username": username,
+        "year": year,
+        "month": month,
+        "games": games,
+    }
+
+
+class ChesscomSelectedRequest(BaseModel):
+    username: ChesscomUsername
+    year: int
+    month: int
+    urls: list[str]
+
+
+@router.post("/chesscom/import-selected")
+def trigger_chesscom_import_selected(
+    req: ChesscomSelectedRequest,
+    background_tasks: BackgroundTasks,
+):
+    """Import only the chess.com game URLs explicitly chosen by the user."""
+    key = ("chesscom", req.username)
+    existing = _progress.get(key)
+    if existing is not None and existing.status == "running":
+        raise HTTPException(409, "ingest already running for this user")
+
+    progress = IngestProgress(username=req.username)
+    _progress[key] = progress
+
+    def _run() -> None:
+        ingest_chesscom_selected(
+            req.username, req.year, req.month, req.urls, progress
+        )
+        if progress.status == "completed":
+            _stamp_last_synced("chesscom")
+
+    background_tasks.add_task(_run)
+    return {
+        "status": "started",
+        "username": req.username,
+        "provider": "chesscom",
+        "requested": len(req.urls),
+    }
+
+
 class LichessIngestRequest(BaseModel):
-    username: str
+    username: LichessUsername
     # Lichess streams in reverse chronological order; capping max_games lets
     # quick "import recent games" runs finish in seconds instead of minutes.
     max_games: int | None = None
@@ -172,7 +265,7 @@ def trigger_lichess_ingest(
 
 
 @router.get("/lichess/status", response_model=IngestStatusResponse)
-def lichess_status(username: str):
+def lichess_status(username: str = Query(..., pattern=LICHESS_USERNAME_RE)):
     p = _progress.get(("lichess", username))
     if p is None:
         raise HTTPException(404, "no ingest started for this username")

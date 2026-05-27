@@ -173,6 +173,15 @@ function accuracyPct(mean) {
     return Math.max(0, Math.min(100, 100 - mean * 0.2));
 }
 
+const STANDARD_START_FEN =
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+function fenAtPly(game, ply) {
+    if (ply === 0) return game.starting_fen || STANDARD_START_FEN;
+    const m = game.moves[ply - 1];
+    return m ? m.fen_after : null;
+}
+
 // Mirror of backend `_engine_label` for the loading state, when we
 // haven't yet received a result and so can't read result.label.
 function defaultEngineLabel(engineId) {
@@ -226,6 +235,19 @@ export function ReviewView({ tab }) {
     const liveEnginesRef = useRef(new Map());
     const enginesTokenRef = useRef(0);
     const [enginesVersion, setEnginesVersion] = useState(0);
+
+    // FEN of the position currently on the board (mainline or branch).
+    // Used as the cache key for live engine results so a branch and its
+    // mainline ply don't share a bucket.
+    const currentFen = useMemo(() => {
+        if (!game) return null;
+        if (branchState) {
+            const p = branchState.position;
+            if (p === 0) return branchState.baseFen;
+            return branchState.plies[p - 1].fen;
+        }
+        return fenAtPly(game, currentPly);
+    }, [game, currentPly, branchState]);
 
     // Capability snapshot — drives which engines populate the stack.
     // Fetched once on mount; refetching on focus would be overkill since
@@ -363,6 +385,7 @@ export function ReviewView({ tab }) {
     const availableEngineIds = useMemo(() => {
         if (!enginesStatus) return [];
         const ids = [];
+        if (enginesStatus.komodo) ids.push("komodo");
         const maiaRatings = enginesStatus.maia_ratings || [];
         if (enginesStatus.maia && maiaRatings.length) {
             ids.push(`maia:${Math.max(...maiaRatings)}`);
@@ -400,18 +423,16 @@ export function ReviewView({ tab }) {
     //     moves on, so the backend workers stop iterating and free the
     //     engine lock for the next ply.
     useEffect(() => {
-        if (!game || currentPly === 0 || branchState) return;
+        if (!game || !currentFen) return;
         if (!dynamicEngineIds.length) return;
-        const m = game.moves[currentPly - 1];
-        if (!m) return;
+        const fen = currentFen;
 
-        const cached = liveEnginesRef.current.get(currentPly) || new Map();
+        const cached = liveEnginesRef.current.get(fen) || new Map();
         const missing = dynamicEngineIds.filter((id) => !cached.has(id));
         if (!missing.length) return;
 
-        const myPly = currentPly;
+        const myFen = fen;
         const myToken = ++enginesTokenRef.current;
-        const fen = m.fen_after;
         const controller = new AbortController();
 
         function sanForUci(uci) {
@@ -430,7 +451,7 @@ export function ReviewView({ tab }) {
         function applyEvent(ev) {
             if (!ev || !ev.engine) return;
             if (myToken !== enginesTokenRef.current) return;
-            const bucket = liveEnginesRef.current.get(myPly) || new Map();
+            const bucket = liveEnginesRef.current.get(myFen) || new Map();
             const prev = bucket.get(ev.engine) || {};
             if (ev.type === "error") {
                 bucket.set(ev.engine, {
@@ -454,8 +475,8 @@ export function ReviewView({ tab }) {
                     available: true,
                 });
             }
-            liveEnginesRef.current.set(myPly, bucket);
-            if (myPly === currentPly) setEnginesVersion((v) => v + 1);
+            liveEnginesRef.current.set(myFen, bucket);
+            if (myFen === currentFen) setEnginesVersion((v) => v + 1);
         }
 
         const timer = setTimeout(() => {
@@ -519,21 +540,27 @@ export function ReviewView({ tab }) {
     // --- Live position analysis (when saved multipv is missing) ----------
 
     useEffect(() => {
-        if (!game || currentPly === 0 || branchState) return;
+        if (!game || !currentFen) return;
         // Skip the Stockfish ladder entirely when the user has turned
         // Stockfish off in the analysis stack.
         if (!activeEngines.has("stockfish")) return;
-        const m = game.moves[currentPly - 1];
-        if (!m) return;
-        // Saved analysis present? skip — the detail pane will use it.
-        if (m.multipv_before && m.multipv_before.length) return;
-        if (m.multipv && m.multipv.length) return;
-        const cached = liveAnalysisRef.current.get(currentPly);
+        // In a branch there is no per-move saved data; in mainline, skip
+        // the ladder only when saved multipv already has the full 3 lines.
+        // The persisted eval is single-line (best_move_uci only), so without
+        // this check the live ladder would never fire on mainline plies and
+        // the user would see the saved 1-line forever (no "Deep" depth-24
+        // refinement, no top-3 alternatives).
+        const m = !branchState && currentPly > 0
+            ? game.moves[currentPly - 1] : null;
+        const MULTIPV_TARGET = 3;
+        if (m && m.multipv_before && m.multipv_before.length >= MULTIPV_TARGET) return;
+        if (m && m.multipv && m.multipv.length >= MULTIPV_TARGET) return;
+        const cached = liveAnalysisRef.current.get(currentFen);
         if (cached && cached.isFinal) return;
+        const fen = currentFen;
 
-        const myPly = currentPly;
+        const myFen = fen;
         const myToken = ++liveTokenRef.current;
-        const fen = m.fen_after;
         const controller = new AbortController();
         (async () => {
             for (let i = 0; i < LIVE_STAGES.length; i++) {
@@ -551,12 +578,12 @@ export function ReviewView({ tab }) {
                     if (!res.ok) return;
                     if (myToken !== liveTokenRef.current) return;
                     const data = await res.json();
-                    liveAnalysisRef.current.set(myPly, {
+                    liveAnalysisRef.current.set(myFen, {
                         ...data,
                         stage: stage.label,
                         isFinal: i === LIVE_STAGES.length - 1,
                     });
-                    if (myPly === currentPly) {
+                    if (myFen === currentFen) {
                         setLiveAnalysisVersion(v => v + 1);
                     }
                 } catch (_) {
@@ -992,7 +1019,7 @@ export function ReviewView({ tab }) {
                 onBranchExit: exitBranch,
             }),
             h(DetailPane, {
-                game, currentPly, branchState, orientation,
+                game, currentPly, currentFen, branchState, orientation,
                 liveAnalysis: liveAnalysisRef.current,
                 liveAnalysisVersion,
                 liveEngines: liveEnginesRef.current,
@@ -1061,12 +1088,6 @@ function MovesPane({
     onOpenAnnotation, onDeleteVariation, analyzeStatus,
     onSaveLineToRep,
 }) {
-    const userMoves = game.moves.filter(m => m.by_user);
-    const stats = classificationCounts(userMoves);
-    const summary = `${game.moves.length} moves · you: ${stats.best} best · `
-        + `${stats.inaccuracy} inacc · ${stats.mistake} mistake · `
-        + `${stats.blunder} blunder`;
-
     const annByPly = new Map();
     if (pgnTree && pgnTree.mainline) {
         for (const node of pgnTree.mainline) {
@@ -1101,18 +1122,17 @@ function MovesPane({
             : null;
 
     return h("aside", { class: "moves-pane" },
-        h("div", { class: "moves-pane-header" },
-            h("span", { id: "moves-summary", class: "muted" }, summary),
-            onSaveLineToRep
-                ? h("button", {
+        onSaveLineToRep
+            ? h("div", { class: "moves-pane-header" },
+                h("button", {
                     type: "button",
                     class: "moves-pane-save",
                     title: "Save this game's mainline to a repertoire",
                     onClick: onSaveLineToRep,
                     disabled: !game || !game.moves || game.moves.length === 0,
-                }, "💾 Save to rep")
-                : null,
-        ),
+                }, "💾 Save to rep"),
+            )
+            : null,
         analyzeBanner,
         h("ol", {
             class: "review-moves",
@@ -1359,7 +1379,7 @@ function EvalBar({ game, currentPly, branchState }) {
 
 
 function DetailPane({
-    game, currentPly, branchState, orientation,
+    game, currentPly, currentFen, branchState, orientation,
     liveAnalysis, liveAnalysisVersion,
     liveEngines, enginesVersion, availableEngineIds,
     collapsedEngines, onToggleEngine,
@@ -1370,30 +1390,34 @@ function DetailPane({
     onToggleCoachCollapsed, onGenerateCoach, onCoachClick,
 }) {
     return h("aside", { class: "detail-pane" },
+        h("div", { class: "detail-content" },
+            branchState
+                ? h("div", { class: "muted small branch-hint" },
+                    "Exploring a branch. Use ←/→ or click moves; press Esc "
+                    + "to return.")
+                : null,
+            h(PerMoveDetail, {
+                game, currentPly,
+                cacheKey: currentFen,
+                isBranch: !!branchState,
+                branchFen: currentFen,
+                liveAnalysis, liveAnalysisVersion,
+                liveEngines, enginesVersion, availableEngineIds,
+                collapsedEngines, onToggleEngine,
+                activeEngines, onToggleEngineActive,
+                showBestArrow, onToggleBestArrow,
+                onEnterBranch, onReplay,
+                onStartAnalyze, analyzeStatus,
+            }),
+        ),
+        h(EvalGraph, { game, currentPly, onSeek: onCoachClick }),
+        h(StatsSummary, { game }),
         h(CoachReviewBlock, {
             game, coachReview, coachLoading, coachCollapsed,
             onToggleCollapsed: onToggleCoachCollapsed,
             onGenerate: onGenerateCoach,
             onCoachClick,
         }),
-        h(EvalGraph, { game, currentPly, onSeek: onCoachClick }),
-        h(StatsSummary, { game }),
-        h("div", { class: "detail-content" },
-            branchState
-                ? h("div", { class: "muted" },
-                    "Exploring a branch. Use ←/→ or click moves; press Esc "
-                    + "to return.")
-                : h(PerMoveDetail, {
-                    game, currentPly,
-                    liveAnalysis, liveAnalysisVersion,
-                    liveEngines, enginesVersion, availableEngineIds,
-                    collapsedEngines, onToggleEngine,
-                    activeEngines, onToggleEngineActive,
-                    showBestArrow, onToggleBestArrow,
-                    onEnterBranch, onReplay,
-                    onStartAnalyze, analyzeStatus,
-                }),
-        ),
     );
 }
 
@@ -1645,6 +1669,20 @@ function StatsSummary({ game }) {
             h("span", { class: "stats-val" }, oVal),
         );
 
+    const accuracyLabel = h(Fragment, null,
+        "Accuracy ",
+        h("span", {
+            class: "stats-info",
+            title:
+                "Metrica indicativa derivata dal cp_loss medio. "
+                + "Per i più esperti: poco affidabile — partite tattiche o "
+                + "posizioni complesse abbassano l'accuracy anche con la "
+                + "miglior difesa, e diverse piattaforme la calcolano in "
+                + "modi incompatibili tra loro.",
+            "aria-label": "Info sull'accuracy",
+        }, "ⓘ"),
+    );
+
     return h("div", { class: "stats-summary" },
         h("div", { class: "stats-header" },
             h("span"),
@@ -1659,7 +1697,7 @@ function StatsSummary({ game }) {
                 h("span", { class: "muted small" }, oppColor),
             ),
         ),
-        row("Accuracy", "stats-accuracy",
+        row(accuracyLabel, "stats-accuracy",
             uAcc != null ? uAcc.toFixed(1) + "%" : "—",
             oAcc != null ? oAcc.toFixed(1) + "%" : "—"),
         row("Best", "cls-best", u.best, o.best),
@@ -1725,51 +1763,70 @@ function EngineSection({
 
 
 function PerMoveDetail({
-    game, currentPly, liveAnalysis, liveAnalysisVersion,
+    game, currentPly, cacheKey, isBranch, branchFen,
+    liveAnalysis, liveAnalysisVersion,
     liveEngines, enginesVersion, availableEngineIds,
     collapsedEngines, onToggleEngine,
     activeEngines, onToggleEngineActive,
     showBestArrow, onToggleBestArrow, onEnterBranch, onReplay,
     onStartAnalyze, analyzeStatus,
 }) {
-    if (currentPly === 0) {
-        return h("div", { class: "muted" },
-            "Starting position. Use arrows or click a move.");
-    }
-    const m = game.moves[currentPly - 1];
-    const evalStr = fmtEval(m.eval_cp, m.eval_mate);
+    // In a branch there is no per-move row to read saved data from. In
+    // mainline, m is the row for the move played at currentPly.
+    const m = !isBranch && currentPly > 0
+        ? game.moves[currentPly - 1] : null;
+    const evalStr = m ? fmtEval(m.eval_cp, m.eval_mate) : null;
+    const fenForBranch = isBranch
+        ? branchFen
+        : (m ? m.fen_before : fenAtPly(game, 0));
 
-    // Multipv source priority. The saved post-game data (multipv_before
-    // first, falling back to multipv) wins over the live ladder.
+    // Multipv source priority. Saved post-game data (multipv_before first,
+    // falling back to multipv) is the persisted single-line eval. The
+    // live ladder fetches up to 3 lines, so we prefer it when it has
+    // MORE lines than the saved data — otherwise we'd freeze the user
+    // on the 1-line saved snapshot even after the deeper, wider live
+    // result has landed. At ply 0 there is no per-move row, so only
+    // the live ladder is relevant.
     let mpvData = null;
     let mpvSource = "none";   // 'saved' | 'live' | 'none'
     let mpvIsClickable = false;
-    let mpvDepth = m.eval_depth;
+    let mpvDepth = m ? m.eval_depth : null;
     let mpvStage = null;
-    if (m.multipv_before && m.multipv_before.length) {
+    const savedMpv =
+        (m && m.multipv_before && m.multipv_before.length && {
+            data: m.multipv_before, depth: m.depth_before,
+        })
+        || (m && m.multipv && m.multipv.length && {
+            data: m.multipv, depth: m.depth,
+        })
+        || null;
+    const live = liveAnalysis.get(cacheKey);
+    const liveMpv = (live && live.multipv && live.multipv.length)
+        ? { data: live.multipv, depth: live.depth, stage: live.stage }
+        : null;
+    if (liveMpv && (!savedMpv || liveMpv.data.length > savedMpv.data.length)) {
+        mpvSource = "live";
+        mpvData = liveMpv.data;
+        mpvDepth = liveMpv.depth;
+        mpvStage = liveMpv.stage;
+    } else if (savedMpv) {
         mpvSource = "saved";
         mpvIsClickable = true;
-        mpvData = m.multipv_before;
-    } else if (m.multipv && m.multipv.length) {
-        mpvSource = "saved";
-        mpvIsClickable = true;
-        mpvData = m.multipv;
-    } else {
-        const live = liveAnalysis.get(currentPly);
-        if (live && live.multipv && live.multipv.length) {
-            mpvSource = "live";
-            mpvData = live.multipv;
-            mpvDepth = live.depth;
-            mpvStage = live.stage;
-        }
+        mpvData = savedMpv.data;
+        if (savedMpv.depth != null) mpvDepth = savedMpv.depth;
+    } else if (liveMpv) {
+        mpvSource = "live";
+        mpvData = liveMpv.data;
+        mpvDepth = liveMpv.depth;
+        mpvStage = liveMpv.stage;
     }
     // liveAnalysisVersion is referenced so the linter doesn't complain
     // and so future readers know we read liveAnalysis indirectly.
     void liveAnalysisVersion;
 
-    const haveBest = !!(
+    const haveBest = !!(m && (
         (m.best_move_before_uci && m.best_move_before_uci.length >= 4)
-        || (m.best_move_uci && m.best_move_uci.length >= 4));
+        || (m.best_move_uci && m.best_move_uci.length >= 4)));
     const gameAlreadyAnalyzed =
         game.moves.some(mv => mv.classification != null);
     const analyzeRunning = analyzeStatus
@@ -1787,7 +1844,7 @@ function PerMoveDetail({
         sfHeadlineParts.push(`${mpvStage}${mpvStage === "Deep" ? "" : "…"}`);
     const sfHeadline = sfHeadlineParts.length
         ? sfHeadlineParts.join(" · ")
-        : (m.best_move_uci ? "best move only" : "no analysis");
+        : (m && m.best_move_uci ? "best move only" : "no analysis");
 
     const sfBody = mpvData
         ? h(Fragment, null,
@@ -1809,7 +1866,7 @@ function PerMoveDetail({
                         if (!mpvIsClickable) return;
                         const uciPv = line.pv || [];
                         if (!uciPv.length) return;
-                        onEnterBranch(currentPly, m.fen_before, uciPv);
+                        onEnterBranch(currentPly, fenForBranch, uciPv);
                     },
                 },
                     h("span", { class: "mpv-rank" }, `${idx + 1}.`),
@@ -1819,7 +1876,7 @@ function PerMoveDetail({
                 );
             }),
         )
-        : (m.best_move_uci
+        : (m && m.best_move_uci
             ? h("div", { class: "mpv-line" },
                 h("span", { class: "mpv-move" }, m.best_move_uci))
             : h("div", { class: "muted small" }, "No analysis yet."));
@@ -1841,12 +1898,12 @@ function PerMoveDetail({
     // rendered for every available engine; only ACTIVE ones actually
     // fetch and show body content.
     void enginesVersion;  // dep is consumed via liveEngines.get below
-    const bucketForPly = liveEngines && liveEngines.get
-        ? liveEngines.get(currentPly)
+    const bucketForKey = liveEngines && liveEngines.get
+        ? liveEngines.get(cacheKey)
         : null;
     const dynamicSections = (availableEngineIds || []).map((engineId) => {
-        const entry = bucketForPly && bucketForPly.get
-            ? bucketForPly.get(engineId)
+        const entry = bucketForKey && bucketForKey.get
+            ? bucketForKey.get(engineId)
             : null;
         const label = entry && entry.label
             ? entry.label
@@ -1895,7 +1952,7 @@ function PerMoveDetail({
                         key: `${engineId}-${idx}`,
                         onClick: () => {
                             if (!clickable) return;
-                            onEnterBranch(currentPly, m.fen_before, pv);
+                            onEnterBranch(currentPly, fenForBranch, pv);
                         },
                     },
                         h("span", { class: "mpv-rank" }, `${idx + 1}.`),
@@ -1925,33 +1982,38 @@ function PerMoveDetail({
     );
 
     return h(Fragment, null,
-        h("div", { class: "detail-move-line" },
-            h("span", { class: "ply-num" },
-                `${m.move_number}${m.side === "w" ? "." : "..."}`),
-            h("span", {
-                class: `move-played cls-${m.classification || "unknown"}`,
-            }, m.san),
-            m.classification
-                ? h("span", { class: `badge cls-${m.classification}` },
-                    m.classification)
-                : null,
-            m.by_user ? h("span", { class: "user-tag" }, "you") : null,
-        ),
-        h("div", { class: "detail-eval" },
-            "eval after: ",
-            h("strong", null, evalStr),
-            m.engine
-                ? h("div", { class: "muted small" },
-                    `${m.engine} d${m.eval_depth || "?"}`)
-                : null,
-        ),
-        m.centipawn_loss != null
+        m
+            ? h("div", { class: "detail-move-line" },
+                h("span", { class: "ply-num" },
+                    `${m.move_number}${m.side === "w" ? "." : "..."}`),
+                h("span", {
+                    class: `move-played cls-${m.classification || "unknown"}`,
+                }, m.san),
+                m.classification
+                    ? h("span", { class: `badge cls-${m.classification}` },
+                        m.classification)
+                    : null,
+                m.by_user ? h("span", { class: "user-tag" }, "you") : null,
+            )
+            : h("div", { class: "detail-move-line muted" },
+                isBranch ? "exploring branch" : "starting position"),
+        m
+            ? h("div", { class: "detail-eval" },
+                "eval after: ",
+                h("strong", null, evalStr),
+                m.engine
+                    ? h("div", { class: "muted small" },
+                        `${m.engine} d${m.eval_depth || "?"}`)
+                    : null,
+            )
+            : null,
+        m && m.centipawn_loss != null
             ? h("div", null, "cp_loss: ",
                 h("strong", null, m.centipawn_loss))
             : null,
-        m.phase ? h("div", { class: "phase" }, m.phase) : null,
+        m && m.phase ? h("div", { class: "phase" }, m.phase) : null,
         engineStack,
-        haveBest
+        !isBranch && haveBest
             ? h("label", { class: "best-toggle" },
                 h("input", {
                     type: "checkbox",
@@ -1961,7 +2023,7 @@ function PerMoveDetail({
                 "Show best move arrow",
             )
             : null,
-        !gameAlreadyAnalyzed
+        !isBranch && !gameAlreadyAnalyzed
             ? h("div", { class: "analyze-game-block" },
                 h("button", {
                     type: "button",
@@ -1977,16 +2039,18 @@ function PerMoveDetail({
                     + "while it works."),
             )
             : null,
-        h("div", { class: "replay-block" },
-            h("button", {
-                type: "button",
-                class: "replay-btn",
-                onClick: onReplay,
-            }, "▶ Replay from this position vs engine"),
-            h("div", { class: "muted small replay-hint" },
-                "To try a different move on a blunder, "
-                + "step back one ply first."),
-        ),
+        !isBranch
+            ? h("div", { class: "replay-block" },
+                h("button", {
+                    type: "button",
+                    class: "replay-btn",
+                    onClick: onReplay,
+                }, "▶ Replay from this position vs engine"),
+                h("div", { class: "muted small replay-hint" },
+                    "To try a different move on a blunder, "
+                    + "step back one ply first."),
+            )
+            : null,
     );
 }
 

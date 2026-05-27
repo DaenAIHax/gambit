@@ -212,6 +212,16 @@ def _extract_archive(archive_path: Path, kind: str | None, dest_dir: Path) -> No
             tf.extractall(dest_dir, filter="data")
     elif kind == "zip":
         with zipfile.ZipFile(archive_path, "r") as zf:
+            dest_root = dest_dir.resolve()
+            for member in zf.namelist():
+                # Reject absolute paths, drive letters, and traversal.
+                target = (dest_dir / member).resolve()
+                try:
+                    target.relative_to(dest_root)
+                except ValueError:
+                    raise RuntimeError(
+                        f"zip entry escapes destination: {member!r}"
+                    )
             zf.extractall(dest_dir)
     elif kind == "gz":
         # Single-file gzip (e.g. maia-1500.pb.gz → maia-1500.pb).
@@ -293,16 +303,22 @@ def _run_download(task: DownloadTask, entry: dict) -> None:
                         out.write(chunk)
                         task.downloaded_bytes += len(chunk)
 
-        # Optional SHA256 verification (catalog entries can leave it null
-        # while we're bootstrapping; we still warn in that case).
+        # SHA256 verification is mandatory — a missing sha256 in the
+        # catalog is a packaging bug, not an acceptable state. To add a
+        # new engine, compute its sha256 first (scripts/dev/compute-
+        # engine-sha256.py) and commit it into engines.json.
         expected = entry.get("sha256")
-        if expected:
-            task.status = "verifying"
-            actual = _sha256_of(archive_path)
-            if actual.lower() != expected.lower():
-                raise RuntimeError(
-                    f"SHA256 mismatch: expected {expected[:16]}…, got {actual[:16]}…"
-                )
+        if not expected:
+            raise RuntimeError(
+                f"catalog entry {entry.get('id')} has no sha256 — refusing "
+                "to install an unverified binary. Fill the catalog first."
+            )
+        task.status = "verifying"
+        actual = _sha256_of(archive_path)
+        if actual.lower() != expected.lower():
+            raise RuntimeError(
+                f"SHA256 mismatch: expected {expected[:16]}…, got {actual[:16]}…"
+            )
 
         task.status = "extracting"
         _extract_archive(archive_path, entry.get("archive"), stage_dir)

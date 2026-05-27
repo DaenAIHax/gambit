@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "comment": "Curated chess engine catalog. New entries arrive via PR to the main repo. Each entry MUST link to an official upstream release (GitHub releases or equivalent). License must be GPL, MIT, or similarly redistributable. SHA256 is optional during MVP — verified downloads come later.",
+  "comment": "Curated chess engine catalog. New entries arrive via PR to the main repo. Each entry MUST link to an official upstream release (GitHub releases or equivalent). License must be GPL, MIT, or similarly redistributable. SHA256 is optional during MVP \u2014 verified downloads come later.",
   "engines": [
     {
       "id": "stockfish-18-linux-x86-64-bmi2",
@@ -18,7 +18,7 @@
       "archive": "tar",
       "binary_after_extract": "stockfish/stockfish-ubuntu-x86-64-bmi2",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "7b200a3cd8ae6e2b07386cd213058edc91faf05ff77db68604d2f5143c56b69e"
     },
     {
       "id": "stockfish-18-linux-x86-64-avx2",
@@ -36,7 +36,7 @@
       "archive": "tar",
       "binary_after_extract": "stockfish/stockfish-ubuntu-x86-64-avx2",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "536c0c2c0cf06450df0bfb5e876ef0d3119950703a8f143627f990c7b5417964"
     },
     {
       "id": "stockfish-18-macos-arm64",
@@ -54,7 +54,7 @@
       "archive": "tar",
       "binary_after_extract": "stockfish/stockfish-macos-m1-apple-silicon",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "4d77c4aa3ad9bd1ea8111f2ac5a4620fe7ebf998d6893bf828d49ccd579c8cb0"
     },
     {
       "id": "stockfish-18-macos-x86-64-bmi2",
@@ -72,7 +72,7 @@
       "archive": "tar",
       "binary_after_extract": "stockfish/stockfish-macos-x86-64-bmi2",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "11339644166483fc638b34d9c45381cdd8cdcb4d01b0880163007c671f6fab0f"
     },
     {
       "id": "stockfish-18-windows-x86-64-bmi2",
@@ -90,13 +90,13 @@
       "archive": "zip",
       "binary_after_extract": "stockfish/stockfish-windows-x86-64-bmi2.exe",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "c0b06a547deb261bf35456773155354b00b228ef853c51dcedbbb7c580477ece"
     },
     {
       "id": "stockfish-18-linux-x86-64-sse41-popcnt",
       "name": "Stockfish 18",
       "kind": "engine",
-      "description": "Strongest classical engine. SSE4.1 + POPCNT — fallback for older Intel/AMD CPUs (Nehalem 2008+).",
+      "description": "Strongest classical engine. SSE4.1 + POPCNT \u2014 fallback for older Intel/AMD CPUs (Nehalem 2008+).",
       "version": "18",
       "os": "linux",
       "arch": "x86_64",
@@ -108,13 +108,13 @@
       "archive": "tar",
       "binary_after_extract": "stockfish/stockfish-ubuntu-x86-64-sse41-popcnt",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "dea5016a6d9ab705e5697b093d882fca4677d84d8828f470ee33e76de33cf962"
     },
     {
       "id": "stockfish-18-linux-x86-64",
       "name": "Stockfish 18",
       "kind": "engine",
-      "description": "Strongest classical engine. Generic x86-64 — last-resort fallback when CPU features aren't detected.",
+      "description": "Strongest classical engine. Generic x86-64 \u2014 last-resort fallback when CPU features aren't detected.",
       "version": "18",
       "os": "linux",
       "arch": "x86_64",
@@ -126,7 +126,7 @@
       "archive": "tar",
       "binary_after_extract": "stockfish/stockfish-ubuntu-x86-64",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "5c6f38b02a4da5f3ffe763f27da6c3e743eebefd92b50cb3661623b96696adff"
     },
     {
       "id": "stockfish-18-macos-x86-64-avx2",
@@ -144,13 +144,13 @@
       "archive": "tar",
       "binary_after_extract": "stockfish/stockfish-macos-x86-64-avx2",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "41d30e0860ad924a6ceb422c3a36eba43bbe5ae87d3310840da50e71c53f35d9"
     },
     {
       "id": "stockfish-18-windows-x86-64-avx2",
       "name": "Stockfish 18",
       "kind": "engine",
-      "description": "Strongest classical engine. Windows AVX2 build — most common for modern Intel/AMD desktops.",
+      "description": "Strongest classical engine. Windows AVX2 build \u2014 most common for modern Intel/AMD desktops.",
       "version": "18",
       "os": "windows",
       "arch": "x86_64",
@@ -162,13 +162,13 @@
       "archive": "zip",
       "binary_after_extract": "stockfish/stockfish-windows-x86-64-avx2.exe",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "6f6c272ebd6ea594377715235c8a7326f75940ef4f4f856f45106028fe6ae900"
     },
     {
       "id": "stockfish-18-windows-x86-64-sse41-popcnt",
       "name": "Stockfish 18",
       "kind": "engine",
-      "description": "Strongest classical engine. Windows SSE4.1 + POPCNT — fallback for older Windows machines.",
+      "description": "Strongest classical engine. Windows SSE4.1 + POPCNT \u2014 fallback for older Windows machines.",
       "version": "18",
       "os": "windows",
       "arch": "x86_64",
@@ -180,13 +180,13 @@
       "archive": "zip",
       "binary_after_extract": "stockfish/stockfish-windows-x86-64-sse41-popcnt.exe",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "f25830a4567e2bac843d029d3113e6e34ba0cd2f95b9c0bb49afc871fe722a10"
     },
     {
       "id": "stockfish-18-windows-x86-64",
       "name": "Stockfish 18",
       "kind": "engine",
-      "description": "Strongest classical engine. Generic Windows x86-64 — last-resort fallback.",
+      "description": "Strongest classical engine. Generic Windows x86-64 \u2014 last-resort fallback.",
       "version": "18",
       "os": "windows",
       "arch": "x86_64",
@@ -198,7 +198,7 @@
       "archive": "zip",
       "binary_after_extract": "stockfish/stockfish-windows-x86-64.exe",
       "source_homepage": "https://github.com/official-stockfish/Stockfish",
-      "sha256": null
+      "sha256": "40cc975817e7eee270b03f354810d20956df565420d320f6dd37d454dc81a139"
     },
     {
       "id": "lc0-0.32.1-windows-cpu-openblas",
@@ -216,14 +216,14 @@
       "archive": "zip",
       "binary_after_extract": "lc0.exe",
       "source_homepage": "https://github.com/LeelaChessZero/lc0",
-      "notes": "Linux & macOS users compile from source — Lc0 ships only Windows binaries.",
-      "sha256": null
+      "notes": "Linux & macOS users compile from source \u2014 Lc0 ships only Windows binaries.",
+      "sha256": "b2caa8443f0e0cb15cf76c335c53985f2973cd6438e77d3e2366cd21d2effa38"
     },
     {
       "id": "lc0-0.32.1-windows-gpu-cuda12-nodll",
       "name": "Leela Chess Zero 0.32.1 (Windows NVIDIA)",
       "kind": "engine",
-      "description": "Neural-net engine. NVIDIA CUDA 12 GPU build (no DLLs bundled — install CUDA Toolkit separately).",
+      "description": "Neural-net engine. NVIDIA CUDA 12 GPU build (no DLLs bundled \u2014 install CUDA Toolkit separately).",
       "version": "0.32.1",
       "os": "windows",
       "arch": "x86_64",
@@ -236,13 +236,13 @@
       "binary_after_extract": "lc0.exe",
       "source_homepage": "https://github.com/LeelaChessZero/lc0",
       "notes": "Requires NVIDIA CUDA 12 runtime installed on the system.",
-      "sha256": null
+      "sha256": "4e88d897e4c415ed1ceede29ff971255d1932fd6642553fc12e32353aed562c4"
     },
     {
       "id": "lc0-0.32.1-windows-onnx-dml",
-      "name": "Leela Chess Zero 0.32.1 (Windows GPU — DirectML)",
+      "name": "Leela Chess Zero 0.32.1 (Windows GPU \u2014 DirectML)",
       "kind": "engine",
-      "description": "Neural-net engine. DirectML GPU build — runs on any DX12-capable GPU (NVIDIA, AMD, Intel) without vendor-specific drivers.",
+      "description": "Neural-net engine. DirectML GPU build \u2014 runs on any DX12-capable GPU (NVIDIA, AMD, Intel) without vendor-specific drivers.",
       "version": "0.32.1",
       "os": "windows",
       "arch": "x86_64",
@@ -254,14 +254,14 @@
       "archive": "zip",
       "binary_after_extract": "lc0.exe",
       "source_homepage": "https://github.com/LeelaChessZero/lc0",
-      "notes": "Most universal GPU build for Windows — works on AMD Radeon, Intel Arc, and NVIDIA GeForce without CUDA. First choice when unsure.",
-      "sha256": null
+      "notes": "Most universal GPU build for Windows \u2014 works on AMD Radeon, Intel Arc, and NVIDIA GeForce without CUDA. First choice when unsure.",
+      "sha256": "86aac242b3a1c6986d02acc33b8cc64175b11a21b6941c62443c07fa18ac7539"
     },
     {
       "id": "lc0-0.32.1-windows-cpu-dnnl",
-      "name": "Leela Chess Zero 0.32.1 (Windows CPU — DNNL)",
+      "name": "Leela Chess Zero 0.32.1 (Windows CPU \u2014 DNNL)",
       "kind": "engine",
-      "description": "Neural-net engine. oneDNN CPU build for Windows — typically faster than OpenBLAS on modern Intel/AMD.",
+      "description": "Neural-net engine. oneDNN CPU build for Windows \u2014 typically faster than OpenBLAS on modern Intel/AMD.",
       "version": "0.32.1",
       "os": "windows",
       "arch": "x86_64",
@@ -273,8 +273,8 @@
       "archive": "zip",
       "binary_after_extract": "lc0.exe",
       "source_homepage": "https://github.com/LeelaChessZero/lc0",
-      "notes": "Linux & macOS users compile from source — Lc0 ships only Windows binaries.",
-      "sha256": null
+      "notes": "Linux & macOS users compile from source \u2014 Lc0 ships only Windows binaries.",
+      "sha256": "b9cfcfbd3dabffbfd452f6e8e087c22273721bef48eba19640b6d92006c142f5"
     },
     {
       "id": "komodo-14.1-linux-x86-64-bmi2",
@@ -292,14 +292,14 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/Linux/komodo-14.1-linux-bmi2",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. The newer 'Dragon by Komodo' is commercial and not in this catalog.",
-      "sha256": null
+      "notes": "Proprietary freeware \u2014 gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. The newer 'Dragon by Komodo' is commercial and not in this catalog.",
+      "sha256": "514bb1d547a719d32c0adc7749e0fb6be8bf734cf7f034f9a2fbf2667425e56a"
     },
     {
       "id": "komodo-14.1-linux-x86-64",
       "name": "Komodo 14.1",
       "kind": "engine",
-      "description": "Long-standing classical engine. Generic Linux x86-64 — fallback for CPUs without BMI2.",
+      "description": "Long-standing classical engine. Generic Linux x86-64 \u2014 fallback for CPUs without BMI2.",
       "version": "14.1",
       "os": "linux",
       "arch": "x86_64",
@@ -311,8 +311,8 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/Linux/komodo-14.1-linux",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
-      "sha256": null
+      "notes": "Proprietary freeware \u2014 gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
+      "sha256": "514bb1d547a719d32c0adc7749e0fb6be8bf734cf7f034f9a2fbf2667425e56a"
     },
     {
       "id": "komodo-14.1-macos-x86-64-bmi2",
@@ -330,8 +330,8 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/OSX/komodo-14.1-64-bmi2-osx",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. No Apple Silicon native build — Intel binary runs under Rosetta on M1/M2/M3.",
-      "sha256": null
+      "notes": "Proprietary freeware \u2014 gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. No Apple Silicon native build \u2014 Intel binary runs under Rosetta on M1/M2/M3.",
+      "sha256": "514bb1d547a719d32c0adc7749e0fb6be8bf734cf7f034f9a2fbf2667425e56a"
     },
     {
       "id": "komodo-14.1-macos-x86-64",
@@ -349,8 +349,8 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/OSX/komodo-14.1-64-osx",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. Runs under Rosetta on Apple Silicon.",
-      "sha256": null
+      "notes": "Proprietary freeware \u2014 gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. Runs under Rosetta on Apple Silicon.",
+      "sha256": "514bb1d547a719d32c0adc7749e0fb6be8bf734cf7f034f9a2fbf2667425e56a"
     },
     {
       "id": "komodo-14.1-windows-x86-64-bmi2",
@@ -368,8 +368,8 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/Windows/komodo-14.1-64bit-bmi2.exe",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
-      "sha256": null
+      "notes": "Proprietary freeware \u2014 gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
+      "sha256": "514bb1d547a719d32c0adc7749e0fb6be8bf734cf7f034f9a2fbf2667425e56a"
     },
     {
       "id": "komodo-14.1-windows-x86-64",
@@ -387,8 +387,8 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/Windows/komodo-14.1-64bit.exe",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
-      "sha256": null
+      "notes": "Proprietary freeware \u2014 gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
+      "sha256": "514bb1d547a719d32c0adc7749e0fb6be8bf734cf7f034f9a2fbf2667425e56a"
     },
     {
       "id": "maia-1100",
@@ -402,7 +402,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1100.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "e1cf1cd0c96b8a4fa6a275f4b9fd54ed1ffebf9fe44641b9fceded310e9619c4"
     },
     {
       "id": "maia-1200",
@@ -416,7 +416,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1200.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "ead4ba953f233ae732999ebc1e2b675378148527ebcfad2f0acbc5e4c224d98e"
     },
     {
       "id": "maia-1300",
@@ -430,7 +430,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1300.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "36195f87bf4761834baa0bf87472b18509a7261a9d7d6f1a8443261369a733f2"
     },
     {
       "id": "maia-1400",
@@ -444,7 +444,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1400.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "d5353ea6766356dad2d28920c6692f37a5f30963767f1a3105d33b4d0af011e8"
     },
     {
       "id": "maia-1500",
@@ -458,7 +458,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1500.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "35ab6f20421d59e1df3b17c5a5016947af4c6761368ef84044a9a9c7619a9a00"
     },
     {
       "id": "maia-1600",
@@ -472,7 +472,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1600.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "d2c9e5948581acf4b9fc0b1e720c5dc0fe64ce80cfc4a239d3f8a42e1176c876"
     },
     {
       "id": "maia-1700",
@@ -486,7 +486,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1700.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "d277eacd792d340a30abb464dc65127254e65cac57abca17facc469889b96478"
     },
     {
       "id": "maia-1800",
@@ -500,7 +500,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1800.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "0031ad7c4256b1fd09fbebd28418d644d68b26cd2a45df4967ccf5c7ec9c4965"
     },
     {
       "id": "maia-1900",
@@ -514,7 +514,7 @@
       "url": "https://github.com/CSSLab/maia-chess/releases/download/v1.0/maia-1900.pb.gz",
       "archive": "gz",
       "source_homepage": "https://github.com/CSSLab/maia-chess",
-      "sha256": null
+      "sha256": "e2f565f42d7cd9f122557e6dc4eb84e5bbaedceda1d404dc485d3611c7c97a12"
     }
   ]
 }

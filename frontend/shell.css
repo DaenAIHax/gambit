@@ -601,6 +601,85 @@
 .folder-picker-item label:hover { background: rgba(255,255,255,0.04); }
 .folder-picker-item input { cursor: pointer; }
 
+.chesscom-browse-modal {
+    width: min(94vw, 920px);
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+}
+.chesscom-browse-modal .browse-controls {
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+.chesscom-browse-modal .browse-controls select {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--panel-border);
+    border-radius: 4px;
+    padding: 0.25rem 0.4rem;
+    font: inherit;
+}
+.chesscom-browse-modal .browse-select-all {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--panel-border);
+    border-radius: 4px;
+    padding: 0.25rem 0.6rem;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.8rem;
+}
+.chesscom-browse-modal .browse-select-all:hover { color: var(--fg); }
+.chesscom-browse-modal .browse-count { margin-left: auto; }
+.chesscom-browse-modal .browse-list {
+    overflow-y: auto;
+    max-height: 60vh;
+}
+.chesscom-browse-modal .browse-games {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+.chesscom-browse-modal .browse-games thead th {
+    text-align: left;
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.4rem 0.5rem;
+    border-bottom: 1px solid var(--panel-border);
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+}
+.chesscom-browse-modal .browse-games tbody tr {
+    cursor: pointer;
+}
+.chesscom-browse-modal .browse-games tbody tr:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+.chesscom-browse-modal .browse-games tbody tr.selected {
+    background: rgba(112, 162, 92, 0.12);
+}
+.chesscom-browse-modal .browse-games td {
+    padding: 0.35rem 0.5rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    font-variant-numeric: tabular-nums;
+}
+.chesscom-browse-modal .browse-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.chesscom-browse-modal .browse-foot-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
 .games-view-table {
     width: 100%;
     border-collapse: collapse;
