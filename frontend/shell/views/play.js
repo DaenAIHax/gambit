@@ -267,6 +267,36 @@ function timeFieldsFor(setup) {
     };
 }
 
+// Player-tag helpers. The opponent's display is derived from the game
+// row's `opponent_type` / `opponent_strength` (set at game creation),
+// so the same call site works for live and resumed games.
+function engineGlyph(opponentType) {
+    if (!opponentType) return "🤖";
+    if (opponentType.startsWith("maia"))   return "🧠";
+    if (opponentType.startsWith("leela"))  return "🌱";
+    if (opponentType === "komodo")         return "🐉";
+    if (opponentType === "stockfish")      return "🐟";
+    return "🤖";
+}
+
+function engineLabel(opponentType, strength) {
+    if (!opponentType) return "Engine";
+    if (opponentType.startsWith("maia-")) {
+        return `Maia ${strength || opponentType.slice(5)}`;
+    }
+    if (opponentType.startsWith("leela-")) {
+        return `Leela (${opponentType.slice(6)})`;
+    }
+    if (opponentType === "komodo") {
+        return strength ? `Komodo · ${strength}` : "Komodo";
+    }
+    if (opponentType === "stockfish") {
+        return strength ? `Stockfish · ${strength}` : "Stockfish";
+    }
+    // Fallback for older imports: opponent_type may be e.g. "pgn:Magnus"
+    return opponentType;
+}
+
 function buildNewGameBody(setup, userColor) {
     const body = {
         user_color: userColor,
@@ -803,6 +833,10 @@ export function PlayView({ tab }) {
                     && state.fen
                     && !busy
                     && state.fen.split(" ")[1] === state.user_color,
+                opponentGlyph: state ? engineGlyph(state.opponent_type) : null,
+                opponentLabel: state
+                    ? engineLabel(state.opponent_type, state.opponent_strength)
+                    : null,
             }),
             h(DetailPane, {
                 phase,
@@ -857,10 +891,15 @@ function LeftPane({ phase, state, moves, statusText }) {
                     class: "muted",
                     style: "border-left-color: transparent;",
                 }, statusText || "—")
-                : moves.map((m) => h("li", { key: `m-${m.n}` },
+                : moves.map((m) => h("li", {
+                    key: `m-${m.n}`,
+                    class: "move-row",
+                },
                     h("span", { class: "ply-num" }, `${m.n}.`),
-                    h("span", { class: "move-label" }, m.white),
-                    h("span", { class: "cpl" }, m.black || ""),
+                    h("span", { class: "cell" },
+                        h("span", { class: "move-label" }, m.white || "")),
+                    h("span", { class: "cell" },
+                        h("span", { class: "move-label" }, m.black || "")),
                 )),
         ),
     );
@@ -877,8 +916,9 @@ function BoardPane({
     showEvalBar, evalInfo, gameOver, gameOverBanner,
     onNewGameFromBanner, shapes,
     topClockMs, bottomClockMs, topClockActive, bottomClockActive,
-    hasClock,
+    hasClock, opponentGlyph, opponentLabel,
 }) {
+    const showPlayerStrips = !!opponentLabel;
     return h("main", { class: "board-pane play-view-board-pane" },
         h("div", { class: "play-view-board-row" },
             showEvalBar
@@ -893,6 +933,13 @@ function BoardPane({
                 )
                 : null,
             h("div", { class: "play-view-board-stack" },
+                showPlayerStrips
+                    ? h(PlayerStrip, {
+                        glyph: opponentGlyph,
+                        label: opponentLabel,
+                        isUser: false,
+                    })
+                    : null,
                 hasClock
                     ? h(Clock, {
                         valueMs: topClockMs,
@@ -925,6 +972,13 @@ function BoardPane({
                         label: "you",
                     })
                     : null,
+                showPlayerStrips
+                    ? h(PlayerStrip, {
+                        glyph: "🧑",
+                        label: "You",
+                        isUser: true,
+                    })
+                    : null,
                 gameOver && gameOverBanner
                     ? h(GameOverBanner, {
                         info: gameOverBanner,
@@ -933,6 +987,17 @@ function BoardPane({
                     : null,
             ),
         ),
+    );
+}
+
+
+function PlayerStrip({ glyph, label, isUser }) {
+    return h("div", {
+        class: "play-view-player-strip"
+            + (isUser ? " is-user" : " is-opponent"),
+    },
+        h("span", { class: "play-view-player-glyph", "aria-hidden": "true" }, glyph),
+        h("span", { class: "play-view-player-label" }, label),
     );
 }
 

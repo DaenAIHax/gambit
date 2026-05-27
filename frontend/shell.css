@@ -2810,6 +2810,36 @@
     border-color: rgba(220, 100, 100, 0.7);
 }
 
+/* === Player strips (opponent above, user below the board) ============ */
+.play-view-player-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--fg);
+    font-size: 0.85rem;
+    line-height: 1;
+    width: fit-content;
+    margin: 0.15rem 0;
+}
+.play-view-board-stack > .play-view-player-strip.is-opponent {
+    align-self: flex-start;
+}
+.play-view-board-stack > .play-view-player-strip.is-user {
+    align-self: flex-end;
+}
+.play-view-player-glyph {
+    font-size: 1.15rem;
+    line-height: 1;
+}
+.play-view-player-label {
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
 /* Custom time inputs in the Play setup form */
 .play-view-time-custom {
     display: flex;
