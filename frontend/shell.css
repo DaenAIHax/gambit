@@ -2843,8 +2843,10 @@
     letter-spacing: 0.01em;
 }
 
-/* Round monogram avatar — tinted per engine kind so the user can tell
- * at a glance who they're playing without bitmap logos. */
+/* Round monogram avatar. All variants share the same platinum gradient
+ * (matches the theme accent) — the only differentiator is the letter
+ * inside (S, M, L, K). The user's avatar carries no letter at all and
+ * reads as "anonymous" next to the "You" label. */
 .play-view-player-avatar {
     display: inline-flex;
     align-items: center;
@@ -2854,29 +2856,15 @@
     border-radius: 50%;
     font-size: 0.85rem;
     font-weight: 700;
-    color: #fff;
-    border: 1px solid rgba(0, 0, 0, 0.25);
-    flex: 0 0 auto;
-}
-.play-view-player-avatar.avatar-stockfish {
-    background: linear-gradient(135deg, #2a6fb5, #1a4378);  /* SF blue */
-}
-.play-view-player-avatar.avatar-maia {
-    background: linear-gradient(135deg, #8e4dc7, #5a2d83);  /* neural purple */
-}
-.play-view-player-avatar.avatar-leela {
-    background: linear-gradient(135deg, #4caf50, #2e6f33);  /* Leela green */
-}
-.play-view-player-avatar.avatar-komodo {
-    background: linear-gradient(135deg, #d97a2c, #8a4413);  /* dragon orange */
-}
-.play-view-player-avatar.avatar-engine {
-    background: linear-gradient(135deg, #6a6e75, #3d4046);
-}
-.play-view-player-avatar.avatar-you {
-    background: linear-gradient(135deg, #c0bdb4, #8e8b80);  /* accent neutral */
     color: var(--bg);
-    font-size: 1rem;
+    border: 1px solid rgba(0, 0, 0, 0.35);
+    flex: 0 0 auto;
+    background: linear-gradient(135deg,
+        var(--accent-strong, #d6d4cc),
+        var(--accent, #c0bdb4));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.25),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.12);
 }
 
 /* Custom time inputs in the Play setup form */

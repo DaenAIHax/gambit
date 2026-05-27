@@ -1017,7 +1017,9 @@ const KIND_GLYPH = {
     leela:     "L",
     komodo:    "K",
     engine:    "E",
-    you:       "🧑",
+    // User avatar is intentionally empty — the "You" label sits next to
+    // an unadorned platinum circle (chess.com-ish "anonymous avatar").
+    you:       "",
 };
 
 function PlayerStrip({ kind, label, isUser }) {
