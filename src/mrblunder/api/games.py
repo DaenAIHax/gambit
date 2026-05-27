@@ -256,6 +256,12 @@ class GameStateResponse(BaseModel):
     # treat these as the authoritative ground truth on every refresh.
     white_clock_ms: int | None = None
     black_clock_ms: int | None = None
+    # Opponent identity surfaced to the client so the Play view can label
+    # the player strip ("Stockfish · 1500", "Maia 1500", "Komodo"). Mirrors
+    # the persisted Game.opponent_type / opponent_strength so resumed games
+    # render the same as live ones.
+    opponent_type: str | None = None
+    opponent_strength: int | None = None
 
 
 def _persist_position(
@@ -329,7 +335,7 @@ def _persist_session(
         opponent_type=sess.opponent_label,
         opponent_strength=sess.opponent_strength,
         source="in-app",
-        pgn=_build_pgn(sess.board, sess.user_color, sess.opponent_label),
+        pgn=_build_pgn(sess.board, sess.user_color, sess.opponent_label, sess.opponent_strength),
         time_initial_seconds=sess.time_initial_seconds,
         time_increment_seconds=sess.time_increment_seconds,
     )
@@ -380,6 +386,7 @@ def _build_pgn(
     board: chess.Board,
     user_color: chess.Color,
     opponent_label: str = "Stockfish",
+    opponent_strength: int | None = None,
 ) -> str:
     g = chess.pgn.Game()
     # Honor custom starting positions (games spawned from /explore or
@@ -393,7 +400,14 @@ def _build_pgn(
     # ("stockfish", "komodo", "maia-1500", "leela-medium") — capitalize the
     # first segment so it reads naturally in PGN viewers ("Stockfish",
     # "Komodo", "Maia-1500") instead of the lowercase resolver kind.
-    opponent_name = (opponent_label or "Stockfish").capitalize() or "Engine"
+    raw = (opponent_label or "Stockfish")
+    opponent_name = raw.capitalize() or "Engine"
+    # Tack on the rating when it's a meaningful tunable — Stockfish/Komodo
+    # honour UCI_Elo / Skill, so "Stockfish 1500" reads the way it should.
+    # Maia's "rating" is baked into the label already ("Maia-1500"), so
+    # skip it there to avoid "Maia-1500 1500".
+    if opponent_strength and not raw.lower().startswith(("maia", "leela")):
+        opponent_name = f"{opponent_name} {opponent_strength}"
     g.headers["Event"] = "mrblunder local"
     g.headers["White"] = "User" if user_color == chess.WHITE else opponent_name
     g.headers["Black"] = opponent_name if user_color == chess.WHITE else "User"
@@ -453,7 +467,7 @@ def _state_response(
         eval_mate = sess.pending_eval_white_mate
         result = None
         termination = None
-        pgn = _build_pgn(board, sess.user_color, sess.opponent_label)
+        pgn = _build_pgn(board, sess.user_color, sess.opponent_label, sess.opponent_strength)
         user_color_str = "w" if sess.user_color == chess.WHITE else "b"
     board_over = board.is_game_over(claim_draw=True)
     time_over = sess.timed_out_color is not None
@@ -478,6 +492,8 @@ def _state_response(
         time_increment_seconds=sess.time_increment_seconds,
         white_clock_ms=sess.white_clock_ms,
         black_clock_ms=sess.black_clock_ms,
+        opponent_type=sess.opponent_label,
+        opponent_strength=sess.opponent_strength,
     )
 
 
@@ -1014,7 +1030,7 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
             game = db.get(Game, game_id)
             if game is None:
                 raise HTTPException(500, "game record missing")
-            game.pgn = _build_pgn(sess.board, sess.user_color, sess.opponent_label)
+            game.pgn = _build_pgn(sess.board, sess.user_color, sess.opponent_label, sess.opponent_strength)
             term = _termination(sess.board)
             if term is not None:
                 game.result, game.termination = term
