@@ -13,6 +13,7 @@
 // canonical entry point.
 
 import { h, render, Fragment } from "preact";
+import { useEffect } from "preact/hooks";
 import { signal, effect } from "@preact/signals";
 
 import { SettingsView } from "./views/settings.js";
@@ -359,6 +360,29 @@ export function goForward(id) {
         : t);
 }
 
+// Reorder the tab strip by dragging one tab onto another. `position`
+// is "before" / "after" relative to `targetId` so the drop lands where
+// the cursor visually fell. No-op when source === target or when
+// dropping next to its own position (would be the same order).
+export function reorderTab(sourceId, targetId, position) {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const tabs = openTabs.value;
+    const srcIdx = tabs.findIndex(t => t.id === sourceId);
+    const tgtIdx = tabs.findIndex(t => t.id === targetId);
+    if (srcIdx < 0 || tgtIdx < 0) return;
+    const without = tabs.filter((_, i) => i !== srcIdx);
+    let insertAt = without.findIndex(t => t.id === targetId);
+    if (insertAt < 0) return;
+    if (position === "after") insertAt += 1;
+    const reordered = [
+        ...without.slice(0, insertAt),
+        tabs[srcIdx],
+        ...without.slice(insertAt),
+    ];
+    openTabs.value = reordered;
+}
+
+
 function applyHistoryEntry(tab, entry, newIndex) {
     const next = {
         id: tab.id,
@@ -442,6 +466,95 @@ if (typeof window !== "undefined") {
     window.openPlayTab = openPlayTab;
 }
 
+
+// ---------------------------------------------------------------------------
+// Deep-link routing — `/app#tab=review&game=abc123` jumps to (or opens) a
+// Review tab seeded with that game. The hash is also kept in sync with the
+// active tab so the URL is shareable / bookmarkable, and back/forward in
+// the browser doesn't desync from the in-app tab state.
+//
+// The state of record is still openTabs/localStorage; the hash is a
+// projection. We only spawn/focus a tab from the hash; closing or
+// reordering doesn't write a hash event.
+// ---------------------------------------------------------------------------
+
+const SEEDED_TAB_TYPES = new Set(["review", "play"]);
+
+function parseHashRoute() {
+    const raw = window.location.hash.replace(/^#/, "");
+    if (!raw) return null;
+    let params;
+    try {
+        params = new URLSearchParams(raw);
+    } catch {
+        return null;
+    }
+    const type = params.get("tab");
+    if (!type) return null;
+    return { type, gameId: params.get("game") || null };
+}
+
+function applyHashRoute(route) {
+    if (!route) return;
+    // Don't spawn a duplicate when the active tab already matches.
+    const activeId = activeTabId.value;
+    const active = openTabs.value.find(t => t.id === activeId);
+    if (active && active.type === route.type
+        && (active.gameId || null) === (route.gameId || null)) {
+        return;
+    }
+    if (SEEDED_TAB_TYPES.has(route.type) && route.gameId) {
+        const title = route.type === "review" ? "Review" : "Play";
+        if (route.type === "review") openReviewTab(route.gameId, title);
+        else openPlayTab(route.gameId, title);
+    } else {
+        // Unseeded: behave like a sidebar click — replace the active
+        // tab's content if any, else open one. Keeps the singleton
+        // semantics that the rest of the shell relies on.
+        const launcher = LAUNCHERS.find(l => l.type === route.type);
+        const title = launcher ? launcher.title : route.type;
+        setActiveTabType(route.type, title);
+    }
+}
+
+function writeHashForActiveTab() {
+    const activeId = activeTabId.value;
+    const tab = openTabs.value.find(t => t.id === activeId);
+    if (!tab) return;
+    const params = new URLSearchParams();
+    params.set("tab", tab.type);
+    if (tab.gameId) params.set("game", tab.gameId);
+    const next = "#" + params.toString();
+    if (window.location.hash === next) return;
+    // replaceState avoids stacking a new history entry every tab click —
+    // back/forward only moves between distinct routes the user actually
+    // navigated to (e.g. deep-link arrival).
+    try {
+        history.replaceState(null, "", next);
+    } catch {
+        window.location.hash = next;
+    }
+}
+
+if (typeof window !== "undefined") {
+    // Initial route — fire once after the module loads but BEFORE mount
+    // so the rendered TabBar already reflects the resolved tab.
+    const initialRoute = parseHashRoute();
+    if (initialRoute) applyHashRoute(initialRoute);
+    // Subsequent hash changes (user typing in URL bar, back/forward,
+    // another tab calling location.hash = "...").
+    window.addEventListener("hashchange", () => {
+        applyHashRoute(parseHashRoute());
+    });
+    // Keep the URL in step as the user moves between tabs.
+    effect(() => {
+        // Read both signals so the effect re-runs on either change.
+        void openTabs.value;
+        void activeTabId.value;
+        writeHashForActiveTab();
+    });
+}
+
 // ---------------------------------------------------------------------------
 // Components
 // ---------------------------------------------------------------------------
@@ -523,6 +636,41 @@ function TabBar() {
         ...tabs.map(t => h("div", {
                 key: t.id,
                 class: "shell-tab" + (t.id === activeId ? " is-active" : ""),
+                draggable: true,
+                onDragStart: (e) => {
+                    // Custom mime so other drop targets (collection sidebar,
+                    // game rows) don't react to a tab drag. setData on text
+                    // is the cross-browser fallback for Safari/Firefox.
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("application/x-mrblunder-tab", t.id);
+                    e.dataTransfer.setData("text/plain", t.id);
+                },
+                onDragOver: (e) => {
+                    if (!e.dataTransfer.types.includes("application/x-mrblunder-tab")) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    // Compute drop side from cursor position so the user
+                    // sees the indicator land where the tab will go. Class
+                    // is toggled via plain DOM since rerenders during drag
+                    // would tank the perceived smoothness.
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const isAfter = (e.clientX - rect.left) > rect.width / 2;
+                    e.currentTarget.classList.toggle("drop-before", !isAfter);
+                    e.currentTarget.classList.toggle("drop-after", isAfter);
+                },
+                onDragLeave: (e) => {
+                    e.currentTarget.classList.remove("drop-before", "drop-after");
+                },
+                onDrop: (e) => {
+                    const sourceId = e.dataTransfer.getData("application/x-mrblunder-tab");
+                    if (!sourceId) return;
+                    e.preventDefault();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const position = (e.clientX - rect.left) > rect.width / 2
+                        ? "after" : "before";
+                    e.currentTarget.classList.remove("drop-before", "drop-after");
+                    reorderTab(sourceId, t.id, position);
+                },
                 onClick: () => focusTab(t.id),
             },
             h("span", { class: "shell-tab-title" }, t.title),
@@ -606,6 +754,55 @@ function HomeView() {
 }
 
 function App() {
+    useEffect(() => {
+        // Tab keyboard shortcuts. Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+1..9
+        // are intercepted by the browser before they reach the page, so
+        // we bind on Alt instead — universally available in browser and
+        // any future desktop wrapper. INPUT/TEXTAREA bail keeps the
+        // shortcut from stealing keystrokes while the user is typing
+        // a search query or annotation.
+        function onKey(e) {
+            if (!e.altKey || e.ctrlKey || e.metaKey) return;
+            const tag = (e.target && e.target.tagName) || "";
+            const isEditable = tag === "INPUT" || tag === "TEXTAREA"
+                || (e.target && e.target.isContentEditable);
+            if (isEditable) return;
+            const key = e.key;
+            const tabs = openTabs.value;
+            const activeId = activeTabId.value;
+            const activeIdx = tabs.findIndex(t => t.id === activeId);
+            if (key === "t" || key === "T") {
+                e.preventDefault();
+                newTab();
+            } else if (key === "w" || key === "W") {
+                if (activeId) {
+                    e.preventDefault();
+                    closeTab(activeId);
+                }
+            } else if (key === "ArrowRight") {
+                if (tabs.length > 1) {
+                    e.preventDefault();
+                    const next = tabs[(activeIdx + 1) % tabs.length];
+                    if (next) focusTab(next.id);
+                }
+            } else if (key === "ArrowLeft") {
+                if (tabs.length > 1) {
+                    e.preventDefault();
+                    const prev = tabs[(activeIdx - 1 + tabs.length) % tabs.length];
+                    if (prev) focusTab(prev.id);
+                }
+            } else if (key >= "1" && key <= "9") {
+                const idx = parseInt(key, 10) - 1;
+                if (idx < tabs.length) {
+                    e.preventDefault();
+                    focusTab(tabs[idx].id);
+                }
+            }
+        }
+        document.addEventListener("keydown", onKey);
+        return () => document.removeEventListener("keydown", onKey);
+    }, []);
+
     return h(Fragment, null,
         h("div", { class: "shell" },
             h(Sidebar),

@@ -156,6 +156,7 @@
 }
 
 .shell-tab {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.4rem;
@@ -173,6 +174,22 @@
     margin-bottom: -1px;  /* overlap the tabbar border when active */
     max-width: 200px;
 }
+/* Drop indicator for tab reorder — a 2px accent bar on the side
+   the dragged tab will land. Pseudo-element so the indicator doesn't
+   reflow the actual tabs (no width changes). */
+.shell-tab.drop-before::before,
+.shell-tab.drop-after::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    width: 2px;
+    background: var(--accent);
+    border-radius: 2px;
+    pointer-events: none;
+}
+.shell-tab.drop-before::before { left: -2px; }
+.shell-tab.drop-after::after { right: -2px; }
 .shell-tab:hover {
     color: var(--fg);
 }
