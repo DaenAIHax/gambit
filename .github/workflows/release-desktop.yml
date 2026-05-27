@@ -89,7 +89,10 @@ jobs:
           path: artifacts
 
       - name: Publish release
-        uses: softprops/action-gh-release@v2
+        # SHA-pinned (third-party action). v2 tag at audit time, 2026-05-28.
+        # To upgrade, look up the new commit sha from the action's repo and
+        # update both the @-suffix and the trailing # v<version> comment.
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
         with:
           files: artifacts/**/*
           generate_release_notes: true

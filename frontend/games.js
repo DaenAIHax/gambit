@@ -89,17 +89,23 @@ function renderRows() {
         const kindBadge = r.kind === 'study'
             ? '<span class="kind-badge kind-badge-study" title="Study material — excluded from Elo">Study</span>'
             : '';
+        // PGN-sourced fields (opponent_type, eco_code, opening_name,
+        // time_control) come straight from imported PGN headers and are
+        // attacker-controllable when the user imports a hostile .pgn —
+        // escapeHtml prevents stored XSS via crafted [White], [Opening],
+        // etc. tags. Numbers / enums (opponent_strength, result, user_color)
+        // and our own UUIDs (r.id) are not user-shaped, so they stay raw.
         tr.innerHTML = `
             <td class="select-cell"><input type="checkbox" class="row-select" data-game-id="${r.id}" aria-label="Select" ${checked}></td>
             <td class="num date">${fmtDate(r.played_at)}${kindBadge}</td>
             <td class="num date muted small" title="When you uploaded this into Mr Blunder">${fmtDate(r.created_at)}</td>
             <td>${r.user_color === 'w' ? '♔ White' : '♚ Black'}</td>
-            <td>${r.opponent_type || '—'}</td>
+            <td>${escapeHtml(r.opponent_type || '—')}</td>
             <td class="num">${r.opponent_strength ?? '—'}</td>
             <td class="num">${fmtResult(r.result, r.user_color)}</td>
-            <td>${r.eco_code || '—'}</td>
-            <td title="${r.opening_name || ''}">${r.opening_name || '—'}</td>
-            <td class="num">${r.time_control || '—'}</td>
+            <td>${escapeHtml(r.eco_code || '—')}</td>
+            <td title="${escapeHtml(r.opening_name || '')}">${escapeHtml(r.opening_name || '—')}</td>
+            <td class="num">${escapeHtml(r.time_control || '—')}</td>
             <td class="num">${cpl}</td>
             <td class="folders-cell">
                 <button type="button" class="row-folders-btn" data-game-id="${r.id}" title="Add to folder">📁</button>

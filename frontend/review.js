@@ -139,11 +139,14 @@ function renderStats() {
     const row = (label, cls, uVal, oVal) =>
         `<div class="stats-row ${cls}"><span class="stats-label">${label}</span><span class="stats-val">${uVal}</span><span class="stats-val">${oVal}</span></div>`;
 
+    // oppLabel comes from game.opponent_type, which is PGN-sourced
+    // ("Maia 1500", "stockfish-2200", or whatever the [Black] header said
+    // — incl. attacker-shaped content in an imported .pgn). Escape it.
     document.getElementById('stats-summary').innerHTML = `
         <div class="stats-header">
             <span></span>
             <span class="stats-name">You<br><span class="muted small">${userColor}</span></span>
-            <span class="stats-name">${oppLabel}<br><span class="muted small">${oppColor}</span></span>
+            <span class="stats-name">${escapeHtml(oppLabel)}<br><span class="muted small">${oppColor}</span></span>
         </div>
         ${row('Accuracy', 'stats-accuracy', uAcc != null ? uAcc.toFixed(1) + '%' : '—', oAcc != null ? oAcc.toFixed(1) + '%' : '—')}
         ${row('Best', 'cls-best', u.best, o.best)}
@@ -193,7 +196,10 @@ function renderEvalGraph() {
             ? `<circle class="eval-tp-ring" cx="${xs[i]}" cy="${ys[i]}" r="7" fill="none" stroke="#6c9ee0" stroke-width="1.5" opacity="0.85" pointer-events="none" />`
             : '';
         const tpTag = isTp ? ' · turning point' : '';
-        return `${ring}<circle class="eval-point" data-ply="${m.ply}" cx="${xs[i]}" cy="${ys[i]}" r="${r}" fill="${color}"><title>${m.move_number}${m.side === 'w' ? '.' : '...'} ${m.san} ${m.classification ? '· ' + m.classification : ''} ${m.centipawn_loss != null ? '· −' + m.centipawn_loss : ''}${tpTag}</title></circle>`;
+        // m.san comes from python-chess on import (always a well-formed SAN
+        // token in practice), but we escape it defensively — innerHTML on
+        // an <svg> still HTML-parses, and a stray '<' would break the tree.
+        return `${ring}<circle class="eval-point" data-ply="${m.ply}" cx="${xs[i]}" cy="${ys[i]}" r="${r}" fill="${color}"><title>${m.move_number}${m.side === 'w' ? '.' : '...'} ${escapeHtml(m.san || '')} ${m.classification ? '· ' + m.classification : ''} ${m.centipawn_loss != null ? '· −' + m.centipawn_loss : ''}${tpTag}</title></circle>`;
     }).join('');
 
     svg.innerHTML = `
@@ -335,11 +341,15 @@ function renderMoves() {
         const a = ann.get(m.ply);
         const nagHtml = a && a.nags.length
             ? `<span class="move-nag">${nagGlyphsFor(a.nags)}</span>` : '';
+        // Comment is PGN-sourced and attacker-shaped on a hostile import.
+        // The full escapeHtml is the right level (& < > " '), not just "
+        // — same goes for m.san which we escape defensively (see SVG title
+        // above for the rationale).
         const cmtHtml = a && a.comment
-            ? `<span class="move-comment" title="${a.comment.replace(/"/g, '&quot;')}">💬</span>` : '';
+            ? `<span class="move-comment" title="${escapeHtml(a.comment)}">💬</span>` : '';
         li.innerHTML = `
             <span class="ply-num">${m.move_number}${dot}</span>
-            <span class="move-label ${cls}">${m.san || '?'}${nagHtml}</span>
+            <span class="move-label ${cls}">${escapeHtml(m.san || '?')}${nagHtml}</span>
             <span class="cpl">${cpl}</span>
             ${cmtHtml}
         `;
@@ -827,7 +837,7 @@ function renderDetail() {
     box.innerHTML = `
         <div class="detail-move-line">
             <span class="ply-num">${m.move_number}${m.side === 'w' ? '.' : '...'}</span>
-            <span class="move-played cls-${m.classification || 'unknown'}">${m.san}</span>
+            <span class="move-played cls-${m.classification || 'unknown'}">${escapeHtml(m.san || '')}</span>
             ${cls}
             ${m.by_user ? '<span class="user-tag">you</span>' : ''}
         </div>
@@ -962,14 +972,17 @@ function renderBranchBanner() {
     const moveLabel = (() => {
         const m = game.moves[branchState.startPly - 1];
         if (!m) return `move ${branchState.startPly}`;
-        return `${m.move_number}${m.side === 'w' ? '.' : '...'} (instead of ${m.san})`;
+        return `${m.move_number}${m.side === 'w' ? '.' : '...'} (instead of ${escapeHtml(m.san || '')})`;
     })();
 
+    // Branch plies originate from the engine multipv (server-side), not from
+    // imported PGN, but the renderer is shared with PGN-driven flows in
+    // future variants — escape m.san defensively.
     const pliesHtml = branchState.plies
         .map((p, i) => {
             const idx = i + 1;
             const cls = idx === branchState.position ? 'current' : '';
-            return `<span class="branch-ply ${cls}" data-idx="${idx}">${p.san}</span>`;
+            return `<span class="branch-ply ${cls}" data-idx="${idx}">${escapeHtml(p.san || '')}</span>`;
         })
         .join(' ');
 
