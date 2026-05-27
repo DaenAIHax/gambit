@@ -34,6 +34,7 @@ from typing import Iterator
 
 import chess.engine
 
+from .komodo import open_komodo
 from .leela import open_leela
 from .maia import open_maia
 from .stockfish import open_stockfish
@@ -66,6 +67,10 @@ def _open_for_id(engine_id: str) -> chess.engine.SimpleEngine:
         # 2 threads keeps analysis snappy without monopolizing a typical
         # 4-8 core dev machine when several engines run in parallel.
         return open_stockfish(threads=2)
+    if engine_id == "komodo":
+        # Komodo (vanilla) is UCI-standard so it slots in the same way
+        # as Stockfish — the resolver picks the user's activated binary.
+        return open_komodo(threads=2)
     if engine_id.startswith("leela:"):
         tier = engine_id.split(":", 1)[1]
         return open_leela(tier=tier, threads=2)

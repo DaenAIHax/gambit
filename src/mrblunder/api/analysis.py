@@ -26,6 +26,7 @@ from mrblunder.analysis.post_game import _analyse_multipv
 from mrblunder.engines import (
     LEELA_TIERS,
     MAIA_RATINGS,
+    komodo_available,
     leela_available,
     leela_installed_tiers,
     maia_available,
@@ -78,6 +79,7 @@ class EnginesStatusResponse(BaseModel):
     stockfish: bool
     maia: bool
     leela: bool
+    komodo: bool
     maia_ratings: list[int]    # buckets the user can pick if maia=true
     leela_tiers: list[str]     # network tiers if leela=true
 
@@ -92,6 +94,7 @@ def engines_status() -> EnginesStatusResponse:
         stockfish=True,  # required; if it's missing the app wouldn't have started
         maia=maia_ok,
         leela=leela_ok,
+        komodo=komodo_available(),
         # Filter to ratings/tiers whose weights actually exist — callers
         # use this list to populate the analysis stack; offering a rating
         # we can't run would just produce a "engine not installed" card.
@@ -154,6 +157,8 @@ class MultiEngineResponse(BaseModel):
 def _engine_label(engine_id: str) -> str:
     if engine_id == "stockfish":
         return "Stockfish"
+    if engine_id == "komodo":
+        return "Komodo"
     if engine_id.startswith("leela:"):
         return f"Leela ({engine_id.split(':', 1)[1]})"
     if engine_id.startswith("maia:"):
@@ -164,6 +169,8 @@ def _engine_label(engine_id: str) -> str:
 def _engine_is_available(engine_id: str) -> bool:
     if engine_id == "stockfish":
         return True  # process required at boot
+    if engine_id == "komodo":
+        return komodo_available()
     if engine_id.startswith("leela:"):
         if not leela_available():
             return False
