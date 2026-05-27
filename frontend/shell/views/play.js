@@ -1030,7 +1030,7 @@ function PlayerStrip({ kind, label, isUser }) {
         h("span", {
             class: `play-view-player-avatar avatar-${kind}`,
             "aria-hidden": "true",
-        }, KIND_GLYPH[kind] || "?"),
+        }, KIND_GLYPH[kind] ?? "?"),
         h("span", { class: "play-view-player-label" }, label),
     );
 }
