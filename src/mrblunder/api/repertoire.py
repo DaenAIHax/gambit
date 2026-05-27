@@ -519,22 +519,39 @@ def import_folder_pgn(
             break
         counter += 1
 
-        # Collect mainline moves; bail on illegal (we'd rather lose one
-        # game than persist a broken rep).
-        moves: list[tuple[str, str]] = []  # (fen_before, uci)
+        # Collect every move in the game tree — mainline plus any
+        # variations — so a tree-shaped PGN imports as a tree of cards.
+        # De-dup on (position, uci) so siblings sharing a prefix don't
+        # produce duplicate cards.
+        moves_set: set[tuple[str, str, str]] = set()  # (fen, uci, epd)
+        moves: list[tuple[str, str]] = []  # (fen_before, uci) preserves insertion order
         start_fen = game.headers.get("FEN", chess.STARTING_FEN)
         try:
-            board = chess.Board(start_fen)
+            root_board = chess.Board(start_fen)
         except ValueError:
             skipped_games += 1
             continue
+
         ok = True
-        for move in game.mainline_moves():
-            if move not in board.legal_moves:
-                ok = False
-                break
-            moves.append((board.fen(), move.uci()))
-            board.push(move)
+
+        def collect(node: chess.pgn.GameNode, board: chess.Board) -> None:
+            nonlocal ok
+            for child in node.variations:
+                mv = child.move
+                if mv is None or mv not in board.legal_moves:
+                    ok = False
+                    return
+                key = (board.fen(), mv.uci(), board.epd())
+                if key not in moves_set:
+                    moves_set.add(key)
+                    moves.append((board.fen(), mv.uci()))
+                board.push(mv)
+                collect(child, board)
+                board.pop()
+                if not ok:
+                    return
+
+        collect(game, root_board)
         if not ok or not moves:
             skipped_games += 1
             continue
@@ -654,6 +671,13 @@ def create_card(
     req: CardCreateRequest,
     db: DbSession = Depends(get_db),
 ):
+    """Add a card to the repertoire.
+
+    Variations are supported: same `position_key` may carry multiple
+    cards with different `expected_move_uci` (e.g. "vs 1.e4 I play
+    Najdorf 70%, Dragon 30%"). The 409 only fires when the *exact*
+    (position, expected move) pair already exists — re-saving the same
+    line is still idempotent."""
     _get_repertoire_or_404(db, rep_id)
     position_key, fen, san = _parse_card_input(req.fen, req.expected_move_uci)
 
@@ -661,12 +685,13 @@ def create_card(
         select(RepertoireCard).where(
             RepertoireCard.repertoire_id == rep_id,
             RepertoireCard.position_key == position_key,
+            RepertoireCard.expected_move_uci == req.expected_move_uci,
         )
     ).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(
             409,
-            "a card already exists for this position in this repertoire",
+            "this position already has a card with the same expected move",
         )
 
     card = RepertoireCard(
@@ -698,10 +723,12 @@ def create_cards_bulk(
     UI's 'Save whole line' button.
 
     All-or-nothing on validation: if any payload entry is malformed
-    (bad FEN, illegal move) the whole batch rejects with 400. Cards
-    whose position already has a card in this repertoire are silently
-    skipped so re-saving a line that overlaps an existing prefix Just
-    Works (only the new tail is appended).
+    (bad FEN, illegal move) the whole batch rejects with 400.
+    De-duplication is on the (position, expected move) pair: re-saving
+    the same line is idempotent, but saving a *variation* (same position,
+    different move — e.g. adding a second response to 1.e4) creates a new
+    card. So importing a tree of lines that share a prefix just appends
+    the new branches.
     """
     _get_repertoire_or_404(db, rep_id)
 
@@ -723,23 +750,31 @@ def create_cards_bulk(
         note = (entry.note or "").strip() or None
         parsed.append((position_key, fen, san, note))
 
-    # Skip-if-exists in a single SELECT so we don't fire N queries.
-    keys = [p[0] for p in parsed]
-    existing_keys: set[str] = set(db.execute(
-        select(RepertoireCard.position_key).where(
+    # Skip-if-exists on the (position, expected move) pair. One SELECT
+    # for the whole batch — N queries would be wasteful for a 30-ply line.
+    pairs_in_batch = {
+        (p[0], entry.expected_move_uci)
+        for p, entry in zip(parsed, req.cards)
+    }
+    existing_pairs: set[tuple[str, str]] = set(db.execute(
+        select(
+            RepertoireCard.position_key,
+            RepertoireCard.expected_move_uci,
+        ).where(
             RepertoireCard.repertoire_id == rep_id,
-            RepertoireCard.position_key.in_(keys),
+            RepertoireCard.position_key.in_({p[0] for p in pairs_in_batch}),
         )
-    ).scalars().all())
+    ).all())
 
     created: list[RepertoireCard] = []
     skipped = 0
-    seen_in_batch: set[str] = set()
+    seen_in_batch: set[tuple[str, str]] = set()
     for (position_key, fen, san, note), entry in zip(parsed, req.cards):
-        if position_key in existing_keys or position_key in seen_in_batch:
+        pair = (position_key, entry.expected_move_uci)
+        if pair in existing_pairs or pair in seen_in_batch:
             skipped += 1
             continue
-        seen_in_batch.add(position_key)
+        seen_in_batch.add(pair)
         card = RepertoireCard(
             repertoire_id=rep_id,
             position_key=position_key,
@@ -762,28 +797,36 @@ def create_cards_bulk(
 
 @router.get(
     "/{rep_id}/cards/by-position",
-    response_model=CardOut | None,
+    response_model=list[CardOut],
 )
-def card_by_position(
+def cards_by_position(
     rep_id: uuid.UUID,
     position_key: str,
     db: DbSession = Depends(get_db),
 ):
-    """Find the card (if any) that starts from a given EPD in this rep.
+    """Find every card that starts from a given EPD in this repertoire.
 
     Used by Practice mode to chain cards into a continuous line: after
     rating Good the frontend computes apply(fen, move).epd() and asks
-    here for the next card. Returns null if the line ends — UI offers
-    'Play vs engine from here'.
+    here for the next step. A repertoire is a tree of lines, so a
+    position can carry zero, one, or several cards:
+
+      - 0 → line ends; UI offers "Play vs engine from here".
+      - 1 → continue down that branch (the common case for mainline reps).
+      - >1 → branch point; UI asks the user which line to drill (or
+            auto-picks by due/state for the opponent's reply).
+
+    Cards are ordered by created_at so the user sees the branches in
+    the order they were added — predictable for picker UIs.
     """
     _get_repertoire_or_404(db, rep_id)
-    card = db.execute(
+    cards = db.execute(
         select(RepertoireCard).where(
             RepertoireCard.repertoire_id == rep_id,
             RepertoireCard.position_key == position_key,
-        )
-    ).scalar_one_or_none()
-    return _to_card_out(card) if card is not None else None
+        ).order_by(RepertoireCard.created_at.asc())
+    ).scalars().all()
+    return [_to_card_out(c) for c in cards]
 
 
 @router.delete("/{rep_id}/cards/{card_id}", status_code=204)
@@ -967,9 +1010,14 @@ def _safe_filename(name: str) -> str:
 
 
 def _build_pgn_for_rep(rep: Repertoire, db: DbSession) -> chess.pgn.Game:
-    """Walk the rep's mainline starting from its starting_fen and emit a
-    chess.pgn.Game ready to be serialized. Shared between single-rep
-    export and folder export (which concatenates several games)."""
+    """Walk the rep's tree of lines starting from its starting_fen and emit
+    a chess.pgn.Game ready to be serialized. Shared between single-rep
+    export and folder export.
+
+    For each position the rep has N cards (one per branch). The first
+    card (oldest by created_at) becomes the mainline continuation; any
+    additional cards become PGN variations at that node. Recursion goes
+    depth-first so each branch carries its own sub-tree."""
     game = chess.pgn.Game()
     game.headers["Event"] = "Mr Blunder repertoire"
     game.headers["White"] = rep.name
@@ -981,35 +1029,48 @@ def _build_pgn_for_rep(rep: Repertoire, db: DbSession) -> chess.pgn.Game:
     if start_fen != chess.STARTING_FEN:
         game.setup(start_fen)
 
-    node = game
-    seen_positions: set[str] = set()
-    while True:
+    # `path_epds` tracks positions currently on the recursion stack so a
+    # benign transposition (sibling branch loops back to an ancestor)
+    # doesn't spin forever. Cleared on backtrack so a transposition
+    # reached again via a different path still gets rendered.
+    path_epds: set[str] = set()
+
+    def walk(node: chess.pgn.GameNode, board: chess.Board) -> None:
         epd = board.epd()
-        if epd in seen_positions:
-            break  # cycle guard
-        seen_positions.add(epd)
-        card = db.execute(
+        if epd in path_epds:
+            return
+        path_epds.add(epd)
+        cards = db.execute(
             select(RepertoireCard).where(
                 RepertoireCard.repertoire_id == rep.id,
                 RepertoireCard.position_key == epd,
-            )
-        ).scalar_one_or_none()
-        if card is None:
-            break
-        try:
-            move = chess.Move.from_uci(card.expected_move_uci)
-        except ValueError:
-            logger.warning("export: bad UCI in card %s: %r", card.id, card.expected_move_uci)
-            break
-        if move not in board.legal_moves:
-            logger.warning("export: illegal move in card %s: %r at %s",
-                           card.id, card.expected_move_uci, epd)
-            break
-        node = node.add_variation(move)
-        if card.note:
-            node.comment = card.note
-        board.push(move)
+            ).order_by(RepertoireCard.created_at.asc())
+        ).scalars().all()
+        for card in cards:
+            try:
+                move = chess.Move.from_uci(card.expected_move_uci)
+            except ValueError:
+                logger.warning(
+                    "export: bad UCI in card %s: %r", card.id, card.expected_move_uci,
+                )
+                continue
+            if move not in board.legal_moves:
+                logger.warning(
+                    "export: illegal move in card %s: %r at %s",
+                    card.id, card.expected_move_uci, epd,
+                )
+                continue
+            # First add_variation on a node becomes the mainline; subsequent
+            # calls become sidelines — the natural shape we want.
+            child = node.add_variation(move)
+            if card.note:
+                child.comment = card.note
+            board.push(move)
+            walk(child, board)
+            board.pop()
+        path_epds.discard(epd)
 
+    walk(game, board)
     return game
 
 
@@ -1040,10 +1101,14 @@ def import_repertoire_pgn(
 ):
     """Import a PGN file into the repertoire.
 
-    Each game's mainline becomes a sequence of cards (one per ply).
-    Variations are ignored — the rep can only hold one card per position
-    for now. Multiple games in the same file are all merged; cards
-    whose position already exists are skipped.
+    Each game's tree of moves becomes a tree of cards. Variations are
+    walked recursively — at every variation node we emit one card per
+    branch (mainline + sidelines), so a tree-shaped PGN round-trips
+    cleanly with the export.
+
+    Multiple games in the same file are all merged; cards whose
+    (position, expected_move) pair already exists are silently skipped
+    by the underlying bulk create.
 
     The PGN's starting position has to match the rep's starting FEN, or
     we reject — silently grafting a foreign line into the middle of the
@@ -1065,6 +1130,28 @@ def import_repertoire_pgn(
     pgn_io = io.StringIO(text)
     payload: list[CardCreateRequest] = []
     games_read = 0
+
+    def walk_node(node: chess.pgn.GameNode, board: chess.Board) -> None:
+        """Emit one CardCreateRequest per move out of this node — covers
+        both the mainline and every variation at this point in the tree —
+        then recurse into each branch on its own board copy."""
+        for child in node.variations:
+            move = child.move
+            if move is None or move not in board.legal_moves:
+                # Malformed branch — log via the caller's exception path
+                # rather than silently skipping the rest of the game.
+                raise HTTPException(
+                    400,
+                    f"PGN game #{games_read} contains an illegal move",
+                )
+            payload.append(CardCreateRequest(
+                fen=board.fen(),
+                expected_move_uci=move.uci(),
+            ))
+            board.push(move)
+            walk_node(child, board)
+            board.pop()
+
     while True:
         game = chess.pgn.read_game(pgn_io)
         if game is None:
@@ -1079,19 +1166,7 @@ def import_repertoire_pgn(
                 f"PGN game #{games_read} starts at a different position "
                 f"than this repertoire — can't merge cleanly",
             )
-        board = game.board()
-        for move in game.mainline_moves():
-            if move not in board.legal_moves:
-                # The PGN is malformed; bail rather than silently dropping.
-                raise HTTPException(
-                    400,
-                    f"PGN game #{games_read} contains an illegal move",
-                )
-            payload.append(CardCreateRequest(
-                fen=board.fen(),
-                expected_move_uci=move.uci(),
-            ))
-            board.push(move)
+        walk_node(game, game.board())
 
     if games_read == 0 or not payload:
         # Either no games parsed, or every parsed game had zero mainline

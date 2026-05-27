@@ -590,10 +590,11 @@ class RepertoireCard(Base):
     )
 
     __table_args__ = (
-        # One card per (rep, position). Transpositions converge here.
-        UniqueConstraint(
-            "repertoire_id", "position_key", name="uq_repertoire_card_position"
-        ),
+        # No (rep, position) uniqueness — a repertoire is a tree of lines,
+        # not a chain. Same position can carry several cards with
+        # different `expected_move_uci` (e.g. "vs e4 → Najdorf 70%,
+        # Dragon 30%"). De-dup happens at the application layer on
+        # (position_key, expected_move_uci).
         # Hot query: "next due card in this repertoire".
         Index("idx_repertoire_cards_due", "repertoire_id", "due"),
         # Filter new-vs-review for the practice UI.

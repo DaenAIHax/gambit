@@ -977,6 +977,10 @@ function PracticePane({ rep, onChanged, setStatus }) {
     const [outcome, setOutcome] = useState(null);     // { played_uci, correct }
     const [submitting, setSubmitting] = useState(false);
     const [lineEnd, setLineEnd] = useState(null);     // { fen } or null
+    // When the post-reply position has more than one user card (a branch
+    // point), the canonical first is drilled by setCard and the rest land
+    // here so a small "switch branch" affordance can offer them up.
+    const [branchAlternatives, setBranchAlternatives] = useState(null);
     const aliveRef = useRef(true);
     useEffect(() => () => { aliveRef.current = false; }, []);
 
@@ -986,6 +990,7 @@ function PracticePane({ rep, onChanged, setStatus }) {
         setOutcome(null);
         setLineEnd(null);
         setLastMove(null);
+        setBranchAlternatives(null);
         try {
             const c = await apiGet(
                 `/api/repertoires/${rep.id}/cards/next-due?color=${col}`,
@@ -1022,15 +1027,18 @@ function PracticePane({ rep, onChanged, setStatus }) {
         // "Again" = re-drill this line from its first move. We find the
         // first card by querying by-position with the rep's starting FEN.
         // If the rep starts elsewhere (custom starting_fen), that's the
-        // root of the line.
+        // root of the line. With branching reps the endpoint returns
+        // multiple cards — we pick the canonical first (oldest by
+        // created_at, which is how the backend orders them).
         const startFen = rep.starting_fen || STANDARD_FEN;
         const startEpd = epdFromFen(startFen);
         try {
-            const c = await apiGet(
+            const cards = await apiGet(
                 `/api/repertoires/${rep.id}/cards/by-position`
                 + `?position_key=${encodeURIComponent(startEpd)}`,
             );
             if (!aliveRef.current) return;
+            const c = (cards && cards.length) ? cards[0] : null;
             if (c) {
                 // Only restart from start if the practice-color's first
                 // card sits at that position — otherwise fall back to
@@ -1041,6 +1049,9 @@ function PracticePane({ rep, onChanged, setStatus }) {
                     setOutcome(null);
                     setLastMove(null);
                     setLineEnd(null);
+                    setBranchAlternatives(
+                        cards.length > 1 ? cards.slice(1) : null,
+                    );
                     return;
                 }
             }
@@ -1137,13 +1148,18 @@ function PracticePane({ rep, onChanged, setStatus }) {
                 return;
             }
 
-            // Look up the opponent's card (turn matches *the other color*).
+            // Look up the opponent's reply (turn matches *the other color*).
+            // With branching reps there may be several saved opponent
+            // replies — we pick the canonical first one as the auto-played
+            // reply. A future picker UI could let the user choose which
+            // opponent line to drill against.
             const oppEpd = epdFromFen(fenAfterExpected);
-            const oppCard = await apiGet(
+            const oppCards = await apiGet(
                 `/api/repertoires/${rep.id}/cards/by-position`
                 + `?position_key=${encodeURIComponent(oppEpd)}`,
             );
             if (!aliveRef.current) return;
+            const oppCard = (oppCards && oppCards.length) ? oppCards[0] : null;
 
             if (!oppCard) {
                 // Line ends here — no saved opponent reply. CTA: play vs engine.
@@ -1166,18 +1182,28 @@ function PracticePane({ rep, onChanged, setStatus }) {
             if (!aliveRef.current) return;
 
             // Look up the user's next card from the post-reply position.
+            // Multiple cards = branch point; pick the canonical first
+            // and stash the rest so the UI can offer a "switch branch"
+            // affordance (shown via setBranchAlternatives below).
             const userEpd = epdFromFen(fenAfterReply);
-            const nextUserCard = await apiGet(
+            const nextUserCards = await apiGet(
                 `/api/repertoires/${rep.id}/cards/by-position`
                 + `?position_key=${encodeURIComponent(userEpd)}`,
             );
             if (!aliveRef.current) return;
+            const nextUserCard = (nextUserCards && nextUserCards.length)
+                ? nextUserCards[0] : null;
 
             if (nextUserCard) {
                 setCard(nextUserCard);
                 setBoardFen(nextUserCard.fen);
                 setLastMove(null);
                 setOutcome(null);
+                setBranchAlternatives(
+                    nextUserCards.length > 1
+                        ? nextUserCards.slice(1)
+                        : null,
+                );
             } else {
                 // User's line ends after the opponent's reply.
                 setLineEnd({ fen: fenAfterReply });
@@ -1222,6 +1248,29 @@ function PracticePane({ rep, onChanged, setStatus }) {
                             })?.san || outcome.played_uci
                         }).`,
                 ),
+            branchAlternatives && branchAlternatives.length && outcome == null
+                ? h("div", { class: "repertoire-branch-switch" },
+                    h("div", { class: "muted repertoire-branch-switch-title" },
+                        `Other branches from this position (${branchAlternatives.length}):`),
+                    ...branchAlternatives.map((alt) => h("button", {
+                        key: alt.id,
+                        type: "button",
+                        class: "repertoire-branch-pill",
+                        title: "Drill this branch instead",
+                        onClick: () => {
+                            setCard(alt);
+                            setBoardFen(alt.fen);
+                            setOutcome(null);
+                            setLastMove(null);
+                            setBranchAlternatives(
+                                branchAlternatives
+                                    .filter((b) => b.id !== alt.id)
+                                    .concat([card]),
+                            );
+                        },
+                    }, alt.expected_move_san)),
+                )
+                : null,
         ),
         ),
     );
