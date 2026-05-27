@@ -387,17 +387,18 @@ export function ReviewView({ tab }) {
     const dynamicEnginesKey = dynamicEngineIds.join(",");
 
     // --- Live engine stack (Maia / Leela / …) ----------------------------
-    // One /multi-engine call per (ply, engine-set). Two safety nets so
-    // rapid arrow-key scrolling through a game doesn't pile up engine
-    // processes:
-    //   1. 250ms debounce — give the user time to land on a ply before
-    //      we spawn lc0 / maia / leela (each boot loads a weights file,
-    //      and lc0+big is multi-second cold).
-    //   2. AbortController — when currentPly changes, cancel the
-    //      previous fetch so the browser's 6-connection-per-host pool
-    //      doesn't end up gated by stale analysis requests (this was
-    //      starving /api/games and showing "Loading…" forever in the
-    //      Games tab).
+    // One /multi-engine-stream call per (ply, engine-set). Server-Sent
+    // Events: each engine emits incremental `update`s as its search
+    // deepens, plus a final `done`. We surface every update to the UI
+    // so the eval refines live (the lc0 depth-18 wait used to be 30+s
+    // of nothing — now the user sees d8, d12, d15, …).
+    //
+    // Safety nets carried over from the non-streaming path:
+    //   - 250ms debounce so rapid arrow-key scrolling doesn't fire a
+    //     request per ply.
+    //   - AbortController cancels the in-flight stream when the user
+    //     moves on, so the backend workers stop iterating and free the
+    //     engine lock for the next ply.
     useEffect(() => {
         if (!game || currentPly === 0 || branchState) return;
         if (!dynamicEngineIds.length) return;
@@ -412,54 +413,96 @@ export function ReviewView({ tab }) {
         const myToken = ++enginesTokenRef.current;
         const fen = m.fen_after;
         const controller = new AbortController();
+
+        function sanForUci(uci) {
+            if (!uci || uci.length < 4) return uci;
+            try {
+                const c = new Chess(fen);
+                const mv = c.move({
+                    from: uci.slice(0, 2),
+                    to: uci.slice(2, 4),
+                    promotion: uci.slice(4) || undefined,
+                });
+                return mv ? mv.san : uci;
+            } catch { return uci; }
+        }
+
+        function applyEvent(ev) {
+            if (!ev || !ev.engine) return;
+            if (myToken !== enginesTokenRef.current) return;
+            const bucket = liveEnginesRef.current.get(myPly) || new Map();
+            const prev = bucket.get(ev.engine) || {};
+            if (ev.type === "error") {
+                bucket.set(ev.engine, {
+                    label: ev.label || prev.label || ev.engine,
+                    error: ev.error || "engine error",
+                    multipv: [],
+                    available: false,
+                });
+            } else {
+                const lines = (ev.multipv || []).map((line) => ({
+                    ...line,
+                    move_san: sanForUci(line.move_uci),
+                }));
+                bucket.set(ev.engine, {
+                    label: ev.label || prev.label || ev.engine,
+                    depth: ev.depth ?? prev.depth ?? null,
+                    eval_cp: ev.eval_cp ?? null,
+                    eval_mate: ev.eval_mate ?? null,
+                    multipv: lines.length ? lines : (prev.multipv || []),
+                    error: null,
+                    available: true,
+                });
+            }
+            liveEnginesRef.current.set(myPly, bucket);
+            if (myPly === currentPly) setEnginesVersion((v) => v + 1);
+        }
+
         const timer = setTimeout(() => {
             (async () => {
+                let res;
                 try {
-                    const res = await fetch("/api/analysis/multi-engine", {
+                    res = await fetch("/api/analysis/multi-engine-stream", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                             fen,
                             multipv: 3,
                             engines: missing,
+                            time_limit: 4.0,
                         }),
                         signal: controller.signal,
                     });
-                    if (!res.ok) return;
-                    if (myToken !== enginesTokenRef.current) return;
-                    const data = await res.json();
-                    const bucket = liveEnginesRef.current.get(myPly)
-                        || new Map();
-                    for (const result of (data.results || [])) {
-                        if (!result || !result.engine) continue;
-                        const lines = (result.multipv || []).map((line) => {
-                            let san = line.move_uci;
-                            if (line.move_uci && line.move_uci.length >= 4) {
-                                try {
-                                    const c = new Chess(fen);
-                                    const mv = c.move({
-                                        from: line.move_uci.slice(0, 2),
-                                        to: line.move_uci.slice(2, 4),
-                                        promotion: line.move_uci.slice(4) || undefined,
-                                    });
-                                    if (mv) san = mv.san;
-                                } catch { /* fall back to UCI */ }
-                            }
-                            return { ...line, move_san: san };
-                        });
-                        bucket.set(result.engine, {
-                            label: result.label || result.engine,
-                            depth: result.depth,
-                            eval_cp: result.eval_cp,
-                            eval_mate: result.eval_mate,
-                            multipv: lines,
-                            error: result.error || null,
-                            available: result.available !== false,
-                        });
-                    }
-                    liveEnginesRef.current.set(myPly, bucket);
-                    if (myPly === currentPly) {
-                        setEnginesVersion((v) => v + 1);
+                    if (!res.ok || !res.body) return;
+                } catch (err) {
+                    if (err && err.name === "AbortError") return;
+                    return;
+                }
+                // SSE parser: split the raw stream on blank-line event
+                // separators and parse each "data: …" payload as JSON.
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = "";
+                try {
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) break;
+                        buffer += decoder.decode(value, { stream: true });
+                        let sep;
+                        while ((sep = buffer.indexOf("\n\n")) !== -1) {
+                            const raw = buffer.slice(0, sep);
+                            buffer = buffer.slice(sep + 2);
+                            // Each event may have one or more "data:" lines.
+                            const dataLines = raw.split("\n")
+                                .filter((l) => l.startsWith("data:"))
+                                .map((l) => l.slice(5).trimStart());
+                            if (!dataLines.length) continue;
+                            const payload = dataLines.join("\n");
+                            if (!payload || payload === "{}") continue;
+                            try {
+                                applyEvent(JSON.parse(payload));
+                            } catch { /* malformed line, skip */ }
+                        }
                     }
                 } catch (err) {
                     if (err && err.name === "AbortError") return;
@@ -470,9 +513,6 @@ export function ReviewView({ tab }) {
             clearTimeout(timer);
             controller.abort();
         };
-        // We depend on dynamicEnginesKey (a string) instead of the array
-        // itself so identity-stable arrays don't re-trigger; new engines
-        // appearing in the set do.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [game, currentPly, branchState, dynamicEnginesKey]);
 

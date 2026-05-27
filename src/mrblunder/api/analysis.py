@@ -9,12 +9,17 @@ No game context needed — caller supplies the FEN.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import threading
+import time as _time
 from concurrent.futures import ThreadPoolExecutor
 
 import chess
 import chess.engine
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from mrblunder.analysis.post_game import _analyse_multipv
@@ -121,6 +126,10 @@ class MultiEngineRequest(BaseModel):
     # Empty list means "pick the default set" so the UI doesn't have to
     # know which engines are installed.
     engines: list[str] = Field(default_factory=list)
+    # Total seconds each engine may search. Used by the streaming
+    # endpoint only — /multi-engine still uses `depth` since it returns
+    # one snapshot at the end. None = server picks 3.0s.
+    time_limit: float | None = Field(default=None, ge=0.2, le=30.0)
 
 
 class MultiEngineResult(BaseModel):
@@ -262,6 +271,191 @@ def multi_engine(req: MultiEngineRequest) -> MultiEngineResponse:
     return MultiEngineResponse(
         fen=req.fen, side_to_move=side, is_game_over=False, results=results,
     )
+
+
+# ---------- Streaming multi-engine ----------------------------------------
+# Same shape as /multi-engine but as SSE events: each engine emits "update"
+# events as its search deepens, plus a final "done" when its time budget
+# expires. Lets the UI show eval refining live instead of waiting for the
+# slowest engine. Especially relevant for lc0 (Leela): depth 18 in MCTS
+# can take 30s+, but the user sees usable d8 / d12 numbers within a second.
+#
+# Format: one `data: {...}\n\n` per event. Each event JSON has:
+#   - engine: id ("stockfish", "maia:1900", "leela:big")
+#   - label: human-readable label
+#   - type:  "update" | "done" | "error"
+#   - depth, eval_cp, eval_mate, multipv  (when type=update/done)
+#   - error (when type=error)
+# A final `event: end\ndata: {}\n\n` closes the stream.
+
+STREAM_DEFAULT_TIME = 3.0
+STREAM_EMIT_THROTTLE_S = 0.25
+
+
+def _stream_engine_worker(engine_id: str, fen: str, multipv: int,
+                          time_limit: float,
+                          cancel_event: threading.Event,
+                          loop: asyncio.AbstractEventLoop,
+                          queue: asyncio.Queue) -> None:
+    """Run one engine inside a thread, push partial results to a queue
+    consumed by the async SSE generator."""
+    label = _engine_label(engine_id)
+
+    def emit(payload: dict) -> None:
+        # Drop emits after cancel — the consumer is gone.
+        if cancel_event.is_set():
+            return
+        try:
+            asyncio.run_coroutine_threadsafe(queue.put(payload), loop)
+        except Exception:  # noqa: BLE001 — loop may be closed
+            pass
+
+    if not _engine_is_available(engine_id):
+        emit({"engine": engine_id, "label": label, "type": "error",
+              "error": "engine not installed"})
+        return
+
+    try:
+        board = chess.Board(fen)
+    except ValueError as exc:
+        emit({"engine": engine_id, "label": label, "type": "error",
+              "error": str(exc)})
+        return
+
+    try:
+        with get_engine(engine_id) as eng:
+            # Maia is a 1-node policy network — single emit, no streaming.
+            if engine_id.startswith("maia:"):
+                if board.is_game_over(claim_draw=True):
+                    emit({"engine": engine_id, "label": label, "type": "done",
+                          "multipv": []})
+                    return
+                move = maia_play_move(eng, board)
+                uci = move.uci()
+                emit({
+                    "engine": engine_id, "label": label, "type": "done",
+                    "depth": None, "eval_cp": None, "eval_mate": None,
+                    "best_move_uci": uci,
+                    "multipv": [{"rank": 1, "move_uci": uci,
+                                 "eval_cp": None, "eval_mate": None,
+                                 "pv": [uci]}],
+                })
+                return
+
+            # Stockfish / Leela: iterate over partial `info` updates as
+            # the engine deepens its search. Each `info` carries one
+            # multipv index; we accumulate them by index and emit a
+            # snapshot every STREAM_EMIT_THROTTLE_S so the wire isn't
+            # flooded on a fast Stockfish.
+            limit = chess.engine.Limit(time=time_limit)
+            lines: dict[int, dict] = {}
+            last_emit = 0.0
+            last_depth = None
+            with eng.analysis(board, limit, multipv=multipv) as analysis:
+                for info in analysis:
+                    if cancel_event.is_set():
+                        break
+                    mpv = info.get("multipv", 1)
+                    score = info.get("score")
+                    pv = info.get("pv", [])
+                    if not pv:
+                        continue
+                    lines[mpv] = {
+                        "rank": mpv,
+                        "move_uci": pv[0].uci(),
+                        "eval_cp": (score.pov(board.turn).score(mate_score=None)
+                                    if score else None),
+                        "eval_mate": score.pov(board.turn).mate() if score else None,
+                        "pv": [m.uci() for m in pv[:8]],
+                    }
+                    last_depth = info.get("depth", last_depth)
+                    now = _time.monotonic()
+                    if now - last_emit >= STREAM_EMIT_THROTTLE_S:
+                        sorted_lines = [lines[k] for k in sorted(lines)]
+                        top = sorted_lines[0]
+                        emit({
+                            "engine": engine_id, "label": label,
+                            "type": "update",
+                            "depth": last_depth,
+                            "eval_cp": top["eval_cp"],
+                            "eval_mate": top["eval_mate"],
+                            "best_move_uci": top["move_uci"],
+                            "multipv": sorted_lines,
+                        })
+                        last_emit = now
+            # Final snapshot.
+            sorted_lines = [lines[k] for k in sorted(lines)]
+            top = sorted_lines[0] if sorted_lines else None
+            emit({
+                "engine": engine_id, "label": label, "type": "done",
+                "depth": last_depth,
+                "eval_cp": top["eval_cp"] if top else None,
+                "eval_mate": top["eval_mate"] if top else None,
+                "best_move_uci": top["move_uci"] if top else None,
+                "multipv": sorted_lines,
+            })
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("stream worker failed for %s: %s", engine_id, exc)
+        emit({"engine": engine_id, "label": label, "type": "error",
+              "error": str(exc)})
+
+
+@router.post("/multi-engine-stream")
+async def multi_engine_stream(req: MultiEngineRequest):
+    """SSE stream of incremental engine evaluations.
+
+    Same input as /multi-engine, but instead of a single JSON response
+    we push one event per partial update plus a `done` per engine.
+    Frontend reads via fetch() ReadableStream (EventSource doesn't
+    support POST)."""
+    try:
+        chess.Board(req.fen)
+    except ValueError as exc:
+        raise HTTPException(400, f"invalid FEN: {exc}") from exc
+
+    engines = req.engines or list(MULTI_ENGINE_DEFAULT_SET)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for eid in engines:
+        if eid not in seen:
+            seen.add(eid)
+            ordered.append(eid)
+
+    time_limit = req.time_limit or STREAM_DEFAULT_TIME
+    multipv = req.multipv
+
+    async def event_stream():
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue()
+        cancel_event = threading.Event()
+        threads: list[threading.Thread] = []
+        for eid in ordered:
+            t = threading.Thread(
+                target=_stream_engine_worker,
+                args=(eid, req.fen, multipv, time_limit, cancel_event,
+                      loop, queue),
+                daemon=True,
+            )
+            t.start()
+            threads.append(t)
+
+        finished = 0
+        total = len(ordered)
+        try:
+            while finished < total:
+                item = await queue.get()
+                yield f"data: {json.dumps(item)}\n\n"
+                if item.get("type") in ("done", "error"):
+                    finished += 1
+            yield "event: end\ndata: {}\n\n"
+        finally:
+            # Signal workers to stop iterating; they release their
+            # engine lock and the next request can grab it. We don't
+            # join the threads — they exit quickly once the analysis
+            # context manager closes.
+            cancel_event.set()
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
 @router.post("/quick", response_model=QuickAnalysisResponse)
