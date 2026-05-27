@@ -18,7 +18,7 @@ import logging
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session as DbSession
 
 from mrblunder.db import SessionLocal
@@ -113,7 +113,10 @@ def search_openings(
     limit: int = Query(30, ge=1, le=200),
     db: DbSession = Depends(get_db),
 ):
-    """Case-insensitive substring match on opening name.
+    """Case-insensitive substring match on opening name OR ECO code.
+
+    Matching on ECO ("B02", "C60") lets users jump straight to a family
+    by its classification code without remembering the long name.
 
     Results are ordered by ply ascending so the user sees the *main* line
     of a family before its deeper sub-variations.
@@ -122,7 +125,7 @@ def search_openings(
     stmt = (
         select(Opening)
         .where(Opening.pgn.is_not(None))
-        .where(Opening.name.ilike(needle))
+        .where(or_(Opening.name.ilike(needle), Opening.eco.ilike(needle)))
         .order_by(Opening.ply.asc(), Opening.name.asc())
         .limit(limit)
     )

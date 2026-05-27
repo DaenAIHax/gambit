@@ -5,15 +5,18 @@
 // for users who already know the line they want. Reuses the same
 // /api/openings/* endpoints as openings.js so behaviour stays in lockstep.
 //
-// Click a variation → POST /api/games with that variation as start_moves,
-// then redirect to /?game=<id> (the legacy play screen still owns the
-// live game UI).
+// Click "Open in review" → POST /api/games with the variation as
+// start_moves, then openReviewTab(game.id). The Review tab is the
+// branching point: from there the user can drag pieces to explore,
+// hit "Replay from here" to play vs the engine, or just read the eval.
+// Click "Save to rep" instead to push the variation's mainline into a
+// repertoire as cards (shared SaveToRepertoireDialog, same bulk endpoint
+// used by Explore and Review).
 //
 // Differences vs legacy openings.js:
-//   - No <start-game-dialog>: the top controls (color/engine/strength)
-//     are used inline; we don't pop a modal before spawning. The legacy
-//     dialog isn't ported to the shell yet, and the inline controls
-//     already cover the same fields it asked for.
+//   - No opponent setup controls: Review picks up the user's default
+//     engine when they hit "Replay from here", so the upfront picker is
+//     wasted clicks for users who actually wanted to analyze.
 //   - Miniboards go through the shared MiniBoard wrapper, not raw
 //     Chessground.
 
@@ -22,6 +25,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Chess } from "chess.js";
 
 import { MiniBoard } from "../components/board.js";
+import { SaveToRepertoireDialog } from "../components/save-to-rep-dialog.js";
+import { openReviewTab } from "../app.js";
 
 // ---------------------------------------------------------------------------
 // Endpoints — keep in sync with src/mrblunder/api/openings.py
@@ -55,16 +60,35 @@ function fenAfterUci(ucis) {
     return chess.fen();
 }
 
+// Build a bulk-cards payload from a UCI list. Each card's `fen` is the
+// position *before* the move was played — the same shape the bulk
+// endpoint expects. Stops at the first illegal ply (defensive: catalog
+// rows are loader-verified, but a future TSV drift shouldn't crash the
+// dialog).
+function cardsFromUcis(ucis) {
+    const chess = new Chess();
+    const cards = [];
+    for (const uci of ucis || []) {
+        const fenBefore = chess.fen();
+        try {
+            chess.move({
+                from: uci.slice(0, 2),
+                to: uci.slice(2, 4),
+                promotion: uci.slice(4) || undefined,
+            });
+        } catch {
+            break;
+        }
+        cards.push({ fen: fenBefore, expected_move_uci: uci });
+    }
+    return cards;
+}
+
 // ---------------------------------------------------------------------------
 // Top-level view
 // ---------------------------------------------------------------------------
 
 export function OpeningsView({ tab }) { // eslint-disable-line no-unused-vars
-    // Inline opponent controls (replace legacy <section class="openings-controls">).
-    const [userColor, setUserColor] = useState("w");
-    const [engine, setEngine] = useState("stockfish");
-    const [strength, setStrength] = useState("");
-
     // Navigation state:
     //   { kind: "groups" }
     //   { kind: "group",  group }
@@ -76,6 +100,10 @@ export function OpeningsView({ tab }) { // eslint-disable-line no-unused-vars
     const [families, setFamilies] = useState([]);      // [{ name, eco, n_variations }]
     const [hits, setHits] = useState([]);              // [{ name, eco, pgn, ply, moves_uci, ... }]
     const [status, setStatus] = useState("Loading groups…");
+
+    // Save-to-repertoire flow: { cards, defaultName } when open, null when closed.
+    const [saveToRepDialog, setSaveToRepDialog] = useState(null);
+    const [saveStatus, setSaveStatus] = useState("");
 
     // Search box — debounced. The debounce + token guards race conditions
     // when the user keeps typing while a previous request is in flight.
@@ -186,53 +214,82 @@ export function OpeningsView({ tab }) { // eslint-disable-line no-unused-vars
     }
 
     // -----------------------------------------------------------------------
-    // Spawn a new game from a variation
+    // Open a variation as a fresh Review tab
+    //
+    // We still POST /api/games because Review keys off a real gameId — but
+    // we don't seed user_color or opponent options here. Review's
+    // "Replay from here" reads the user's default engine when the time
+    // comes, so the upfront picker would just be wasted clicks. The
+    // backend defaults (user_color="w", opponent_engine="stockfish") are
+    // fine for an unplayed analysis seed.
     // -----------------------------------------------------------------------
 
-    async function spawnGame(hit) {
-        const strengthInt = parseInt(strength, 10);
-        const body = {
-            user_color: userColor,
-            opponent_type: engine,
-            opponent_strength: Number.isNaN(strengthInt) ? null : strengthInt,
-            start_moves: hit.moves_uci,
-        };
-        setStatus(`Starting "${hit.name}"…`);
+    async function openInReview(hit) {
+        setStatus(`Opening "${hit.name}" in review…`);
         try {
             const res = await fetch(API.newGame, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(body),
+                body: JSON.stringify({
+                    start_moves: hit.moves_uci,
+                    // Review reads from the DB (/full, /pgn-tree); without
+                    // immediate persistence the new game's row only lands
+                    // after the first user move, so Review would 404.
+                    persist_immediately: true,
+                }),
             });
             if (!res.ok) {
-                setStatus(`Could not start (${res.status}): ${await res.text()}`);
+                setStatus(`Could not open (${res.status}): ${await res.text()}`);
                 return;
             }
             const game = await res.json();
-            // Spawned games open in the legacy play screen at /?game=<id>
-            // (same convention as legacy openings.js/train.js/explore.js).
-            window.location.href = `/?game=${encodeURIComponent(game.id)}`;
+            openReviewTab(game.id, `${hit.eco} ${hit.name}`);
+            setStatus(`Opened "${hit.name}" in review.`);
         } catch (err) {
             setStatus(`Network error: ${err.message}`);
         }
     }
 
     // -----------------------------------------------------------------------
+    // Save a variation as repertoire cards
+    // -----------------------------------------------------------------------
+
+    function openSaveToRep(hit) {
+        const cards = cardsFromUcis(hit.moves_uci);
+        if (cards.length === 0) {
+            setSaveStatus(`"${hit.name}" has no playable moves — nothing to save.`);
+            return;
+        }
+        setSaveToRepDialog({ cards, defaultName: hit.name });
+    }
+
+    // -----------------------------------------------------------------------
     // Render
     // -----------------------------------------------------------------------
 
-    const orientation = userColor === "b" ? "black" : "white";
-
     return h("div", { class: "openings-view" },
-        h(ControlsCard, {
-            userColor, setUserColor,
-            engine, setEngine,
-            strength, setStrength,
-        }),
+        saveToRepDialog
+            ? h(SaveToRepertoireDialog, {
+                cards: saveToRepDialog.cards,
+                title: `Save "${saveToRepDialog.defaultName}" (${saveToRepDialog.cards.length} moves) to repertoire`,
+                onClose: () => setSaveToRepDialog(null),
+                onDone: ({ created, skipped, repName }) => {
+                    const tail = skipped
+                        ? `, skipped ${skipped} existing`
+                        : "";
+                    setSaveStatus(
+                        `Saved ${created} card${created === 1 ? "" : "s"} into "${repName || "repertoire"}"${tail}.`,
+                    );
+                },
+            })
+            : null,
+        saveStatus
+            ? h("div", { class: "explore-save-banner muted" }, saveStatus)
+            : null,
         h("section", { class: "openings-search" },
             h("input", {
                 type: "search",
-                placeholder: "Search by name — e.g. Caro-Kann, Sicilian Najdorf",
+                placeholder: "Search by name or ECO — e.g. Caro-Kann, B02",
                 autocomplete: "off",
                 value: query,
                 onInput: onQueryInput,
@@ -252,7 +309,7 @@ export function OpeningsView({ tab }) { // eslint-disable-line no-unused-vars
             ? h(FamiliesList, { families, onPick: (name) => openFamily(view.group, name) })
             : null,
         (view.kind === "family" || view.kind === "search")
-            ? h(VariationsList, { hits, orientation, onPlay: spawnGame })
+            ? h(VariationsList, { hits, onOpen: openInReview, onSave: openSaveToRep })
             : null,
     );
 }
@@ -260,43 +317,6 @@ export function OpeningsView({ tab }) { // eslint-disable-line no-unused-vars
 // ---------------------------------------------------------------------------
 // Subcomponents
 // ---------------------------------------------------------------------------
-
-function ControlsCard({ userColor, setUserColor, engine, setEngine, strength, setStrength }) {
-    return h("section", { class: "openings-controls" },
-        h("label", null,
-            "Play as: ",
-            h("select", {
-                value: userColor,
-                onChange: (e) => setUserColor(e.target.value),
-            },
-                h("option", { value: "w" }, "White"),
-                h("option", { value: "b" }, "Black"),
-            ),
-        ),
-        h("label", null,
-            "vs: ",
-            h("select", {
-                value: engine,
-                onChange: (e) => setEngine(e.target.value),
-            },
-                h("option", { value: "stockfish" }, "Stockfish"),
-                h("option", { value: "maia" }, "Maia (humanlike)"),
-                h("option", { value: "leela" }, "Leela"),
-            ),
-        ),
-        h("label", null,
-            "Strength / rating: ",
-            h("input", {
-                type: "number",
-                placeholder: "e.g. 1500",
-                min: "800",
-                max: "3200",
-                value: strength,
-                onInput: (e) => setStrength(e.target.value),
-            }),
-        ),
-    );
-}
 
 function Breadcrumb({ view, groupLabels, onAll, onGroup }) {
     // No crumb on root or search.
@@ -358,21 +378,21 @@ function FamiliesList({ families, onPick }) {
     );
 }
 
-function VariationsList({ hits, orientation, onPlay }) {
+function VariationsList({ hits, onOpen, onSave }) {
     if (!hits.length) return h("ul", { class: "opening-results" });
     return h("ul", { class: "opening-results" },
         hits.map((hit, i) => h(VariationRow, {
             key: `${hit.eco}-${hit.name}-${i}`,
-            hit, orientation, onPlay,
+            hit, onOpen, onSave,
         })),
     );
 }
 
-function VariationRow({ hit, orientation, onPlay }) {
+function VariationRow({ hit, onOpen, onSave }) {
     // FEN derived once per hit; chess.js replay is cheap (a few plies).
     const fen = fenAfterUci(hit.moves_uci);
     return h("li", { class: "opening-row" },
-        h(MiniBoard, { fen, orientation, size: 120 }),
+        h(MiniBoard, { fen, orientation: "white", size: 120 }),
         h("div", { class: "opening-body" },
             h("div", { class: "opening-meta" },
                 h("span", { class: "opening-eco" }, hit.eco),
@@ -380,11 +400,20 @@ function VariationRow({ hit, orientation, onPlay }) {
                 h("span", { class: "opening-ply muted" }, `${hit.ply} ply`),
             ),
             h("div", { class: "opening-pgn muted" }, hit.pgn),
+        ),
+        h("div", { class: "opening-actions" },
+            h("button", {
+                class: "opening-save",
+                type: "button",
+                onClick: () => onSave(hit),
+                title: "Save this variation as a repertoire line",
+            }, "💾 Save to rep"),
             h("button", {
                 class: "opening-play",
                 type: "button",
-                onClick: () => onPlay(hit),
-            }, "Play this →"),
+                onClick: () => onOpen(hit),
+                title: "Open in a Review tab — explore branches or replay vs engine from there",
+            }, "Open in review →"),
         ),
     );
 }

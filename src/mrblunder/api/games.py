@@ -211,6 +211,14 @@ class NewGameRequest(BaseModel):
     # back. Time-out ends the game with termination="time".
     time_initial_seconds: int | None = None
     time_increment_seconds: int | None = None
+    # Persist the Game + initial positions to the DB before returning,
+    # instead of deferring until the first user move. Used by callers
+    # that want the new game to be immediately readable through endpoints
+    # that go to the DB (e.g. /full, /pgn-tree) — Openings "Open in
+    # review" spawns a game purely to analyze, so the lazy default would
+    # 404 from the Review view. Default off keeps Play's "opened then
+    # closed" guard intact.
+    persist_immediately: bool = False
 
 
 class MoveRequest(BaseModel):
@@ -860,7 +868,12 @@ def new_game(req: NewGameRequest, db: DbSession = Depends(get_db)):
 
     session_module.add(sess)
 
-    return _state_response(sess, None, db, last_engine=last_engine_uci)
+    persisted_game: Game | None = None
+    if req.persist_immediately:
+        persisted_game = _persist_session(sess, db)
+        db.commit()
+
+    return _state_response(sess, persisted_game, db, last_engine=last_engine_uci)
 
 
 @router.post("/{game_id}/move", response_model=GameStateResponse)

@@ -907,6 +907,15 @@ body.pre-game .in-game-only { display: none; }
 .stats-row.cls-mistake .stats-label,
 .stats-row.cls-blunder .stats-label { color: var(--fg); }
 .stats-note { margin-top: 0.4rem; }
+.stats-info {
+    display: inline-block;
+    margin-left: 0.25rem;
+    color: var(--muted);
+    cursor: help;
+    font-size: 0.8rem;
+    opacity: 0.7;
+}
+.stats-info:hover { opacity: 1; color: var(--fg); }
 
 .mpv-line.clickable-line { cursor: pointer; padding: 0.25rem 0.3rem; border-radius: 4px; }
 .mpv-line.clickable-line:hover { background: rgba(108, 158, 224, 0.12); }
@@ -1329,17 +1338,52 @@ table tbody tr:hover { background: rgba(var(--accent-rgb), 0.05); }
 .opening-results { list-style: none; margin: 0; padding: 0 24px 24px; }
 .opening-row {
     display: grid;
-    grid-template-columns: 1fr auto;
-    grid-template-areas: "meta play" "pgn play";
-    gap: 4px 16px;
+    grid-template-columns: 120px 1fr auto;
+    gap: 16px;
     padding: 12px 0;
-    border-bottom: 1px solid #eee;
+    border-bottom: 1px solid var(--panel-border);
     align-items: center;
 }
-.opening-meta { grid-area: meta; display: flex; gap: 10px; align-items: baseline; }
-.opening-pgn  { grid-area: pgn;  font-family: monospace; font-size: 13px; }
-.opening-play { grid-area: play; align-self: center; padding: 6px 14px; cursor: pointer; }
-.opening-eco  { font-family: monospace; background: #f3f3f3; padding: 2px 6px; border-radius: 3px; font-size: 12px; }
+.opening-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.opening-meta { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.opening-pgn  { font-family: monospace; font-size: 13px; }
+.opening-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-self: center;
+}
+.opening-play, .opening-save {
+    padding: 6px 14px;
+    cursor: pointer;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 13px;
+    white-space: nowrap;
+}
+.opening-play {
+    background: var(--accent);
+    color: var(--on-accent);
+    border: 1px solid var(--accent);
+    font-weight: 600;
+}
+.opening-play:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+.opening-save {
+    background: transparent;
+    color: var(--fg);
+    border: 1px solid var(--panel-border);
+}
+.opening-save:hover { background: var(--panel); border-color: var(--accent); }
+.opening-eco {
+    font-family: monospace;
+    background: var(--panel);
+    color: var(--accent-strong);
+    border: 1px solid var(--panel-border);
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 600;
+}
 .opening-name { font-weight: 600; }
 .opening-ply  { font-size: 12px; }
 
