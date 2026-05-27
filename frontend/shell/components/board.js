@@ -277,9 +277,22 @@ export function ReviewBoard({
     size = null,
     lastMove = null,
     autoShapes = [],
+    // Optional — when provided, the board becomes drag-to-explore.
+    // `dests` (Map<square, square[]>) constrains drag to legal moves;
+    // `onMove(from, to)` fires after a user drag, with promotion left
+    // to the parent (we always queue "q" via auto-promotion and let
+    // the parent re-emit if it cares).
+    onMove = null,
+    dests = null,
 }) {
     const hostRef = useRef(null);
     const cgRef = useRef(null);
+    // Hold onto the latest onMove in a ref so chessground's installed
+    // events.after handler always reaches the current callback, even
+    // if the parent passes a new identity each render.
+    const onMoveRef = useRef(onMove);
+    useEffect(() => { onMoveRef.current = onMove; }, [onMove]);
+    const interactive = !!onMove;
 
     useEffect(() => {
         if (!hostRef.current || cgRef.current) return;
@@ -287,11 +300,33 @@ export function ReviewBoard({
             fen,
             orientation,
             lastMove: lastMove || undefined,
-            viewOnly: true,
+            viewOnly: !interactive,
             coordinates: true,
             animation: { enabled: true, duration: 200 },
             drawable: { enabled: true, autoShapes },
             highlight: { lastMove: true, check: true },
+            movable: interactive
+                ? {
+                    free: false,
+                    // Whoever's to move can drag — derived from the FEN
+                    // at every set() below.
+                    color: fen && fen.split(" ")[1] === "b" ? "black" : "white",
+                    dests: dests || new Map(),
+                    showDests: true,
+                    events: {
+                        after: (orig, dest) => {
+                            if (onMoveRef.current) {
+                                onMoveRef.current(orig, dest);
+                            }
+                        },
+                    },
+                }
+                : undefined,
+            // Auto-promote to queen on drag — the explore branch can
+            // be edited later if the user wanted a minor promotion.
+            premovable: { enabled: false },
+            predroppable: { enabled: false },
+            draggable: interactive ? { showGhost: true } : undefined,
         });
         return () => {
             if (cgRef.current) {
@@ -303,8 +338,20 @@ export function ReviewBoard({
     }, []);
 
     useEffect(() => {
-        if (cgRef.current) cgRef.current.set({ fen });
-    }, [fen]);
+        if (!cgRef.current) return;
+        if (interactive) {
+            cgRef.current.set({
+                fen,
+                movable: {
+                    color: fen && fen.split(" ")[1] === "b" ? "black" : "white",
+                    dests: dests || new Map(),
+                },
+            });
+        } else {
+            cgRef.current.set({ fen });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [fen, dests]);
 
     useEffect(() => {
         if (cgRef.current) cgRef.current.set({ orientation });

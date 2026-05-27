@@ -61,3 +61,14 @@ def open_maia(rating: int, *, path: str = DEFAULT_BIN) -> chess.engine.SimpleEng
 def play_move(engine: chess.engine.SimpleEngine, board: chess.Board) -> chess.Move:
     """Maia plays at 1 node per move — that's the whole point of the model."""
     return engine.play(board, chess.engine.Limit(nodes=1)).move
+
+
+def installed_ratings() -> tuple[int, ...]:
+    """Subset of AVAILABLE_RATINGS whose weights file is actually on disk.
+
+    Lets the analysis API surface only Maia variants the user can run,
+    without round-tripping through the catalog table."""
+    return tuple(
+        r for r in AVAILABLE_RATINGS
+        if (WEIGHTS_DIR / f"maia-{r}.pb.gz").exists()
+    )

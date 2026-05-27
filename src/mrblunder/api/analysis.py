@@ -24,7 +24,10 @@ from mrblunder.engines import (
     leela_available,
     leela_installed_tiers,
     maia_available,
+    maia_installed_ratings,
+    maia_play_move,
     open_leela,
+    open_maia,
     open_stockfish,
 )
 
@@ -86,7 +89,10 @@ def engines_status() -> EnginesStatusResponse:
         stockfish=True,  # required; if it's missing the app wouldn't have started
         maia=maia_ok,
         leela=leela_ok,
-        maia_ratings=list(MAIA_RATINGS) if maia_ok else [],
+        # Filter to ratings/tiers whose weights actually exist — callers
+        # use this list to populate the analysis stack; offering a rating
+        # we can't run would just produce a "engine not installed" card.
+        maia_ratings=list(maia_installed_ratings()) if maia_ok else [],
         leela_tiers=list(leela_installed_tiers()) if leela_ok else [],
     )
 
@@ -102,9 +108,10 @@ MULTI_ENGINE_DEPTH_DEFAULT = 18
 MULTI_ENGINE_DEPTH_MAX = 24
 MULTI_ENGINE_MULTIPV_DEFAULT = 3
 MULTI_ENGINE_MULTIPV_MAX = 5
-# Supported engine identifiers. Maia isn't analysis-capable (it's a
-# 1-node policy network for human-like play) so it's intentionally
-# absent from this list.
+# Supported engine identifiers: "stockfish", "leela:<tier>", "maia:<rating>".
+# Maia is a 1-node policy network, so its result carries the predicted move
+# but no centipawn eval and no real multi-line PV — the multi-engine path
+# special-cases it.
 MULTI_ENGINE_DEFAULT_SET = ("stockfish", "leela:medium")
 
 
@@ -142,6 +149,8 @@ def _engine_label(engine_id: str) -> str:
         return "Stockfish"
     if engine_id.startswith("leela:"):
         return f"Leela ({engine_id.split(':', 1)[1]})"
+    if engine_id.startswith("maia:"):
+        return f"Maia {engine_id.split(':', 1)[1]}"
     return engine_id
 
 
@@ -153,6 +162,9 @@ def _open_engine(engine_id: str) -> chess.engine.SimpleEngine:
     if engine_id.startswith("leela:"):
         tier = engine_id.split(":", 1)[1]
         return open_leela(tier=tier, threads=2)
+    if engine_id.startswith("maia:"):
+        rating = int(engine_id.split(":", 1)[1])
+        return open_maia(rating)
     raise ValueError(f"unknown engine id: {engine_id}")
 
 
@@ -164,6 +176,14 @@ def _engine_is_available(engine_id: str) -> bool:
             return False
         tier = engine_id.split(":", 1)[1]
         return tier in leela_installed_tiers()
+    if engine_id.startswith("maia:"):
+        if not maia_available():
+            return False
+        try:
+            rating = int(engine_id.split(":", 1)[1])
+        except ValueError:
+            return False
+        return rating in maia_installed_ratings()
     return False
 
 
@@ -179,6 +199,33 @@ def _run_one(engine_id: str, fen: str, depth: int, multipv: int) -> MultiEngineR
     except ValueError as exc:
         return MultiEngineResult(
             engine=engine_id, label=label, available=True, error=str(exc),
+        )
+    # Maia is a 1-node policy network — `engine.analyse` at any meaningful
+    # depth doesn't apply and `multipv` isn't surfaced. Special-case it:
+    # ask Maia for its single predicted move and ship it as a one-line
+    # "multipv" with no eval, so the frontend can render it uniformly.
+    if engine_id.startswith("maia:"):
+        if board.is_game_over(claim_draw=True):
+            return MultiEngineResult(
+                engine=engine_id, label=label, available=True, depth=None,
+                multipv=[],
+            )
+        engine = _open_engine(engine_id)
+        try:
+            move = maia_play_move(engine, board)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("maia analysis failed for %s: %s", engine_id, exc)
+            return MultiEngineResult(
+                engine=engine_id, label=label, available=True, error=str(exc),
+            )
+        finally:
+            engine.quit()
+        uci = move.uci()
+        return MultiEngineResult(
+            engine=engine_id, label=label, available=True,
+            depth=None, eval_cp=None, eval_mate=None,
+            best_move_uci=uci,
+            multipv=[QuickMultipvLine(rank=1, move_uci=uci, eval_cp=None, eval_mate=None, pv=[uci])],
         )
     engine = _open_engine(engine_id)
     try:
