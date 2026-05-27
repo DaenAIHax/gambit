@@ -120,6 +120,37 @@ def default_stockfish_path() -> str:
     return "stockfish"
 
 
+# Resolve a Play-supplied engine id to a binary path, falling back to the
+# usual default chain when the id is the system sentinel or can't be
+# located on disk. The Play view sends this per-game so picking
+# "Stockfish 18 (linux, bmi2)" in the opponent dropdown actually
+# instantiates that binary, independent of which engine is globally
+# activated for analysis.
+SYSTEM_STOCKFISH_ID = "stockfish-system"
+
+
+def stockfish_path_for_id(engine_id: str | None) -> str:
+    if not engine_id or engine_id == SYSTEM_STOCKFISH_ID:
+        # Built-in sentinel — skip the active-binary lookup, but DO honour
+        # the launcher-pinned STOCKFISH_PATH (which points at the
+        # PyInstaller-bundled binary on desktop installs). Without that
+        # check, picking "built-in" on a desktop build would fall through
+        # to a non-existent system stockfish.
+        explicit = os.environ.get("STOCKFISH_PATH")
+        if explicit:
+            return explicit
+        on_path = shutil.which("stockfish")
+        if on_path:
+            return on_path
+        return "stockfish"
+    located = _binary_in_engine_dir(engine_id)
+    if located:
+        return located
+    # Unknown / missing id — best-effort fallback to the default chain so
+    # the game still starts instead of 500-ing.
+    return default_stockfish_path()
+
+
 # Kept for backward-compat with anything that imports DEFAULT_BIN —
 # captured at import time so the value is stable per worker; callers
 # that want freshness should use default_stockfish_path() directly.

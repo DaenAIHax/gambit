@@ -118,6 +118,7 @@ from mrblunder.engines import (
     open_maia,
     open_stockfish,
     play_move,
+    stockfish_path_for_id,
 )
 from mrblunder.openings import classify_pgn
 from mrblunder.orchestrator import session as session_module
@@ -184,6 +185,11 @@ class NewGameRequest(BaseModel):
     opponent_engine: Literal["stockfish", "maia", "leela"] = "stockfish"
     opponent_strength: int | None = None
     opponent_tier: str | None = None  # only used when opponent_engine == "leela"
+    # Pin the exact Stockfish binary for this game (e.g. "stockfish-18-linux-bmi2"
+    # or the sentinel "stockfish-system"). When None the resolver falls back to
+    # the user's globally-activated binary. Lets Play override the default for
+    # a single game without touching the activation preference.
+    opponent_engine_id: str | None = None
     # Move budget for neural engines that benefit from time-based search.
     # Ignored by Stockfish (uses depth) and Maia (always 1 node).
     leela_move_time_s: float = 1.0
@@ -581,8 +587,9 @@ def _open_opponent(req: NewGameRequest):
                 f"run scripts/leela/fetch-weights.sh {tier}",
             )
         return open_leela(tier, threads=2), "leela", f"leela-{tier}"
+    sf_path = stockfish_path_for_id(req.opponent_engine_id)
     return (
-        open_stockfish(uci_elo=req.opponent_strength),
+        open_stockfish(path=sf_path, uci_elo=req.opponent_strength),
         "stockfish",
         "stockfish",
     )

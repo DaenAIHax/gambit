@@ -83,6 +83,11 @@ const LS = {
     leelaTime: "mrblunder.leela_move_time",
     stockfish: "mrblunder.strength",
     stockfishFull: "mrblunder.strength_full",
+    // Pins the specific Stockfish binary chosen in the opponent dropdown
+    // (e.g. "stockfish-system", "stockfish-18-linux-bmi2"). Sent to the
+    // backend so the picked binary actually runs the game, independent
+    // of which one is globally activated.
+    stockfishId: "mrblunder.stockfish_id",
 };
 
 
@@ -179,12 +184,14 @@ function loadInitialSetup() {
     const leelaTime = parseFloat(localStorage.getItem(LS.leelaTime) || "1");
     const stockfish = localStorage.getItem(LS.stockfish) || "1500";
     const stockfishFull = localStorage.getItem(LS.stockfishFull) === "1";
+    const stockfishId = localStorage.getItem(LS.stockfishId) || "stockfish-system";
     return {
         engine: ["stockfish", "maia", "leela"].includes(engine) ? engine : "stockfish",
         maia: MAIA_RATINGS.includes(maia) ? maia : 1500,
         leelaTier: LEELA_TIERS.some((t) => t.value === leelaTier) ? leelaTier : "medium",
         leelaTime: LEELA_MOVE_TIMES.some((t) => t.value === leelaTime) ? leelaTime : 1,
         stockfish: stockfishFull ? "" : stockfish,
+        stockfishId,
     };
 }
 
@@ -199,6 +206,7 @@ function persistSetup(s) {
         localStorage.setItem(LS.stockfishFull, "0");
         localStorage.setItem(LS.stockfish, s.stockfish);
     }
+    if (s.stockfishId) localStorage.setItem(LS.stockfishId, s.stockfishId);
 }
 
 function buildNewGameBody(setup, userColor) {
@@ -218,6 +226,11 @@ function buildNewGameBody(setup, userColor) {
         body.opponent_strength = setup.stockfish === ""
             ? null
             : parseInt(setup.stockfish, 10);
+        // Pin the specific binary chosen in the opponent dropdown — the
+        // backend resolves this to a path independently of the globally-
+        // activated engine, so picking "Stockfish (system)" while a
+        // downloaded engine is active still routes to the system one.
+        if (setup.stockfishId) body.opponent_engine_id = setup.stockfishId;
     }
     return body;
 }
@@ -851,24 +864,30 @@ function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, sta
     }
 
     // Build the unified Opponent dropdown options from the installed list.
-    // Each option carries an `engine` kind plus the strength/tier that
-    // identifies the exact variant, so picking "Maia 1500" sets both
-    // setup.engine="maia" and setup.maia=1500 in one go.
+    // Each option carries an `engine` kind plus the strength/tier (and,
+    // for Stockfish, the binary id) that identifies the exact variant —
+    // picking "Maia 1500" sets engine="maia" + maia=1500, picking
+    // "Stockfish 18 (linux, bmi2)" sets engine="stockfish" +
+    // stockfishId="stockfish-18-linux-bmi2", in one click.
     const opponentOptions = (installedEngines || []).map((e, idx) => ({
         key: `${e.kind}-${e.id}-${idx}`,
+        id: e.id,
         label: e.name,
         kind: e.kind,
         strength: e.strength,
         leelaTier: e.leela_tier,
     }));
 
-    // Which option is currently selected — match by kind + strength/tier.
+    // Which option is currently selected — match by kind + variant key
+    // (binary id for stockfish, rating for maia, tier for leela).
     const currentOptionKey = (() => {
         const opt = opponentOptions.find((o) => {
             if (o.kind !== setup.engine) return false;
             if (o.kind === "maia") return o.strength === setup.maia;
             if (o.kind === "leela") return o.leelaTier === setup.leelaTier;
-            return true;  // stockfish: first matching wins
+            // stockfish: match by binary id so the dropdown sticks on the
+            // user's pick across re-renders.
+            return o.id === setup.stockfishId;
         });
         return opt ? opt.key : "";
     })();
@@ -879,6 +898,7 @@ function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, sta
         setSetup((s) => ({
             ...s,
             engine: opt.kind,
+            ...(opt.kind === "stockfish" ? { stockfishId: opt.id } : {}),
             ...(opt.kind === "maia" ? { maia: opt.strength } : {}),
             ...(opt.kind === "leela" && opt.leelaTier
                 ? { leelaTier: opt.leelaTier }

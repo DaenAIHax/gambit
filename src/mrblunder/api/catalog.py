@@ -524,12 +524,14 @@ def list_playable_engines(db: DbSession = Depends(get_db)):
 
     out: list[PlayableEngine] = []
 
-    # Always include the system Stockfish — required by the app.
-    # Default UCI_Elo presets matching what the legacy New Game dialog
-    # exposes; the Play view picks one from these.
+    # Always include the built-in Stockfish — bundled with the desktop
+    # build (PyInstaller pins it via STOCKFISH_PATH) and resolved from
+    # the PATH in dev mode. Either way the user can play without
+    # downloading anything from the catalog. The id stays "stockfish-system"
+    # for backward compat with persisted localStorage prefs.
     out.append(PlayableEngine(
         id="stockfish-system",
-        name="Stockfish (system)",
+        name="Stockfish (built-in)",
         kind="stockfish",
         strength=1500,
         leela_tier=None,
