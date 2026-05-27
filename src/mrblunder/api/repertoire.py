@@ -29,8 +29,12 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
+import io
+
 import chess
-from fastapi import APIRouter, Depends, HTTPException
+import chess.pgn
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.responses import Response
 from fsrs import Card as FsrsCard, Rating, Scheduler, State
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
@@ -606,4 +610,173 @@ def repertoire_stats(rep_id: uuid.UUID, db: DbSession = Depends(get_db)):
         relearning=int(by_state.get("relearning", 0)),
         due_now=int(due_now),
         reviews_logged=int(reviews_logged),
+    )
+
+
+# --- PGN import/export ---------------------------------------------------
+#
+# The repertoire stores a graph of positions (one card per position with
+# its expected move). For interchange with other tools (Lichess Study,
+# Chessable, ChessBase, ChessTempo, …) we export/import standard PGN —
+# the universal opening-line format.
+#
+# Current limitation: every position can carry only one card
+# (UniqueConstraint), so the rep is effectively a single mainline. PGN
+# variations are read but skipped on import (only the mainline becomes
+# cards); on export there's no fan-out to render. Multi-branch reps
+# come in a later release that drops the UniqueConstraint.
+
+def _safe_filename(name: str) -> str:
+    """Strip path separators / non-printable chars so the Content-Disposition
+    filename can't be coerced into something weird. Keeps unicode letters
+    so 'Italiana.pgn' survives."""
+    cleaned = "".join(
+        ch for ch in name.strip()
+        if ch.isalnum() or ch in " -_.()[]"
+    )
+    return cleaned[:60] or "repertoire"
+
+
+@router.get("/{rep_id}/export.pgn")
+def export_repertoire_pgn(rep_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    """Stream the repertoire as a PGN file.
+
+    Walks the mainline from the rep's starting FEN, following each
+    position's saved card until the chain runs out. The PGN is returned
+    as a download (Content-Disposition: attachment) named after the rep.
+    """
+    rep = _get_repertoire_or_404(db, rep_id)
+
+    game = chess.pgn.Game()
+    game.headers["Event"] = "Mr Blunder repertoire"
+    game.headers["White"] = rep.name
+    game.headers["Black"] = "Repertoire"
+    game.headers["Site"] = "mrblunder"
+    game.headers["Annotator"] = "mrblunder"
+    # Custom starting position (rare today, but the rep schema allows it).
+    start_fen = rep.starting_fen or chess.STARTING_FEN
+    board = chess.Board(start_fen)
+    if start_fen != chess.STARTING_FEN:
+        game.setup(start_fen)
+
+    # Walk the chain — for each position, pull its card and apply.
+    node = game
+    seen_positions: set[str] = set()
+    while True:
+        epd = board.epd()
+        if epd in seen_positions:
+            break  # cycle guard — shouldn't happen, but defensive
+        seen_positions.add(epd)
+        card = db.execute(
+            select(RepertoireCard).where(
+                RepertoireCard.repertoire_id == rep_id,
+                RepertoireCard.position_key == epd,
+            )
+        ).scalar_one_or_none()
+        if card is None:
+            break
+        try:
+            move = chess.Move.from_uci(card.expected_move_uci)
+        except ValueError:
+            logger.warning("export: bad UCI in card %s: %r", card.id, card.expected_move_uci)
+            break
+        if move not in board.legal_moves:
+            logger.warning("export: illegal move in card %s: %r at %s",
+                           card.id, card.expected_move_uci, epd)
+            break
+        node = node.add_variation(move)
+        if card.note:
+            node.comment = card.note
+        board.push(move)
+
+    # python-chess serializes with the default exporter — full headers,
+    # SAN moves, one move pair per "movetext line" wrapped at 80 cols.
+    pgn_text = str(game) + "\n"
+    filename = _safe_filename(rep.name) + ".pgn"
+    return Response(
+        content=pgn_text,
+        media_type="application/x-chess-pgn",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )
+
+
+@router.post(
+    "/{rep_id}/import",
+    response_model=BulkCardCreateResponse,
+    status_code=201,
+)
+def import_repertoire_pgn(
+    rep_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: DbSession = Depends(get_db),
+):
+    """Import a PGN file into the repertoire.
+
+    Each game's mainline becomes a sequence of cards (one per ply).
+    Variations are ignored — the rep can only hold one card per position
+    for now. Multiple games in the same file are all merged; cards
+    whose position already exists are skipped.
+
+    The PGN's starting position has to match the rep's starting FEN, or
+    we reject — silently grafting a foreign line into the middle of the
+    rep would confuse the chain walk.
+    """
+    _get_repertoire_or_404(db, rep_id)
+    rep = db.get(Repertoire, rep_id)  # for starting_fen
+    rep_start_fen = rep.starting_fen or chess.STARTING_FEN
+
+    raw = file.file.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            text = raw.decode("latin-1")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(400, f"could not decode PGN: {exc}") from exc
+
+    pgn_io = io.StringIO(text)
+    payload: list[CardCreateRequest] = []
+    games_read = 0
+    while True:
+        game = chess.pgn.read_game(pgn_io)
+        if game is None:
+            break
+        games_read += 1
+        # Reject lines that don't start where our rep starts. The
+        # mainline only makes sense when concatenated to existing cards.
+        game_start_fen = game.headers.get("FEN", chess.STARTING_FEN)
+        if game_start_fen != rep_start_fen:
+            raise HTTPException(
+                400,
+                f"PGN game #{games_read} starts at a different position "
+                f"than this repertoire — can't merge cleanly",
+            )
+        board = game.board()
+        for move in game.mainline_moves():
+            if move not in board.legal_moves:
+                # The PGN is malformed; bail rather than silently dropping.
+                raise HTTPException(
+                    400,
+                    f"PGN game #{games_read} contains an illegal move",
+                )
+            payload.append(CardCreateRequest(
+                fen=board.fen(),
+                expected_move_uci=move.uci(),
+            ))
+            board.push(move)
+
+    if games_read == 0 or not payload:
+        # Either no games parsed, or every parsed game had zero mainline
+        # moves. python-chess is permissive — a file with "hello world"
+        # parses as one empty game — so this catches the "garbage upload"
+        # case the user wouldn't otherwise notice.
+        raise HTTPException(400, "no moves found in PGN")
+
+    # Reuse the bulk create logic — same skip-if-exists semantics.
+    return create_cards_bulk(
+        rep_id,
+        BulkCardCreateRequest(cards=payload),
+        db,
     )

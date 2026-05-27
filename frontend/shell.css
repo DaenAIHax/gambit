@@ -1590,3 +1590,14 @@
     background: rgba(255,255,255,0.04);
     border: 1px solid var(--panel-border);
 }
+
+.repertoire-header-actions {
+    display: flex;
+    gap: 0.3rem;
+    align-items: center;
+}
+.repertoire-header-actions > .repertoire-mode-tabs {
+    margin-left: 0.6rem;
+    padding-left: 0.6rem;
+    border-left: 1px solid var(--panel-border);
+}

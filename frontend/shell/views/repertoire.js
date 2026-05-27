@@ -207,6 +207,8 @@ export function RepertoireView({ tab }) { // eslint-disable-line no-unused-vars
                         rep: selected,
                         mode,
                         onModeChange: setMode,
+                        onChanged: loadReps,
+                        setStatus,
                     }),
                     mode === "practice"
                         ? h(PracticePane, {
@@ -331,7 +333,41 @@ function RepertoireListItem({ rep, selected, onSelect, onDelete }) {
 // Main pane header — mode tabs
 // ---------------------------------------------------------------------------
 
-function RepertoireHeader({ rep, mode, onModeChange }) {
+function RepertoireHeader({ rep, mode, onModeChange, onChanged, setStatus }) {
+    const fileInputRef = useRef(null);
+
+    function exportPgn() {
+        // Triggers the browser's native download via Content-Disposition.
+        // Using location/anchor instead of fetch+blob keeps the filename
+        // server-suggested (rep name, safe-filtered).
+        window.location.href =
+            `/api/repertoires/${rep.id}/export.pgn`;
+    }
+
+    async function importPgn(file) {
+        if (!file) return;
+        const form = new FormData();
+        form.append("file", file);
+        try {
+            const res = await fetch(
+                `/api/repertoires/${rep.id}/import`,
+                { method: "POST", body: form },
+            );
+            if (!res.ok) throw new Error(await res.text());
+            const payload = await res.json();
+            const created = payload.created.length;
+            const skipped = payload.skipped;
+            setStatus(
+                `Imported ${created} new card${created === 1 ? "" : "s"}`
+                + (skipped ? `, skipped ${skipped} existing` : "")
+                + `.`,
+            );
+            onChanged && onChanged();
+        } catch (err) {
+            setStatus(`Import failed: ${err.message || err}`);
+        }
+    }
+
     return h("div", { class: "repertoire-header" },
         h("div", { class: "repertoire-header-title" },
             h("h2", null, rep.name),
@@ -340,13 +376,39 @@ function RepertoireHeader({ rep, mode, onModeChange }) {
                 rep.due_now > 0 ? `, ${rep.due_now} due now` : "",
             ),
         ),
-        h("div", { class: "repertoire-mode-tabs" },
-            ["practice", "build", "stats"].map((m) => h("button", {
-                key: m,
+        h("div", { class: "repertoire-header-actions" },
+            h("input", {
+                ref: fileInputRef,
+                type: "file",
+                accept: ".pgn,application/x-chess-pgn,text/plain",
+                style: { display: "none" },
+                onChange: (e) => {
+                    const f = e.target.files && e.target.files[0];
+                    importPgn(f);
+                    e.target.value = "";  // allow re-import of same file
+                },
+            }),
+            h("button", {
                 type: "button",
-                class: `repertoire-mode-tab ${mode === m ? "active" : ""}`,
-                onClick: () => onModeChange(m),
-            }, m[0].toUpperCase() + m.slice(1))),
+                class: "repertoire-mode-tab",
+                title: "Import a .pgn file into this repertoire",
+                onClick: () => fileInputRef.current && fileInputRef.current.click(),
+            }, "⤒ Import"),
+            h("button", {
+                type: "button",
+                class: "repertoire-mode-tab",
+                title: "Download this repertoire as .pgn",
+                onClick: exportPgn,
+                disabled: rep.card_count === 0,
+            }, "⤓ Export"),
+            h("div", { class: "repertoire-mode-tabs" },
+                ["practice", "build", "stats"].map((m) => h("button", {
+                    key: m,
+                    type: "button",
+                    class: `repertoire-mode-tab ${mode === m ? "active" : ""}`,
+                    onClick: () => onModeChange(m),
+                }, m[0].toUpperCase() + m.slice(1))),
+            ),
         ),
     );
 }
@@ -391,7 +453,11 @@ function PracticePane({ rep, onChanged, setStatus }) {
         } finally {
             if (aliveRef.current) setLoading(false);
         }
-    }, [rep.id, practiceColor, setStatus]);
+        // `rep.card_count` is in the dep list (not just rep.id) so that
+        // an import that bulk-adds cards rerun loadNext for the *same*
+        // repertoire — otherwise an "empty rep → import → still empty
+        // UI" race makes the user think the import didn't land.
+    }, [rep.id, rep.card_count, practiceColor, setStatus]);
 
     useEffect(() => { loadNext(); }, [loadNext]);
 
