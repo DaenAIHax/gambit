@@ -70,6 +70,11 @@ ALLOWED_HOSTS = {
     "github.com",
     "objects.githubusercontent.com",  # GitHub release file CDN
     "release-assets.githubusercontent.com",
+    # Komodo (vanilla, freeware versions only — Dragon by Komodo is
+    # commercial and not in the catalog). Whitelisted so the catalog
+    # can ship a non-GitHub URL without weakening the host-allowlist
+    # principle.
+    "komodochess.com",
 }
 
 
