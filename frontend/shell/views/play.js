@@ -177,6 +177,27 @@ function parseMovesFromPgn(pgn) {
 // the legacy sidebar's stickiness.
 // ---------------------------------------------------------------------------
 
+// Time presets exposed in the New game form. value === "untimed" → no clock.
+// Otherwise value is "initial_seconds,increment_seconds" (matches the legacy
+// start-game-dialog encoding so the two stay in step).
+const TIME_PRESETS = [
+    { value: "untimed",   label: "Untimed" },
+    { value: "60,0",      label: "1+0 Bullet" },
+    { value: "120,1",     label: "2+1 Bullet" },
+    { value: "180,0",     label: "3+0 Blitz" },
+    { value: "180,2",     label: "3+2 Blitz" },
+    { value: "300,0",     label: "5+0 Blitz" },
+    { value: "300,3",     label: "5+3 Blitz" },
+    { value: "600,0",     label: "10+0 Rapid" },
+    { value: "600,5",     label: "10+5 Rapid" },
+    { value: "900,10",    label: "15+10 Rapid" },
+    { value: "1800,0",    label: "30+0 Classical" },
+    { value: "1800,20",   label: "30+20 Classical" },
+    { value: "custom",    label: "Custom…" },
+];
+const LS_TIME = "mrblunder.play.timePreset";
+const LS_TIME_CUSTOM = "mrblunder.play.timeCustom";  // "initial,increment"
+
 function loadInitialSetup() {
     const engine = localStorage.getItem(LS.engine) || "stockfish";
     const maia = parseInt(localStorage.getItem(LS.maia) || "1500", 10);
@@ -185,6 +206,8 @@ function loadInitialSetup() {
     const stockfish = localStorage.getItem(LS.stockfish) || "1500";
     const stockfishFull = localStorage.getItem(LS.stockfishFull) === "1";
     const stockfishId = localStorage.getItem(LS.stockfishId) || "stockfish-system";
+    const timePreset = localStorage.getItem(LS_TIME) || "180,2";
+    const timeCustom = localStorage.getItem(LS_TIME_CUSTOM) || "300,3";
     return {
         engine: ["stockfish", "maia", "leela"].includes(engine) ? engine : "stockfish",
         maia: MAIA_RATINGS.includes(maia) ? maia : 1500,
@@ -192,6 +215,8 @@ function loadInitialSetup() {
         leelaTime: LEELA_MOVE_TIMES.some((t) => t.value === leelaTime) ? leelaTime : 1,
         stockfish: stockfishFull ? "" : stockfish,
         stockfishId,
+        timePreset: TIME_PRESETS.some((p) => p.value === timePreset) ? timePreset : "180,2",
+        timeCustom,
     };
 }
 
@@ -207,6 +232,25 @@ function persistSetup(s) {
         localStorage.setItem(LS.stockfish, s.stockfish);
     }
     if (s.stockfishId) localStorage.setItem(LS.stockfishId, s.stockfishId);
+    if (s.timePreset) localStorage.setItem(LS_TIME, s.timePreset);
+    if (s.timeCustom) localStorage.setItem(LS_TIME_CUSTOM, s.timeCustom);
+}
+
+// Parse a "initial,increment" string from the setup state into the
+// backend's payload shape, or return nothing when untimed/malformed.
+function timeFieldsFor(setup) {
+    const v = setup.timePreset === "custom"
+        ? setup.timeCustom
+        : setup.timePreset;
+    if (!v || v === "untimed") return {};
+    const [initStr, incStr] = v.split(",");
+    const init = parseInt(initStr, 10);
+    const inc = parseInt(incStr, 10);
+    if (!Number.isFinite(init) || init <= 0) return {};
+    return {
+        time_initial_seconds: init,
+        time_increment_seconds: Number.isFinite(inc) && inc >= 0 ? inc : 0,
+    };
 }
 
 function buildNewGameBody(setup, userColor) {
@@ -232,6 +276,7 @@ function buildNewGameBody(setup, userColor) {
         // downloaded engine is active still routes to the system one.
         if (setup.stockfishId) body.opponent_engine_id = setup.stockfishId;
     }
+    Object.assign(body, timeFieldsFor(setup));
     return body;
 }
 
@@ -380,6 +425,35 @@ export function PlayView({ tab }) {
             window.removeEventListener("focus", onFocus);
         };
     }, []);
+
+    // If the user is still on the "Stockfish (built-in)" default but
+    // has actually downloaded an optimized binary (bmi2/avx2/…), bump
+    // them to that on first load. The built-in falls through to PATH,
+    // which on dev is the nix stockfish — generic, not tuned for the
+    // host CPU — and games against a depth-18 opponent ended up taking
+    // 30-50s/move. Done ONCE per mount (didDefaultUpgrade) so a later
+    // explicit pick of "built-in" by the user sticks.
+    const didDefaultUpgrade = useRef(false);
+    useEffect(() => {
+        if (didDefaultUpgrade.current) return;
+        if (!installedEngines || installedEngines.length === 0) return;
+        if (setup.stockfishId && setup.stockfishId !== "stockfish-system") {
+            didDefaultUpgrade.current = true;
+            return;
+        }
+        const stockfishes = installedEngines.filter(
+            (e) => e.kind === "stockfish" && e.source === "downloaded");
+        if (!stockfishes.length) {
+            didDefaultUpgrade.current = true;
+            return;
+        }
+        const active = stockfishes.find(
+            (e) => (e.name || "").includes("· active"));
+        const pick = active || stockfishes[0];
+        setSetup((s) => ({ ...s, stockfishId: pick.id }));
+        didDefaultUpgrade.current = true;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [installedEngines]);
 
     // -----------------------------------------------------------------------
     // New game
@@ -680,6 +754,33 @@ export function PlayView({ tab }) {
                 } : null,
                 onNewGameFromBanner: endGame,
                 shapes: hintShapes,
+                // Clock pills. `hasClock` gates rendering so untimed
+                // games keep the existing board layout. The "top clock
+                // is opponent" mapping comes from rendering: top pill
+                // sits above the board, which from the user's POV is
+                // the other side.
+                //
+                // Activity tracking has to react to `busy` too because
+                // between the user clicking a move and the server's
+                // response landing, state.fen still shows the user's
+                // turn — without overriding here the user's pill would
+                // keep ticking while the engine thinks.
+                hasClock: !!(state && state.time_initial_seconds),
+                topClockMs: state && state.user_color === "w"
+                    ? state.black_clock_ms
+                    : state && state.white_clock_ms,
+                bottomClockMs: state && state.user_color === "w"
+                    ? state.white_clock_ms
+                    : state && state.black_clock_ms,
+                topClockActive: state
+                    && !state.is_game_over
+                    && state.fen
+                    && (busy || state.fen.split(" ")[1] !== state.user_color),
+                bottomClockActive: state
+                    && !state.is_game_over
+                    && state.fen
+                    && !busy
+                    && state.fen.split(" ")[1] === state.user_color,
             }),
             h(DetailPane, {
                 phase,
@@ -753,6 +854,8 @@ function BoardPane({
     premoveDests, dests, syncEpoch,
     showEvalBar, evalInfo, gameOver, gameOverBanner,
     onNewGameFromBanner, shapes,
+    topClockMs, bottomClockMs, topClockActive, bottomClockActive,
+    hasClock,
 }) {
     return h("main", { class: "board-pane play-view-board-pane" },
         h("div", { class: "play-view-board-row" },
@@ -768,6 +871,13 @@ function BoardPane({
                 )
                 : null,
             h("div", { class: "play-view-board-stack" },
+                hasClock
+                    ? h(Clock, {
+                        valueMs: topClockMs,
+                        active: topClockActive && !gameOver,
+                        label: "opponent",
+                    })
+                    : null,
                 h(InteractiveBoard, {
                     fen,
                     orientation,
@@ -786,6 +896,13 @@ function BoardPane({
                         },
                     },
                 }),
+                hasClock
+                    ? h(Clock, {
+                        valueMs: bottomClockMs,
+                        active: bottomClockActive && !gameOver,
+                        label: "you",
+                    })
+                    : null,
                 gameOver && gameOverBanner
                     ? h(GameOverBanner, {
                         info: gameOverBanner,
@@ -795,6 +912,67 @@ function BoardPane({
             ),
         ),
     );
+}
+
+
+// Ticking clock pill. The server state is ground truth — every move
+// response carries the exact clock_ms, which resets the local counter.
+// Between moves the active side's ms decreases at wall-clock speed
+// using setInterval(100ms). Inactive side stays frozen at its last
+// snapshot, so the user always sees the right number, even while the
+// engine is thinking and no response is in flight yet.
+function Clock({ valueMs, active, label }) {
+    const [displayMs, setDisplayMs] = useState(valueMs ?? 0);
+    const lastSyncMsRef = useRef(valueMs ?? 0);
+    const lastSyncWallRef = useRef(Date.now());
+
+    // Reset baseline when the prop changes (a fresh server snapshot).
+    useEffect(() => {
+        lastSyncMsRef.current = valueMs ?? 0;
+        lastSyncWallRef.current = Date.now();
+        setDisplayMs(valueMs ?? 0);
+    }, [valueMs]);
+
+    useEffect(() => {
+        if (!active) return undefined;
+        const id = setInterval(() => {
+            const elapsed = Date.now() - lastSyncWallRef.current;
+            const remaining = Math.max(0, lastSyncMsRef.current - elapsed);
+            setDisplayMs(remaining);
+        }, 100);
+        return () => clearInterval(id);
+    }, [active]);
+
+    const danger = displayMs <= 30_000 && displayMs > 0;
+    const expired = displayMs <= 0;
+
+    return h("div", {
+        class: "play-clock"
+            + (active ? " active" : "")
+            + (danger ? " danger" : "")
+            + (expired ? " expired" : ""),
+        "aria-label": `${label} clock`,
+    }, formatClock(displayMs));
+}
+
+function formatClock(ms) {
+    const total = Math.max(0, Math.round(ms / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    if (m >= 10) {
+        // Drop the leading zero so tournament times read naturally (e.g.
+        // "12:05" instead of "12:05.0"). Decisecond precision only kicks
+        // in when below 10 seconds so the user sees the burn rate at the
+        // end of a flag-fall.
+        return `${m}:${String(s).padStart(2, "0")}`;
+    }
+    if (total >= 10) {
+        return `${m}:${String(s).padStart(2, "0")}`;
+    }
+    // Sub-10s: include a decisecond so the user can tell how fast it's
+    // ticking down. Recompute ds from raw ms.
+    const ds = Math.floor((ms % 1000) / 100);
+    return `${s}.${ds}s`;
 }
 
 
@@ -965,6 +1143,43 @@ function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, sta
             )
             : null,
 
+        // --- Time control ---
+        h("label", { class: "strength-row" },
+            h("span", null, "Time control"),
+            h("select", {
+                value: setup.timePreset,
+                onChange: (e) => setField("timePreset", e.target.value),
+            },
+                TIME_PRESETS.map((p) =>
+                    h("option", { key: p.value, value: p.value }, p.label),
+                ),
+            ),
+        ),
+        setup.timePreset === "custom"
+            ? h("div", { class: "play-view-time-custom" },
+                h("input", {
+                    type: "number", min: "5", step: "5",
+                    placeholder: "Initial (sec)",
+                    value: (setup.timeCustom || "300,3").split(",")[0],
+                    onInput: (e) => {
+                        const cur = (setup.timeCustom || "300,3").split(",");
+                        setField("timeCustom", `${e.target.value || "300"},${cur[1] || "0"}`);
+                    },
+                }),
+                h("span", null, "+"),
+                h("input", {
+                    type: "number", min: "0", step: "1",
+                    placeholder: "Increment (sec)",
+                    value: (setup.timeCustom || "300,3").split(",")[1],
+                    onInput: (e) => {
+                        const cur = (setup.timeCustom || "300,3").split(",");
+                        setField("timeCustom", `${cur[0] || "300"},${e.target.value || "0"}`);
+                    },
+                }),
+                h("span", { class: "muted" }, "seconds"),
+            )
+            : null,
+
         // --- Play as ---
         h("div", { class: "play-view-section" },
             h("div", { class: "muted" }, "Play as"),
@@ -1017,11 +1232,17 @@ function InGameTools({
 
     const sideToMove = turnColorFromFen(state.fen);
     const sideName = sideToMove === "white" ? "White" : "Black";
+    // During the brief window between the user's POST and the server's
+    // response, state.user_to_move is still true — but the engine is
+    // already thinking. Surface that intermediate phase using `busy` so
+    // the header doesn't lie about whose turn it is.
     const turnText = state.is_game_over
         ? `Game over · ${state.result || ""}`
-        : (state.user_to_move
-            ? `${sideName} to move · Your turn`
-            : `${sideName} to move · Engine thinking…`);
+        : (busy
+            ? `${sideName} to move · Engine thinking…`
+            : (state.user_to_move
+                ? `${sideName} to move · Your turn`
+                : `${sideName} to move · Engine thinking…`));
 
     const hintLabel = hint.busy
         ? "Calcolo…"
