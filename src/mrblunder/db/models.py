@@ -473,6 +473,12 @@ class Repertoire(Base):
     target_retention: Mapped[float] = mapped_column(
         Numeric(4, 3), nullable=False, default=0.9, server_default="0.900"
     )
+    # Sidebar grouping. NULL = uncategorized. Deleting the parent folder
+    # sets this back to NULL rather than cascading the rep itself.
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("repertoire_folders.id", ondelete="SET NULL"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -480,8 +486,39 @@ class Repertoire(Base):
     cards: Mapped[list[RepertoireCard]] = relationship(
         back_populates="repertoire", cascade="all, delete-orphan"
     )
+    folder: Mapped[RepertoireFolder | None] = relationship(
+        back_populates="repertoires"
+    )
 
-    __table_args__ = (Index("idx_repertoires_color", "color"),)
+    __table_args__ = (
+        Index("idx_repertoires_color", "color"),
+        Index("idx_repertoires_folder_id", "folder_id"),
+    )
+
+
+class RepertoireFolder(Base):
+    """Sidebar grouping for repertoires. Entity-level (vs. a label
+    column on `repertoires`) so an empty folder can exist before any
+    rep is dropped into it — matches the user's mental model of
+    creating a directory first and filling it later."""
+
+    __tablename__ = "repertoire_folders"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    repertoires: Mapped[list[Repertoire]] = relationship(
+        back_populates="folder"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_repertoire_folders_name"),
+    )
 
 
 class RepertoireCard(Base):

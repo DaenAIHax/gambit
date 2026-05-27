@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session as DbSession
 from mrblunder.db.models import (
     Repertoire,
     RepertoireCard,
+    RepertoireFolder,
     RepertoireReviewLog,
 )
 
@@ -96,6 +97,21 @@ class RepertoireCreateRequest(BaseModel):
     description: str | None = None
     starting_fen: str | None = None
     target_retention: float | None = Field(default=None, ge=0.7, le=0.99)
+    folder_id: uuid.UUID | None = None
+
+
+# Sentinel used by RepertoireUpdateRequest to distinguish "field omitted"
+# (= don't touch) from "field set to null" (= clear). FastAPI/Pydantic
+# JSON parses missing keys as absent and `"folder_id": null` as None;
+# Pydantic conflates the two unless we use `model_fields_set`.
+class RepertoireUpdateRequest(BaseModel):
+    """Partial update — all fields optional. To *clear* the folder
+    (send the rep to uncategorized), explicitly send `"folder_id": null`."""
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    color: Literal["w", "b"] | None = None
+    description: str | None = None
+    target_retention: float | None = Field(default=None, ge=0.7, le=0.99)
+    folder_id: uuid.UUID | None = None
 
 
 class RepertoireOut(BaseModel):
@@ -105,11 +121,28 @@ class RepertoireOut(BaseModel):
     description: str | None
     starting_fen: str
     target_retention: float
+    folder_id: uuid.UUID | None
+    folder_name: str | None  # denormalized join for convenience
     created_at: datetime
     # Inline counters so the sidebar doesn't need N round-trips.
     card_count: int
     due_now: int
     new_count: int
+
+
+class FolderCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class FolderUpdateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class FolderOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    created_at: datetime
+    rep_count: int  # how many reps live in this folder right now
 
 
 class CardCreateRequest(BaseModel):
@@ -187,6 +220,7 @@ def _to_repertoire_out(db: DbSession, rec: Repertoire) -> RepertoireOut:
         ).where(RepertoireCard.repertoire_id == rec.id)
     ).one()
     total, due_now, new_count = counts
+    folder_name = rec.folder.name if rec.folder is not None else None
     return RepertoireOut(
         id=rec.id,
         name=rec.name,
@@ -194,6 +228,8 @@ def _to_repertoire_out(db: DbSession, rec: Repertoire) -> RepertoireOut:
         description=rec.description,
         starting_fen=rec.starting_fen,
         target_retention=float(rec.target_retention),
+        folder_id=rec.folder_id,
+        folder_name=folder_name,
         created_at=rec.created_at,
         card_count=int(total or 0),
         due_now=int(due_now or 0),
@@ -270,12 +306,15 @@ def list_repertoires(db: DbSession = Depends(get_db)):
 
 @router.post("", response_model=RepertoireOut, status_code=201)
 def create_repertoire(req: RepertoireCreateRequest, db: DbSession = Depends(get_db)):
+    if req.folder_id is not None and db.get(RepertoireFolder, req.folder_id) is None:
+        raise HTTPException(404, f"folder {req.folder_id} not found")
     rec = Repertoire(
         name=req.name.strip(),
         color=req.color,
         description=(req.description or "").strip() or None,
         starting_fen=(req.starting_fen or chess.STARTING_FEN),
         target_retention=req.target_retention if req.target_retention is not None else 0.9,
+        folder_id=req.folder_id,
     )
     # Sanity-check the starting FEN before we commit (catches typos).
     try:
@@ -286,6 +325,264 @@ def create_repertoire(req: RepertoireCreateRequest, db: DbSession = Depends(get_
     db.commit()
     db.refresh(rec)
     return _to_repertoire_out(db, rec)
+
+
+# --- Folders CRUD --------------------------------------------------------
+#
+# Folders live in `repertoire_folders`. They're entity-level (vs. a label
+# on each rep) so the user can create an empty folder and fill it later.
+# Deleting a folder doesn't delete the reps inside — they fall back to
+# uncategorized via ON DELETE SET NULL.
+#
+# Routes are defined BEFORE the `/{rep_id}` routes because FastAPI
+# matches in registration order — without this, `/folders` would land
+# inside `/{rep_id}` (typed as UUID) and 422 with "invalid UUID".
+
+@router.get("/folders", response_model=list[FolderOut])
+def list_folders(db: DbSession = Depends(get_db)):
+    folder_rep_counts = dict(db.execute(
+        select(Repertoire.folder_id, func.count(Repertoire.id))
+        .where(Repertoire.folder_id.isnot(None))
+        .group_by(Repertoire.folder_id)
+    ).all())
+    rows = db.execute(
+        select(RepertoireFolder).order_by(RepertoireFolder.name.asc())
+    ).scalars().all()
+    return [
+        FolderOut(
+            id=f.id,
+            name=f.name,
+            created_at=f.created_at,
+            rep_count=int(folder_rep_counts.get(f.id, 0)),
+        )
+        for f in rows
+    ]
+
+
+@router.post("/folders", response_model=FolderOut, status_code=201)
+def create_folder(req: FolderCreateRequest, db: DbSession = Depends(get_db)):
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(400, "name cannot be blank")
+    # Friendly 409 instead of letting the DB raise IntegrityError.
+    existing = db.execute(
+        select(RepertoireFolder).where(RepertoireFolder.name == name)
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(409, f"folder named {name!r} already exists")
+    folder = RepertoireFolder(name=name)
+    db.add(folder)
+    db.commit()
+    db.refresh(folder)
+    return FolderOut(
+        id=folder.id,
+        name=folder.name,
+        created_at=folder.created_at,
+        rep_count=0,
+    )
+
+
+@router.patch("/folders/{folder_id}", response_model=FolderOut)
+def rename_folder(
+    folder_id: uuid.UUID,
+    req: FolderUpdateRequest,
+    db: DbSession = Depends(get_db),
+):
+    folder = db.get(RepertoireFolder, folder_id)
+    if folder is None:
+        raise HTTPException(404, f"folder {folder_id} not found")
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(400, "name cannot be blank")
+    if name != folder.name:
+        clash = db.execute(
+            select(RepertoireFolder).where(RepertoireFolder.name == name)
+        ).scalar_one_or_none()
+        if clash is not None:
+            raise HTTPException(409, f"folder named {name!r} already exists")
+    folder.name = name
+    db.commit()
+    db.refresh(folder)
+    rep_count = db.execute(
+        select(func.count(Repertoire.id)).where(Repertoire.folder_id == folder.id)
+    ).scalar_one()
+    return FolderOut(
+        id=folder.id,
+        name=folder.name,
+        created_at=folder.created_at,
+        rep_count=int(rep_count),
+    )
+
+
+@router.delete("/folders/{folder_id}", status_code=204)
+def delete_folder(folder_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    """Delete the folder; its reps fall back to uncategorized via the
+    ON DELETE SET NULL on the FK. No cascade."""
+    folder = db.get(RepertoireFolder, folder_id)
+    if folder is None:
+        raise HTTPException(404, f"folder {folder_id} not found")
+    db.delete(folder)
+    db.commit()
+    return None
+
+
+@router.get("/folders/{folder_id}/export.pgn")
+def export_folder_pgn(folder_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    """Stream every rep in the folder as one multi-game PGN file.
+
+    PGN format already supports multiple games in a single file —
+    consecutive `[Event ...]` blocks separated by a blank line — so any
+    PGN reader (Lichess Study, Chessable, ChessBase, our own importer)
+    can split them back out into N reps."""
+    folder = db.get(RepertoireFolder, folder_id)
+    if folder is None:
+        raise HTTPException(404, f"folder {folder_id} not found")
+
+    reps = db.execute(
+        select(Repertoire)
+        .where(Repertoire.folder_id == folder_id)
+        .order_by(Repertoire.name.asc())
+    ).scalars().all()
+
+    if not reps:
+        raise HTTPException(400, "folder is empty — nothing to export")
+
+    pgn_text = "\n\n".join(str(_build_pgn_for_rep(rep, db)) for rep in reps) + "\n"
+    filename = _safe_filename(folder.name) + ".pgn"
+    return Response(
+        content=pgn_text,
+        media_type="application/x-chess-pgn",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )
+
+
+class FolderImportResponse(BaseModel):
+    folder_id: uuid.UUID
+    created_reps: list[RepertoireOut]
+    skipped_games: int  # games that ended up with zero importable cards
+    duplicate_names: int  # games whose [White] header was already taken
+
+
+@router.post(
+    "/folders/{folder_id}/import",
+    response_model=FolderImportResponse,
+    status_code=201,
+)
+def import_folder_pgn(
+    folder_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: DbSession = Depends(get_db),
+):
+    """Import a multi-game PGN into the folder.
+
+    Each game in the PGN becomes a new repertoire inside this folder.
+    The rep name comes from the [White] header (so files produced by
+    our own folder-export round-trip cleanly), with a fallback of
+    "Imported #N". Duplicate names are skipped — the user can rename
+    the offending source and retry rather than ending up with two reps
+    that look identical in the sidebar.
+
+    PGN games without a mainline are skipped (no cards to import).
+    A game whose starting FEN doesn't match standard is preserved
+    by setting the new rep's starting_fen accordingly."""
+    folder = db.get(RepertoireFolder, folder_id)
+    if folder is None:
+        raise HTTPException(404, f"folder {folder_id} not found")
+
+    raw = file.file.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        try:
+            text = raw.decode("latin-1")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(400, f"could not decode PGN: {exc}") from exc
+
+    pgn_io = io.StringIO(text)
+    created: list[RepertoireOut] = []
+    skipped_games = 0
+    duplicate_names = 0
+    counter = 0
+
+    # Existing rep names in this folder (case-sensitive uniqueness — we
+    # have no DB constraint on this, but the UI gets confused with two
+    # rows showing the same name in the same place).
+    existing_names = set(db.execute(
+        select(Repertoire.name).where(Repertoire.folder_id == folder_id)
+    ).scalars().all())
+
+    while True:
+        game = chess.pgn.read_game(pgn_io)
+        if game is None:
+            break
+        counter += 1
+
+        # Collect mainline moves; bail on illegal (we'd rather lose one
+        # game than persist a broken rep).
+        moves: list[tuple[str, str]] = []  # (fen_before, uci)
+        start_fen = game.headers.get("FEN", chess.STARTING_FEN)
+        try:
+            board = chess.Board(start_fen)
+        except ValueError:
+            skipped_games += 1
+            continue
+        ok = True
+        for move in game.mainline_moves():
+            if move not in board.legal_moves:
+                ok = False
+                break
+            moves.append((board.fen(), move.uci()))
+            board.push(move)
+        if not ok or not moves:
+            skipped_games += 1
+            continue
+
+        # Name from [White] header, with sensible fallbacks.
+        raw_name = (game.headers.get("White") or "").strip()
+        if not raw_name or raw_name.lower() in ("user", "?"):
+            raw_name = f"Imported #{counter}"
+        name = raw_name[:120]
+        if name in existing_names:
+            duplicate_names += 1
+            continue
+        existing_names.add(name)
+
+        rep = Repertoire(
+            name=name,
+            color="w",  # we don't try to infer color from PGN headers;
+                        # the user can flip in the rep's edit form
+            starting_fen=start_fen,
+            target_retention=0.9,
+            folder_id=folder_id,
+        )
+        db.add(rep)
+        db.flush()  # need rep.id for the cards
+        for (fen, uci) in moves:
+            mv = chess.Move.from_uci(uci)
+            san_board = chess.Board(fen)
+            san = san_board.san(mv)
+            db.add(RepertoireCard(
+                repertoire_id=rep.id,
+                position_key=san_board.epd(),
+                fen=fen,
+                expected_move_uci=uci,
+                expected_move_san=san,
+                state="new",
+            ))
+        created.append(rep)
+
+    db.commit()
+    for rep in created:
+        db.refresh(rep)
+
+    return FolderImportResponse(
+        folder_id=folder_id,
+        created_reps=[_to_repertoire_out(db, rep) for rep in created],
+        skipped_games=skipped_games,
+        duplicate_names=duplicate_names,
+    )
 
 
 @router.get("/{rep_id}", response_model=RepertoireOut)
@@ -299,6 +596,38 @@ def delete_repertoire(rep_id: uuid.UUID, db: DbSession = Depends(get_db)):
     db.delete(rec)
     db.commit()
     return None
+
+
+@router.patch("/{rep_id}", response_model=RepertoireOut)
+def update_repertoire(
+    rep_id: uuid.UUID,
+    req: RepertoireUpdateRequest,
+    db: DbSession = Depends(get_db),
+):
+    """Edit name / color / description / target_retention / folder_id.
+
+    Field semantics use Pydantic's `model_fields_set` to distinguish
+    "key omitted" (= leave unchanged) from "key explicitly null" (= clear).
+    So sending `{"folder_id": null}` moves the rep to uncategorized,
+    while sending `{}` leaves folder_id alone."""
+    rec = _get_repertoire_or_404(db, rep_id)
+    set_fields = req.model_fields_set
+    if "name" in set_fields and req.name is not None:
+        rec.name = req.name.strip()
+    if "color" in set_fields and req.color is not None:
+        rec.color = req.color
+    if "description" in set_fields:
+        rec.description = (req.description or "").strip() or None
+    if "target_retention" in set_fields and req.target_retention is not None:
+        rec.target_retention = req.target_retention
+    if "folder_id" in set_fields:
+        if req.folder_id is not None:
+            if db.get(RepertoireFolder, req.folder_id) is None:
+                raise HTTPException(404, f"folder {req.folder_id} not found")
+        rec.folder_id = req.folder_id
+    db.commit()
+    db.refresh(rec)
+    return _to_repertoire_out(db, rec)
 
 
 # --- Endpoints: cards ----------------------------------------------------
@@ -637,39 +966,31 @@ def _safe_filename(name: str) -> str:
     return cleaned[:60] or "repertoire"
 
 
-@router.get("/{rep_id}/export.pgn")
-def export_repertoire_pgn(rep_id: uuid.UUID, db: DbSession = Depends(get_db)):
-    """Stream the repertoire as a PGN file.
-
-    Walks the mainline from the rep's starting FEN, following each
-    position's saved card until the chain runs out. The PGN is returned
-    as a download (Content-Disposition: attachment) named after the rep.
-    """
-    rep = _get_repertoire_or_404(db, rep_id)
-
+def _build_pgn_for_rep(rep: Repertoire, db: DbSession) -> chess.pgn.Game:
+    """Walk the rep's mainline starting from its starting_fen and emit a
+    chess.pgn.Game ready to be serialized. Shared between single-rep
+    export and folder export (which concatenates several games)."""
     game = chess.pgn.Game()
     game.headers["Event"] = "Mr Blunder repertoire"
     game.headers["White"] = rep.name
     game.headers["Black"] = "Repertoire"
     game.headers["Site"] = "mrblunder"
     game.headers["Annotator"] = "mrblunder"
-    # Custom starting position (rare today, but the rep schema allows it).
     start_fen = rep.starting_fen or chess.STARTING_FEN
     board = chess.Board(start_fen)
     if start_fen != chess.STARTING_FEN:
         game.setup(start_fen)
 
-    # Walk the chain — for each position, pull its card and apply.
     node = game
     seen_positions: set[str] = set()
     while True:
         epd = board.epd()
         if epd in seen_positions:
-            break  # cycle guard — shouldn't happen, but defensive
+            break  # cycle guard
         seen_positions.add(epd)
         card = db.execute(
             select(RepertoireCard).where(
-                RepertoireCard.repertoire_id == rep_id,
+                RepertoireCard.repertoire_id == rep.id,
                 RepertoireCard.position_key == epd,
             )
         ).scalar_one_or_none()
@@ -689,9 +1010,14 @@ def export_repertoire_pgn(rep_id: uuid.UUID, db: DbSession = Depends(get_db)):
             node.comment = card.note
         board.push(move)
 
-    # python-chess serializes with the default exporter — full headers,
-    # SAN moves, one move pair per "movetext line" wrapped at 80 cols.
-    pgn_text = str(game) + "\n"
+    return game
+
+
+@router.get("/{rep_id}/export.pgn")
+def export_repertoire_pgn(rep_id: uuid.UUID, db: DbSession = Depends(get_db)):
+    """Stream the repertoire as a PGN file (single game)."""
+    rep = _get_repertoire_or_404(db, rep_id)
+    pgn_text = str(_build_pgn_for_rep(rep, db)) + "\n"
     filename = _safe_filename(rep.name) + ".pgn"
     return Response(
         content=pgn_text,

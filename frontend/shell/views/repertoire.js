@@ -140,6 +140,7 @@ export function RepertoireView({ tab }) { // eslint-disable-line no-unused-vars
     void tab;
 
     const [reps, setReps] = useState([]);
+    const [folders, setFolders] = useState([]);  // [{id, name, rep_count, ...}]
     const [selectedId, setSelectedId] = useState(null);
     const [mode, setMode] = useState("practice");  // 'practice' | 'build' | 'stats'
     const [loadError, setLoadError] = useState(null);
@@ -150,9 +151,13 @@ export function RepertoireView({ tab }) { // eslint-disable-line no-unused-vars
 
     const loadReps = useCallback(async () => {
         try {
-            const list = await apiGet("/api/repertoires");
+            const [list, folderList] = await Promise.all([
+                apiGet("/api/repertoires"),
+                apiGet("/api/repertoires/folders"),
+            ]);
             if (!aliveRef.current) return;
             setReps(list);
+            setFolders(folderList);
             if (selectedId == null && list.length) setSelectedId(list[0].id);
         } catch (err) {
             if (aliveRef.current) setLoadError(err.message || String(err));
@@ -178,6 +183,106 @@ export function RepertoireView({ tab }) { // eslint-disable-line no-unused-vars
         }
     }
 
+    async function updateRepertoire(rep, patch) {
+        try {
+            const updated = await apiSend(
+                `/api/repertoires/${rep.id}`, "PATCH", patch,
+            );
+            if (!aliveRef.current) return;
+            setStatus(`Updated "${updated.name}".`);
+            await loadReps();
+        } catch (err) {
+            setStatus(`Update failed: ${err.message || err}`);
+        }
+    }
+
+    async function createFolder(name) {
+        try {
+            const created = await apiSend(
+                "/api/repertoires/folders", "POST", { name },
+            );
+            if (!aliveRef.current) return;
+            setStatus(`Created folder "${created.name}".`);
+            await loadReps();
+        } catch (err) {
+            const msg = String(err.message || err);
+            setStatus(msg.startsWith("409")
+                ? `A folder named "${name}" already exists.`
+                : `Create folder failed: ${msg}`);
+        }
+    }
+
+    async function renameFolder(folder, newName) {
+        try {
+            await apiSend(
+                `/api/repertoires/folders/${folder.id}`,
+                "PATCH",
+                { name: newName },
+            );
+            if (!aliveRef.current) return;
+            setStatus(`Renamed folder to "${newName}".`);
+            await loadReps();
+        } catch (err) {
+            setStatus(`Rename failed: ${err.message || err}`);
+        }
+    }
+
+    function exportFolder(folder) {
+        // Browser-native download via Content-Disposition. Stays in the
+        // same tab — the response is a file attachment, not navigation.
+        window.location.href = `/api/repertoires/folders/${folder.id}/export.pgn`;
+    }
+
+    async function importFolderPgn(folder, file) {
+        const form = new FormData();
+        form.append("file", file);
+        try {
+            const res = await fetch(
+                `/api/repertoires/folders/${folder.id}/import`,
+                { method: "POST", body: form },
+            );
+            if (!res.ok) throw new Error(await res.text());
+            const payload = await res.json();
+            const created = payload.created_reps.length;
+            const dup = payload.duplicate_names;
+            const skipped = payload.skipped_games;
+            let msg = `Imported ${created} repertoire${created === 1 ? "" : "s"} into "${folder.name}"`;
+            if (dup) msg += `, skipped ${dup} duplicate name${dup === 1 ? "" : "s"}`;
+            if (skipped) msg += `, skipped ${skipped} empty game${skipped === 1 ? "" : "s"}`;
+            msg += ".";
+            if (aliveRef.current) setStatus(msg);
+            await loadReps();
+        } catch (err) {
+            if (aliveRef.current) setStatus(`Folder import failed: ${err.message || err}`);
+        }
+    }
+
+    async function moveRepToFolder(repId, folderId) {
+        // Drag-and-drop wrapper around updateRepertoire — kept separate
+        // so the drag handlers can call it with a bare id without having
+        // to rebuild the full rep object.
+        const rep = reps.find((r) => r.id === repId);
+        if (!rep) return;
+        if ((rep.folder_id || null) === (folderId || null)) return;  // no-op
+        await updateRepertoire(rep, { folder_id: folderId || null });
+    }
+
+    async function deleteFolder(folder) {
+        const inside = folder.rep_count;
+        const prompt = inside > 0
+            ? `Delete folder "${folder.name}"? Its ${inside} repertoire${inside === 1 ? "" : "s"} won't be deleted — they'll move to Uncategorized.`
+            : `Delete folder "${folder.name}"?`;
+        if (!window.confirm(prompt)) return;
+        try {
+            await apiSend(`/api/repertoires/folders/${folder.id}`, "DELETE");
+            if (!aliveRef.current) return;
+            setStatus(`Deleted folder "${folder.name}".`);
+            await loadReps();
+        } catch (err) {
+            setStatus(`Delete folder failed: ${err.message || err}`);
+        }
+    }
+
     async function deleteRepertoire(rep) {
         if (!window.confirm(`Delete "${rep.name}" and all its cards?`)) return;
         try {
@@ -194,10 +299,18 @@ export function RepertoireView({ tab }) { // eslint-disable-line no-unused-vars
     return h("div", { class: "repertoire-view" },
         h(RepertoireSidebar, {
             reps,
+            folders,
             selectedId,
             onSelect: setSelectedId,
             onCreate: createRepertoire,
+            onUpdate: updateRepertoire,
             onDelete: deleteRepertoire,
+            onCreateFolder: createFolder,
+            onRenameFolder: renameFolder,
+            onDeleteFolder: deleteFolder,
+            onMoveRep: moveRepToFolder,
+            onExportFolder: exportFolder,
+            onImportFolder: importFolderPgn,
             loadError,
         }),
         h("div", { class: "repertoire-main" },
@@ -237,80 +350,506 @@ export function RepertoireView({ tab }) { // eslint-disable-line no-unused-vars
 // Sidebar
 // ---------------------------------------------------------------------------
 
-function RepertoireSidebar({ reps, selectedId, onSelect, onCreate, onDelete, loadError }) {
-    const [showForm, setShowForm] = useState(false);
-    const [name, setName] = useState("");
-    const [color, setColor] = useState("w");
+function RepertoireSidebar({
+    reps, folders, selectedId, onSelect,
+    onCreate, onUpdate, onDelete,
+    onCreateFolder, onRenameFolder, onDeleteFolder,
+    onMoveRep, onExportFolder, onImportFolder,
+    loadError,
+}) {
+    // "form" is the mini-form currently open at the top: null, "dir"
+    // (new folder), or "rep" (new repertoire). Two separate forms so
+    // "+ Dir" doesn't share fields with "+ New".
+    const [form, setForm] = useState(null);
+    const [editingRepId, setEditingRepId] = useState(null);
+    const [editingFolderId, setEditingFolderId] = useState(null);
+    const [collapsedFolders, setCollapsedFolders] = useState(loadCollapsedFolders);
 
-    function submit(ev) {
-        ev.preventDefault();
-        const trimmed = name.trim();
-        if (!trimmed) return;
-        onCreate({ name: trimmed, color });
-        setName("");
-        setShowForm(false);
+    function toggleCollapsed(folderId) {
+        setCollapsedFolders((prev) => {
+            const next = new Set(prev);
+            if (next.has(folderId)) next.delete(folderId);
+            else next.add(folderId);
+            saveCollapsedFolders(next);
+            return next;
+        });
     }
+
+
+    // Group reps by folder_id. Uncategorized go into a `null` key
+    // rendered last with no header. Folders without any reps still
+    // surface because we iterate `folders`, not `reps`.
+    const grouped = useMemo(() => {
+        const byFolder = new Map();
+        for (const f of folders) byFolder.set(f.id, []);
+        const uncategorized = [];
+        for (const r of reps) {
+            if (r.folder_id && byFolder.has(r.folder_id)) {
+                byFolder.get(r.folder_id).push(r);
+            } else {
+                uncategorized.push(r);
+            }
+        }
+        for (const arr of byFolder.values()) {
+            arr.sort((a, b) => a.name.localeCompare(b.name));
+        }
+        uncategorized.sort((a, b) => a.name.localeCompare(b.name));
+        return { byFolder, uncategorized };
+    }, [reps, folders]);
 
     return h("aside", { class: "repertoire-sidebar" },
         h("div", { class: "repertoire-sidebar-header" },
             h("h2", null, "Repertoires"),
-            h("button", {
-                type: "button",
-                class: "repertoire-new-toggle",
-                onClick: () => setShowForm((v) => !v),
-            }, showForm ? "Cancel" : "+ New"),
+            h("div", { class: "repertoire-sidebar-actions" },
+                h("button", {
+                    type: "button",
+                    class: "repertoire-new-toggle",
+                    onClick: () => setForm(form === "dir" ? null : "dir"),
+                }, form === "dir" ? "Cancel" : "+ Dir"),
+                h("button", {
+                    type: "button",
+                    class: "repertoire-new-toggle",
+                    onClick: () => setForm(form === "rep" ? null : "rep"),
+                }, form === "rep" ? "Cancel" : "+ New"),
+            ),
         ),
-        showForm
-            ? h("form", { class: "repertoire-new-form", onSubmit: submit },
-                h("input", {
-                    type: "text",
-                    placeholder: "e.g. White: Italian",
-                    value: name,
-                    onInput: (e) => setName(e.target.value),
-                    autoFocus: true,
-                }),
-                h("div", { class: "repertoire-color-row" },
-                    h("label", null,
-                        h("input", {
-                            type: "radio", name: "color", value: "w",
-                            checked: color === "w",
-                            onChange: () => setColor("w"),
-                        }),
-                        " White",
-                    ),
-                    h("label", null,
-                        h("input", {
-                            type: "radio", name: "color", value: "b",
-                            checked: color === "b",
-                            onChange: () => setColor("b"),
-                        }),
-                        " Black",
-                    ),
-                ),
-                h("button", { type: "submit", class: "repertoire-new-submit" }, "Create"),
-            )
+        form === "dir"
+            ? h(NewDirForm, {
+                onSubmit: (name) => { onCreateFolder(name); setForm(null); },
+                onCancel: () => setForm(null),
+            })
+            : null,
+        form === "rep"
+            ? h(NewRepForm, {
+                folders,
+                onSubmit: (payload) => { onCreate(payload); setForm(null); },
+                onCancel: () => setForm(null),
+            })
             : null,
         loadError
             ? h("div", { class: "repertoire-load-error muted" }, `Error: ${loadError}`)
             : null,
         h("div", { class: "repertoire-list" },
-            reps.length === 0
-                ? h("div", { class: "repertoire-list-empty muted" }, "No repertoires yet.")
-                : reps.map((r) => h(RepertoireListItem, {
-                    key: r.id,
-                    rep: r,
-                    selected: r.id === selectedId,
-                    onSelect: () => onSelect(r.id),
-                    onDelete: () => onDelete(r),
-                })),
+            (reps.length === 0 && folders.length === 0)
+                ? h("div", { class: "repertoire-list-empty muted" },
+                    "No repertoires yet. Make a folder or repertoire to start.")
+                : null,
+            // Folder sections (even empty ones — the user just created one).
+            folders.map((f) => h(FolderSection, {
+                key: f.id,
+                folder: f,
+                folders,
+                reps: grouped.byFolder.get(f.id) || [],
+                selectedId,
+                editingRepId,
+                editing: editingFolderId === f.id,
+                onSelect,
+                onEditFolderToggle: () => setEditingFolderId(
+                    editingFolderId === f.id ? null : f.id,
+                ),
+                onRenameFolder: (newName) => {
+                    onRenameFolder(f, newName);
+                    setEditingFolderId(null);
+                },
+                onDeleteFolder: () => onDeleteFolder(f),
+                onEditRepToggle: (id) => setEditingRepId(
+                    editingRepId === id ? null : id,
+                ),
+                onSaveRep: (rep, patch) => {
+                    onUpdate(rep, patch);
+                    setEditingRepId(null);
+                },
+                onDeleteRep: onDelete,
+                onMoveRep,
+                collapsed: collapsedFolders.has(f.id),
+                onToggleCollapsed: () => toggleCollapsed(f.id),
+                onExportFolder,
+                onImportFolder,
+            })),
+            // Uncategorized section. Always rendered when there are
+            // folders so the user has a drop target to send a rep to
+            // "no folder" — otherwise the only way out is the edit form.
+            (grouped.uncategorized.length > 0 || folders.length > 0)
+                ? h(UncategorizedDropZone, {
+                    reps: grouped.uncategorized,
+                    folders,
+                    selectedId,
+                    editingRepId,
+                    setEditingRepId,
+                    onSelect,
+                    onUpdate,
+                    onDelete,
+                    onMoveRep,
+                    showHeader: folders.length > 0,
+                })
+                : null,
         ),
     );
 }
 
-function RepertoireListItem({ rep, selected, onSelect, onDelete }) {
+function NewDirForm({ onSubmit, onCancel }) {
+    const [name, setName] = useState("");
+    return h("form", {
+        class: "repertoire-new-form",
+        onSubmit: (e) => { e.preventDefault(); if (name.trim()) onSubmit(name.trim()); },
+    },
+        h("input", {
+            type: "text",
+            placeholder: "Folder name (e.g. White Openings)",
+            value: name,
+            onInput: (e) => setName(e.target.value),
+            autoFocus: true,
+        }),
+        h("div", { class: "repertoire-edit-actions" },
+            h("button", { type: "submit", class: "repertoire-new-submit" }, "Create dir"),
+            h("button", { type: "button", class: "repertoire-new-toggle", onClick: onCancel }, "Cancel"),
+        ),
+    );
+}
+
+function NewRepForm({ folders, onSubmit, onCancel }) {
+    const [name, setName] = useState("");
+    const [color, setColor] = useState("w");
+    const [folderId, setFolderId] = useState("");
+
+    return h("form", {
+        class: "repertoire-new-form",
+        onSubmit: (e) => {
+            e.preventDefault();
+            const t = name.trim();
+            if (!t) return;
+            onSubmit({
+                name: t,
+                color,
+                folder_id: folderId || null,
+            });
+        },
+    },
+        h("input", {
+            type: "text",
+            placeholder: "Repertoire name (e.g. Italian)",
+            value: name,
+            onInput: (e) => setName(e.target.value),
+            autoFocus: true,
+        }),
+        h("select", {
+            value: folderId,
+            onChange: (e) => setFolderId(e.target.value),
+        },
+            h("option", { value: "" }, "— No folder —"),
+            folders.map((f) => h("option", { key: f.id, value: f.id }, f.name)),
+        ),
+        h("div", { class: "repertoire-color-row" },
+            h("label", null,
+                h("input", {
+                    type: "radio", name: "color", value: "w",
+                    checked: color === "w",
+                    onChange: () => setColor("w"),
+                }),
+                " White",
+            ),
+            h("label", null,
+                h("input", {
+                    type: "radio", name: "color", value: "b",
+                    checked: color === "b",
+                    onChange: () => setColor("b"),
+                }),
+                " Black",
+            ),
+        ),
+        h("div", { class: "repertoire-edit-actions" },
+            h("button", { type: "submit", class: "repertoire-new-submit" }, "Create"),
+            h("button", { type: "button", class: "repertoire-new-toggle", onClick: onCancel }, "Cancel"),
+        ),
+    );
+}
+
+// localStorage key holds the set of collapsed folder ids so the
+// sidebar layout survives a refresh. Plain string (comma-joined) to
+// dodge JSON quirks — folder ids are uuids, no commas in them.
+const COLLAPSED_KEY = "mrblunder.repertoire.collapsedFolders";
+function loadCollapsedFolders() {
+    try {
+        return new Set((localStorage.getItem(COLLAPSED_KEY) || "").split(",").filter(Boolean));
+    } catch {
+        return new Set();
+    }
+}
+function saveCollapsedFolders(set) {
+    try {
+        localStorage.setItem(COLLAPSED_KEY, Array.from(set).join(","));
+    } catch { /* quota / privacy mode */ }
+}
+
+function FolderSection({
+    folder, folders, reps,
+    selectedId, editingRepId, editing,
+    onSelect, onEditFolderToggle, onRenameFolder, onDeleteFolder,
+    onEditRepToggle, onSaveRep, onDeleteRep, onMoveRep,
+    collapsed, onToggleCollapsed,
+    onImportFolder, onExportFolder,
+}) {
+    const [dragOver, setDragOver] = useState(false);
+    const fileInputRef = useRef(null);
+
+    function onDragEnter(e) {
+        // Only show drop-target highlight if the drag carries a rep id.
+        // dataTransfer.types is the only thing we can sniff before drop;
+        // we put rep ids under "application/x-mrblunder-rep" (custom mime).
+        if (e.dataTransfer && e.dataTransfer.types.includes("application/x-mrblunder-rep")) {
+            e.preventDefault();
+            setDragOver(true);
+        }
+    }
+    function onDragOver(e) {
+        if (e.dataTransfer && e.dataTransfer.types.includes("application/x-mrblunder-rep")) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+        }
+    }
+    function onDragLeave(e) {
+        // Fire only when leaving the section root, not when crossing
+        // between children (relatedTarget is the new hover target).
+        if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false);
+    }
+    function onDrop(e) {
+        e.preventDefault();
+        setDragOver(false);
+        const repId = e.dataTransfer.getData("application/x-mrblunder-rep");
+        if (repId) onMoveRep(repId, folder.id);
+    }
+
+    return h("div", {
+        class: `repertoire-folder-group ${dragOver ? "drop-target" : ""}`,
+        onDragEnter,
+        onDragOver,
+        onDragLeave,
+        onDrop,
+    },
+        h("input", {
+            ref: fileInputRef,
+            type: "file",
+            accept: ".pgn,application/x-chess-pgn,text/plain",
+            style: { display: "none" },
+            onChange: (e) => {
+                const f = e.target.files && e.target.files[0];
+                if (f) onImportFolder(folder, f);
+                e.target.value = "";
+            },
+        }),
+        editing
+            ? h(FolderRenameForm, {
+                folder,
+                onSubmit: onRenameFolder,
+                onCancel: onEditFolderToggle,
+            })
+            : h("div", { class: "repertoire-folder-header" },
+                h("button", {
+                    type: "button",
+                    class: "repertoire-folder-toggle",
+                    onClick: onToggleCollapsed,
+                    title: collapsed ? "Expand" : "Collapse",
+                }, collapsed ? "▶" : "▼"),
+                h("div", {
+                    class: "repertoire-folder-label muted",
+                    onClick: onToggleCollapsed,
+                    style: { cursor: "pointer" },
+                },
+                    folder.name,
+                    h("span", { class: "repertoire-folder-count" }, `${reps.length}`),
+                ),
+                h("div", { class: "repertoire-folder-actions" },
+                    h("button", {
+                        type: "button",
+                        class: "repertoire-edit-btn",
+                        title: "Import PGN into this folder",
+                        onClick: () => fileInputRef.current && fileInputRef.current.click(),
+                    }, "⤒"),
+                    h("button", {
+                        type: "button",
+                        class: "repertoire-edit-btn",
+                        title: reps.length === 0
+                            ? "Folder is empty — nothing to export"
+                            : "Export folder as multi-game PGN",
+                        disabled: reps.length === 0,
+                        onClick: () => onExportFolder(folder),
+                    }, "⤓"),
+                    h("button", {
+                        type: "button",
+                        class: "repertoire-edit-btn",
+                        title: "Rename folder",
+                        onClick: onEditFolderToggle,
+                    }, "✎"),
+                    h("button", {
+                        type: "button",
+                        class: "repertoire-delete-btn",
+                        title: "Delete folder",
+                        onClick: onDeleteFolder,
+                    }, "×"),
+                ),
+            ),
+        collapsed
+            ? null
+            : (reps.length === 0
+                ? h("div", { class: "repertoire-folder-empty muted" }, "Empty — drop or create a repertoire here.")
+                : reps.map((r) => h(RepertoireListItem, {
+                    key: r.id,
+                    rep: r,
+                    folders,
+                    selected: r.id === selectedId,
+                    editing: editingRepId === r.id,
+                    onSelect: () => onSelect(r.id),
+                    onEditToggle: () => onEditRepToggle(r.id),
+                    onSave: (patch) => onSaveRep(r, patch),
+                    onDelete: () => onDeleteRep(r),
+                }))),
+    );
+}
+
+function UncategorizedDropZone({
+    reps, folders, selectedId, editingRepId, setEditingRepId,
+    onSelect, onUpdate, onDelete, onMoveRep, showHeader,
+}) {
+    const [dragOver, setDragOver] = useState(false);
+
+    function onDragEnter(e) {
+        if (e.dataTransfer && e.dataTransfer.types.includes("application/x-mrblunder-rep")) {
+            e.preventDefault();
+            setDragOver(true);
+        }
+    }
+    function onDragOver(e) {
+        if (e.dataTransfer && e.dataTransfer.types.includes("application/x-mrblunder-rep")) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+        }
+    }
+    function onDragLeave(e) {
+        if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false);
+    }
+    function onDrop(e) {
+        e.preventDefault();
+        setDragOver(false);
+        const repId = e.dataTransfer.getData("application/x-mrblunder-rep");
+        if (repId) onMoveRep(repId, null);  // null = uncategorized
+    }
+
+    return h("div", {
+        class: `repertoire-folder-group ${dragOver ? "drop-target" : ""}`,
+        onDragEnter, onDragOver, onDragLeave, onDrop,
+    },
+        showHeader
+            ? h("div", { class: "repertoire-folder-label muted" }, "Uncategorized")
+            : null,
+        reps.length === 0
+            ? h("div", { class: "repertoire-folder-empty muted" }, "Drop a repertoire here to uncategorize.")
+            : reps.map((r) => h(RepertoireListItem, {
+                key: r.id,
+                rep: r,
+                folders,
+                selected: r.id === selectedId,
+                editing: editingRepId === r.id,
+                onSelect: () => onSelect(r.id),
+                onEditToggle: () => setEditingRepId(
+                    editingRepId === r.id ? null : r.id,
+                ),
+                onSave: (patch) => {
+                    onUpdate(r, patch);
+                    setEditingRepId(null);
+                },
+                onDelete: () => onDelete(r),
+            })),
+    );
+}
+
+function FolderRenameForm({ folder, onSubmit, onCancel }) {
+    const [name, setName] = useState(folder.name);
+    return h("form", {
+        class: "repertoire-folder-rename",
+        onSubmit: (e) => { e.preventDefault(); const t = name.trim(); if (t) onSubmit(t); },
+    },
+        h("input", {
+            type: "text",
+            value: name,
+            onInput: (e) => setName(e.target.value),
+            autoFocus: true,
+        }),
+        h("div", { class: "repertoire-edit-actions" },
+            h("button", { type: "submit", class: "repertoire-new-submit" }, "Save"),
+            h("button", { type: "button", class: "repertoire-new-toggle", onClick: onCancel }, "Cancel"),
+        ),
+    );
+}
+
+function RepertoireListItem({ rep, folders, selected, editing, onSelect, onEditToggle, onSave, onDelete }) {
+    const [name, setName] = useState(rep.name);
+    const [folderId, setFolderId] = useState(rep.folder_id || "");
+
+    // Reset draft when entering edit mode for a different rep or when
+    // the upstream record changes (the user just saved, or a refresh
+    // arrived from elsewhere — we want the inputs to mirror reality).
+    useEffect(() => {
+        setName(rep.name);
+        setFolderId(rep.folder_id || "");
+    }, [rep.id, rep.name, rep.folder_id, editing]);
+
+    function submit(ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        // Build the PATCH body explicitly so the "unchanged" case omits
+        // the key (folder_id null = clear; missing key = leave alone).
+        const patch = {};
+        if (trimmed !== rep.name) patch.name = trimmed;
+        const newFolder = folderId || null;
+        if (newFolder !== (rep.folder_id || null)) patch.folder_id = newFolder;
+        onSave(patch);
+    }
+
+    if (editing) {
+        return h("form", {
+            class: "repertoire-list-item editing",
+            onSubmit: submit,
+            onClick: (e) => e.stopPropagation(),
+        },
+            h("input", {
+                type: "text",
+                value: name,
+                onInput: (e) => setName(e.target.value),
+                autoFocus: true,
+            }),
+            h("select", {
+                value: folderId,
+                onChange: (e) => setFolderId(e.target.value),
+            },
+                h("option", { value: "" }, "— Uncategorized —"),
+                folders.map((f) => h("option", { key: f.id, value: f.id }, f.name)),
+            ),
+            h("div", { class: "repertoire-edit-actions" },
+                h("button", { type: "submit", class: "repertoire-new-submit" }, "Save"),
+                h("button", {
+                    type: "button",
+                    class: "repertoire-new-toggle",
+                    onClick: onEditToggle,
+                }, "Cancel"),
+            ),
+        );
+    }
+
     return h("div", {
         class: `repertoire-list-item ${selected ? "selected" : ""}`,
         onClick: onSelect,
+        // Drag the rep onto a FolderSection (or UncategorizedDropZone)
+        // to move it. Custom mime so we can sniff types in dragOver
+        // without reading the data (which is blocked until drop).
+        draggable: true,
+        onDragStart: (e) => {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("application/x-mrblunder-rep", rep.id);
+            // Fallback for browsers that still want text/plain populated.
+            e.dataTransfer.setData("text/plain", rep.name);
+        },
     },
         h("div", { class: "repertoire-list-item-main" },
             h("div", { class: "repertoire-list-item-name" }, rep.name),
@@ -319,6 +858,12 @@ function RepertoireListItem({ rep, selected, onSelect, onDelete }) {
                 rep.due_now > 0 ? h("span", { class: "repertoire-due-badge" }, `${rep.due_now} due`) : null,
             ),
         ),
+        h("button", {
+            type: "button",
+            class: "repertoire-edit-btn",
+            title: "Edit name / folder",
+            onClick: (e) => { e.stopPropagation(); onEditToggle(); },
+        }, "✎"),
         h("button", {
             type: "button",
             class: "repertoire-delete-btn",
