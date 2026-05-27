@@ -88,6 +88,9 @@ const LS = {
     // backend so the picked binary actually runs the game, independent
     // of which one is globally activated.
     stockfishId: "mrblunder.stockfish_id",
+    // Same role for Komodo. No "system" sentinel — Komodo is opt-in
+    // (never on PATH by default), so the id is always a catalog id.
+    komodoId: "mrblunder.komodo_id",
 };
 
 
@@ -206,15 +209,17 @@ function loadInitialSetup() {
     const stockfish = localStorage.getItem(LS.stockfish) || "1500";
     const stockfishFull = localStorage.getItem(LS.stockfishFull) === "1";
     const stockfishId = localStorage.getItem(LS.stockfishId) || "stockfish-system";
+    const komodoId = localStorage.getItem(LS.komodoId) || "";
     const timePreset = localStorage.getItem(LS_TIME) || "180,2";
     const timeCustom = localStorage.getItem(LS_TIME_CUSTOM) || "300,3";
     return {
-        engine: ["stockfish", "maia", "leela"].includes(engine) ? engine : "stockfish",
+        engine: ["stockfish", "maia", "leela", "komodo"].includes(engine) ? engine : "stockfish",
         maia: MAIA_RATINGS.includes(maia) ? maia : 1500,
         leelaTier: LEELA_TIERS.some((t) => t.value === leelaTier) ? leelaTier : "medium",
         leelaTime: LEELA_MOVE_TIMES.some((t) => t.value === leelaTime) ? leelaTime : 1,
         stockfish: stockfishFull ? "" : stockfish,
         stockfishId,
+        komodoId,
         timePreset: TIME_PRESETS.some((p) => p.value === timePreset) ? timePreset : "180,2",
         timeCustom,
     };
@@ -232,6 +237,7 @@ function persistSetup(s) {
         localStorage.setItem(LS.stockfish, s.stockfish);
     }
     if (s.stockfishId) localStorage.setItem(LS.stockfishId, s.stockfishId);
+    if (s.komodoId) localStorage.setItem(LS.komodoId, s.komodoId);
     if (s.timePreset) localStorage.setItem(LS_TIME, s.timePreset);
     if (s.timeCustom) localStorage.setItem(LS_TIME_CUSTOM, s.timeCustom);
 }
@@ -265,6 +271,14 @@ function buildNewGameBody(setup, userColor) {
         body.opponent_engine = "leela";
         body.opponent_tier = setup.leelaTier;
         body.leela_move_time_s = setup.leelaTime;
+    } else if (setup.engine === "komodo") {
+        body.opponent_engine = "komodo";
+        // Komodo accepts UCI_Elo with the same range knob Stockfish does,
+        // so we share the strength slider. Empty string = full strength.
+        body.opponent_strength = setup.stockfish === ""
+            ? null
+            : parseInt(setup.stockfish, 10);
+        if (setup.komodoId) body.opponent_engine_id = setup.komodoId;
     } else {
         body.opponent_engine = "stockfish";
         body.opponent_strength = setup.stockfish === ""
@@ -1057,12 +1071,13 @@ function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, sta
     }));
 
     // Which option is currently selected — match by kind + variant key
-    // (binary id for stockfish, rating for maia, tier for leela).
+    // (binary id for stockfish/komodo, rating for maia, tier for leela).
     const currentOptionKey = (() => {
         const opt = opponentOptions.find((o) => {
             if (o.kind !== setup.engine) return false;
             if (o.kind === "maia") return o.strength === setup.maia;
             if (o.kind === "leela") return o.leelaTier === setup.leelaTier;
+            if (o.kind === "komodo") return o.id === setup.komodoId;
             // stockfish: match by binary id so the dropdown sticks on the
             // user's pick across re-renders.
             return o.id === setup.stockfishId;
@@ -1077,6 +1092,7 @@ function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, sta
             ...s,
             engine: opt.kind,
             ...(opt.kind === "stockfish" ? { stockfishId: opt.id } : {}),
+            ...(opt.kind === "komodo" ? { komodoId: opt.id } : {}),
             ...(opt.kind === "maia" ? { maia: opt.strength } : {}),
             ...(opt.kind === "leela" && opt.leelaTier
                 ? { leelaTier: opt.leelaTier }
@@ -1106,10 +1122,14 @@ function SetupForm({ setup, setSetup, enginesStatus, installedEngines, busy, sta
             ),
         ),
 
-        // --- Stockfish strength ---
-        setup.engine === "stockfish"
+        // --- Stockfish / Komodo strength (both honour UCI_Elo) ---
+        (setup.engine === "stockfish" || setup.engine === "komodo")
             ? h("label", { class: "strength-row" },
-                h("span", null, "Stockfish strength"),
+                h("span", null,
+                    setup.engine === "komodo"
+                        ? "Komodo strength"
+                        : "Stockfish strength",
+                ),
                 h("select", {
                     value: setup.stockfish,
                     onChange: (e) => setField("stockfish", e.target.value),

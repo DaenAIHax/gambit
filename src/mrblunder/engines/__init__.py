@@ -13,18 +13,26 @@ from .stockfish import (
     play_move,
     stockfish_path_for_id,
 )
+from .komodo import (
+    komodo_available,
+    komodo_path_for_id,
+    open_komodo,
+)
 
 __all__ = [
     "LEELA_TIERS",
     "MAIA_RATINGS",
     "SYSTEM_STOCKFISH_ID",
     "analyze_position",
+    "komodo_available",
+    "komodo_path_for_id",
     "leela_available",
     "leela_installed_tiers",
     "leela_play_move",
     "maia_available",
     "maia_installed_ratings",
     "maia_play_move",
+    "open_komodo",
     "open_leela",
     "open_stockfish",
     "play_move",

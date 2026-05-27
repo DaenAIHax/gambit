@@ -86,6 +86,7 @@ function resolverKindFromId(id) {
     if (id.startsWith("stockfish-")) return "stockfish";
     if (id.startsWith("maia-")) return "maia";
     if (id.startsWith("lc0-") || id.startsWith("leela-")) return "leela";
+    if (id.startsWith("komodo-")) return "komodo";
     return null;
 }
 
@@ -95,12 +96,13 @@ function sameResolverKind(a, b) {
     return ka != null && ka === kb;
 }
 
-// Activate UI currently only wires Stockfish — Maia/Lc0 resolvers don't
-// read the preference yet. Showing the button for engines we don't honor
-// would silently mislead the user.
+// Activate UI wires Stockfish and Komodo — both read the preference
+// from app_settings. Maia/Lc0 resolvers don't yet, so showing Activate
+// on them would silently mislead the user.
 function canActivate(engine) {
     if (!engine || !engine.installed) return false;
-    return resolverKindFromId(engine.id) === "stockfish";
+    const kind = resolverKindFromId(engine.id);
+    return kind === "stockfish" || kind === "komodo";
 }
 
 // ---------------------------------------------------------------------------

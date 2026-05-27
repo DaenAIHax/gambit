@@ -292,7 +292,7 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/Linux/komodo-14.1-linux-bmi2",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Catalog download works, but runtime wiring (Play/Analyze dropdowns) lands in a follow-up patch. The newer 'Dragon by Komodo' is commercial and not in this catalog.",
+      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. The newer 'Dragon by Komodo' is commercial and not in this catalog.",
       "sha256": null
     },
     {
@@ -311,7 +311,7 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/Linux/komodo-14.1-linux",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Catalog download works, but runtime wiring (Play/Analyze dropdowns) lands in a follow-up patch.",
+      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
       "sha256": null
     },
     {
@@ -330,7 +330,7 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/OSX/komodo-14.1-64-bmi2-osx",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Catalog download works, but runtime wiring (Play/Analyze dropdowns) lands in a follow-up patch. No Apple Silicon native build — Intel binary runs under Rosetta on M1/M2/M3.",
+      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. No Apple Silicon native build — Intel binary runs under Rosetta on M1/M2/M3.",
       "sha256": null
     },
     {
@@ -349,7 +349,7 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/OSX/komodo-14.1-64-osx",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Catalog download works, but runtime wiring (Play/Analyze dropdowns) lands in a follow-up patch. Runs under Rosetta on Apple Silicon.",
+      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze. Runs under Rosetta on Apple Silicon.",
       "sha256": null
     },
     {
@@ -368,7 +368,7 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/Windows/komodo-14.1-64bit-bmi2.exe",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Catalog download works, but runtime wiring (Play/Analyze dropdowns) lands in a follow-up patch.",
+      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
       "sha256": null
     },
     {
@@ -387,7 +387,7 @@
       "archive": "zip",
       "binary_after_extract": "komodo-14_224afb/Windows/komodo-14.1-64bit.exe",
       "source_homepage": "https://komodochess.com",
-      "notes": "Proprietary freeware — gratis ma non open source. Catalog download works, but runtime wiring (Play/Analyze dropdowns) lands in a follow-up patch.",
+      "notes": "Proprietary freeware — gratis ma non open source. Playable as Play opponent; not yet wired into post-game Analyze.",
       "sha256": null
     },
     {

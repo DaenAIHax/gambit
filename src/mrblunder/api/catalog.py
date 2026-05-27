@@ -116,7 +116,8 @@ ACTIVE_ENGINES_KEY = "active_engine_binaries"
 
 def _engine_kind_from_id(engine_id: str) -> str | None:
     """Map a catalog id to the resolver kind. The id prefix is the
-    convention used throughout the catalog (stockfish-*, maia-*, lc0-*).
+    convention used throughout the catalog (stockfish-*, maia-*, lc0-*,
+    komodo-*).
     """
     if engine_id.startswith("stockfish-"):
         return "stockfish"
@@ -124,6 +125,8 @@ def _engine_kind_from_id(engine_id: str) -> str | None:
         return "maia"
     if engine_id.startswith("lc0-") or engine_id.startswith("leela-"):
         return "leela"
+    if engine_id.startswith("komodo-"):
+        return "komodo"
     return None
 
 
@@ -226,6 +229,35 @@ def _extract_archive(archive_path: Path, kind: str | None, dest_dir: Path) -> No
         pass
 
 
+def _make_extracted_binaries_executable(
+    dest_dir: Path, binary_after_extract: str | None
+) -> None:
+    """zipfile.extractall doesn't preserve the unix exec bit, so binaries
+    extracted from a zip on Linux/macOS land as `-rw-r--r--` and refuse
+    to run. Tarballs preserve mode, so this is essentially a Komodo
+    workaround (its multi-platform zip is the only one in the catalog).
+
+    Strategy: chmod +x specifically on the file the catalog entry
+    points to via `binary_after_extract`. We deliberately don't walk
+    the whole tree and chmod everything — that would mark PDFs and
+    HTML readmes as executable too. No-op on Windows (the OS ignores
+    the exec bit anyway, and .exe extension is what matters there)."""
+    if not binary_after_extract:
+        return
+    bin_path = dest_dir / binary_after_extract
+    if not bin_path.is_file():
+        logger.warning(
+            "binary_after_extract points at missing file: %s", bin_path
+        )
+        return
+    try:
+        current_mode = bin_path.stat().st_mode
+        # Add owner/group/world execute (0o111). Idempotent if already set.
+        bin_path.chmod(current_mode | 0o111)
+    except OSError as exc:
+        logger.warning("failed to chmod +x on %s: %s", bin_path, exc)
+
+
 def _run_download(task: DownloadTask, entry: dict) -> None:
     try:
         url = entry["url"]
@@ -274,6 +306,9 @@ def _run_download(task: DownloadTask, entry: dict) -> None:
 
         task.status = "extracting"
         _extract_archive(archive_path, entry.get("archive"), stage_dir)
+        _make_extracted_binaries_executable(
+            stage_dir, entry.get("binary_after_extract")
+        )
 
         # Promote stage → final. If final exists from a previous attempt
         # nuke it (we just successfully replaced it).
@@ -594,5 +629,31 @@ def list_playable_engines(db: DbSession = Depends(get_db)):
     # only ship Windows builds). If both an Lc0 binary AND BT4-style
     # weights are installed we'd surface a "Leela BT4" entry — for now
     # the catalog only carries Maia weights so this path is dormant.
+
+    # Downloaded Komodo binaries — same shape as Stockfish: one entry
+    # per installed catalog id, label disambiguates os/cpu_feature,
+    # active id picks up "· active". Komodo accepts UCI_Elo so we
+    # offer a default 1500 strength like Stockfish; the Play view's
+    # strength slider drives the actual value sent on /api/games POST.
+    active_komodo = active.get("komodo")
+    for entry in catalog.get("engines", []):
+        if entry["kind"] != "engine":
+            continue
+        if not entry["id"].startswith("komodo-"):
+            continue
+        if not (engines_dir / entry["id"]).exists():
+            continue
+        parts = [p for p in (entry.get("os"), entry.get("cpu_feature")) if p]
+        label = f"{entry['name']} ({', '.join(parts)})" if parts else entry["name"]
+        if entry["id"] == active_komodo:
+            label += " · active"
+        out.append(PlayableEngine(
+            id=entry["id"],
+            name=label,
+            kind="komodo",
+            strength=1500,
+            leela_tier=None,
+            source="downloaded",
+        ))
 
     return PlayableEnginesResponse(engines=out)

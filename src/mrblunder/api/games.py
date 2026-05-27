@@ -110,11 +110,14 @@ from mrblunder.engines import (
     LEELA_TIERS,
     MAIA_RATINGS,
     analyze_position,
+    komodo_available,
+    komodo_path_for_id,
     leela_available,
     leela_installed_tiers,
     leela_play_move,
     maia_available,
     maia_play_move,
+    open_komodo,
     open_leela,
     open_maia,
     open_stockfish,
@@ -183,13 +186,14 @@ class NewGameRequest(BaseModel):
     # (None = full strength). 'maia' = Lc0 with Maia weights; opponent_strength
     # picks the rating bucket and MUST be one of MAIA_RATINGS. 'leela' = Lc0
     # with a strong Leela network; opponent_tier picks small/medium/big.
-    opponent_engine: Literal["stockfish", "maia", "leela"] = "stockfish"
+    opponent_engine: Literal["stockfish", "maia", "leela", "komodo"] = "stockfish"
     opponent_strength: int | None = None
     opponent_tier: str | None = None  # only used when opponent_engine == "leela"
-    # Pin the exact Stockfish binary for this game (e.g. "stockfish-18-linux-bmi2"
-    # or the sentinel "stockfish-system"). When None the resolver falls back to
-    # the user's globally-activated binary. Lets Play override the default for
-    # a single game without touching the activation preference.
+    # Pin the exact Stockfish (or Komodo) binary for this game — e.g.
+    # "stockfish-18-linux-bmi2", "komodo-14.1-linux-x86-64-bmi2", or the
+    # sentinel "stockfish-system". When None the resolver falls back to
+    # the user's globally-activated binary. Lets Play override the default
+    # for a single game without touching the activation preference.
     opponent_engine_id: str | None = None
     # Move budget for neural engines that benefit from time-based search.
     # Ignored by Stockfish (uses depth) and Maia (always 1 node).
@@ -325,7 +329,7 @@ def _persist_session(
         opponent_type=sess.opponent_label,
         opponent_strength=sess.opponent_strength,
         source="in-app",
-        pgn=_build_pgn(sess.board, sess.user_color),
+        pgn=_build_pgn(sess.board, sess.user_color, sess.opponent_label),
         time_initial_seconds=sess.time_initial_seconds,
         time_increment_seconds=sess.time_increment_seconds,
     )
@@ -372,7 +376,11 @@ def _termination(board: chess.Board) -> tuple[str, str] | None:
     return (result, outcome.termination.name.lower())
 
 
-def _build_pgn(board: chess.Board, user_color: chess.Color) -> str:
+def _build_pgn(
+    board: chess.Board,
+    user_color: chess.Color,
+    opponent_label: str = "Stockfish",
+) -> str:
     g = chess.pgn.Game()
     # Honor custom starting positions (games spawned from /explore or
     # the repertoire "Play vs engine from here" CTA). Without setup(),
@@ -381,9 +389,14 @@ def _build_pgn(board: chess.Board, user_color: chess.Color) -> str:
     root_fen = board.root().fen()
     if root_fen != chess.STARTING_FEN:
         g.setup(root_fen)
+    # `opponent_label` is the same string we persist in Game.opponent_type
+    # ("stockfish", "komodo", "maia-1500", "leela-medium") — capitalize the
+    # first segment so it reads naturally in PGN viewers ("Stockfish",
+    # "Komodo", "Maia-1500") instead of the lowercase resolver kind.
+    opponent_name = (opponent_label or "Stockfish").capitalize() or "Engine"
     g.headers["Event"] = "mrblunder local"
-    g.headers["White"] = "User" if user_color == chess.WHITE else "Stockfish"
-    g.headers["Black"] = "Stockfish" if user_color == chess.WHITE else "User"
+    g.headers["White"] = "User" if user_color == chess.WHITE else opponent_name
+    g.headers["Black"] = opponent_name if user_color == chess.WHITE else "User"
     node: chess.pgn.GameNode = g
     for move in board.move_stack:
         node = node.add_variation(move)
@@ -440,7 +453,7 @@ def _state_response(
         eval_mate = sess.pending_eval_white_mate
         result = None
         termination = None
-        pgn = _build_pgn(board, sess.user_color)
+        pgn = _build_pgn(board, sess.user_color, sess.opponent_label)
         user_color_str = "w" if sess.user_color == chess.WHITE else "b"
     board_over = board.is_game_over(claim_draw=True)
     time_over = sess.timed_out_color is not None
@@ -677,6 +690,22 @@ def _open_opponent(req: NewGameRequest):
                 f"run scripts/leela/fetch-weights.sh {tier}",
             )
         return open_leela(tier, threads=2), "leela", f"leela-{tier}"
+    if req.opponent_engine == "komodo":
+        k_path = komodo_path_for_id(req.opponent_engine_id)
+        if k_path is None:
+            raise HTTPException(
+                503,
+                "Komodo is not installed — download it from the Engines tab "
+                "(or pick a different opponent).",
+            )
+        try:
+            engine = open_komodo(path=k_path, uci_elo=req.opponent_strength)
+        except FileNotFoundError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        # opponent_label is the persisted Game.opponent_type; "komodo" plays
+        # the same role "stockfish" does for the SF branch — kept short so
+        # the Games list stays readable.
+        return engine, "komodo", "komodo"
     sf_path = stockfish_path_for_id(req.opponent_engine_id)
     return (
         open_stockfish(path=sf_path, uci_elo=req.opponent_strength),
@@ -985,7 +1014,7 @@ def make_move(game_id: uuid.UUID, req: MoveRequest, db: DbSession = Depends(get_
             game = db.get(Game, game_id)
             if game is None:
                 raise HTTPException(500, "game record missing")
-            game.pgn = _build_pgn(sess.board, sess.user_color)
+            game.pgn = _build_pgn(sess.board, sess.user_color, sess.opponent_label)
             term = _termination(sess.board)
             if term is not None:
                 game.result, game.termination = term
