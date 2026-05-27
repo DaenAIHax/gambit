@@ -1250,6 +1250,26 @@
 
 .play-view-opponent { margin-top: 0.6rem; }
 
+/* style.css commit 137fa5d made .review-layout `flex: 1 1 0; height: 0`
+ * so the panes shrink predictably — but that only behaves when the
+ * parent is a flex column with a real height. Review wraps in
+ * .review-view.review-page (height: 100% etc.); Play didn't have an
+ * equivalent, so .play-view's children collapsed to 0 and the whole
+ * tab rendered black. Mirror the wrap here. */
+.play-view {
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+.play-view-loading {
+    /* setup splash (pre-resume) — let it center text without inheriting
+     * the flex column from the playing layout. */
+    display: block;
+    overflow: visible;
+}
+
 /* Stack board + game-over banner so the banner overlays. */
 .play-view-board-row {
     display: flex;
