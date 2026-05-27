@@ -1,17 +1,19 @@
-// Settings view — migrated to Preact for the new shell.
+// Settings view — full port of the legacy /settings page to the new shell.
 //
-// First port: focuses on the "Connect accounts" card (the newest piece of
-// the legacy /settings page). The full legacy settings — LLM provider,
-// piece set, analysis preset — stay on /settings for now and will move
-// here view-by-view as we go.
+// Four sections, all driven by the same backends/localStorage the legacy
+// page used so nothing rebuilds. window.gambitPieceSets and
+// window.gambitAnalysisPreset come from /static/settings.js, which is
+// loaded by app-shell.html.
 
 import { h, Fragment } from "preact";
 import { useEffect, useState } from "preact/hooks";
 
 export function SettingsView() {
     return h("div", { class: "settings-view" },
+        h(PieceSetCard),
+        h(CoachLLMCard),
         h(ConnectAccountsCard),
-        h(LegacyLinkCard),
+        h(AnalysisPresetCard),
     );
 }
 
@@ -490,21 +492,328 @@ function ChesscomBrowseDialog({ username, onClose, onDone }) {
     );
 }
 
-function LegacyLinkCard() {
+// ---------------------------------------------------------------------------
+// Piece set picker — uses window.gambitPieceSets (settings.js) so the
+// localStorage shape and `data-piece-set` body attribute stay in sync with
+// the legacy page. The list of 40+ sets is the source of truth there;
+// we never duplicate it.
+// ---------------------------------------------------------------------------
+
+function PieceSetCard() {
+    const api = typeof window !== "undefined" ? window.gambitPieceSets : null;
+    const [current, setCurrent] = useState(api ? api.getCurrent() : null);
+    const [open, setOpen] = useState(false);
+
+    if (!api) {
+        return h("section", { class: "table-card" },
+            h("div", { class: "table-card-header" },
+                h("h2", null, "Piece set"),
+                h("div", { class: "muted" },
+                    "settings.js not loaded; piece picker unavailable."),
+            ),
+        );
+    }
+
+    const setById = (id) => api.PIECE_SETS.find((s) => s.id === id)
+        || api.PIECE_SETS[0];
+    const cur = setById(current);
+
+    function pick(id) {
+        api.setCurrent(id);
+        setCurrent(id);
+        setOpen(false);
+    }
+
     return h("section", { class: "table-card" },
         h("div", { class: "table-card-header" },
-            h("h2", null, "Other settings"),
+            h("h2", null, "Piece set"),
             h("div", { class: "table-card-meta" },
-                "Coach LLM provider, piece set, and analysis quality preset ",
-                "still live on the legacy settings page while we migrate ",
-                "them view-by-view.",
+                "Choose how the pieces look. Stored in your browser; applies on every page."),
+        ),
+        h("div", { class: "piece-set-picker" },
+            h("button", {
+                type: "button",
+                class: "piece-set-current",
+                "aria-expanded": open ? "true" : "false",
+                onClick: () => setOpen((v) => !v),
+            },
+                h("div", { class: "piece-thumb" },
+                    h("div", { class: "piece-sq light" },
+                        h("img", { src: `/static/pieces/${cur.id}/wK.${cur.ext}`, alt: "" }),
+                    ),
+                    h("div", { class: "piece-sq dark" },
+                        h("img", { src: `/static/pieces/${cur.id}/bK.${cur.ext}`, alt: "" }),
+                    ),
+                ),
+                h("div", { class: "piece-current-meta" },
+                    h("div", { class: "piece-current-label" }, cur.label),
+                    h("div", { class: "piece-current-hint" }, "click to change"),
+                ),
+                h("div", { class: "piece-current-chevron", "aria-hidden": "true" }, "▾"),
+            ),
+            open
+                ? h("div", { class: "piece-set-grid" },
+                    ...api.PIECE_SETS.map((s) => h("button", {
+                        key: s.id,
+                        type: "button",
+                        class: "piece-card" + (s.id === current ? " is-active" : ""),
+                        onClick: () => pick(s.id),
+                    },
+                        h("div", { class: "piece-thumb" },
+                            h("div", { class: "piece-sq light" },
+                                h("img", { src: `/static/pieces/${s.id}/wK.${s.ext}`, alt: "" }),
+                            ),
+                            h("div", { class: "piece-sq dark" },
+                                h("img", { src: `/static/pieces/${s.id}/bK.${s.ext}`, alt: "" }),
+                            ),
+                        ),
+                        h("div", { class: "piece-name" }, s.label),
+                    )),
+                )
+                : null,
+        ),
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// Coach LLM — provider/model/key/language editor + test connection.
+// Backed by /api/settings/llm (GET/PUT) + /api/settings/llm/test (POST).
+// ---------------------------------------------------------------------------
+
+function CoachLLMCard() {
+    const [cfg, setCfg] = useState(null);
+    const [provider, setProvider] = useState("");
+    const [model, setModel] = useState("");
+    const [apiKey, setApiKey] = useState("");
+    const [language, setLanguage] = useState("en");
+    const [status, setStatus] = useState("Loading…");
+    const [busy, setBusy] = useState(false);
+
+    async function reload() {
+        setStatus("Loading…");
+        try {
+            const res = await fetch("/api/settings/llm");
+            if (!res.ok) throw new Error(await res.text());
+            const data = await res.json();
+            setCfg(data);
+            setProvider(data.provider);
+            setModel(data.model || data.default_models[data.provider] || "");
+            setApiKey("");
+            setLanguage(data.coach_language || "en");
+            setStatus(`Active model: ${data.active_model || "(none)"}`);
+        } catch (err) {
+            setStatus(`Load failed: ${err.message || err}`);
+        }
+    }
+
+    useEffect(() => { reload(); }, []);
+
+    if (!cfg) {
+        return h("section", { class: "table-card" },
+            h("div", { class: "table-card-header" }, h("h2", null, "Coach LLM")),
+            h("div", { class: "llm-status muted" }, status),
+        );
+    }
+
+    const isOllama = provider === "ollama";
+    const savedKeyHint =
+        provider === cfg.provider && cfg.api_key_set
+            ? `(saved: ${cfg.api_key_preview})`
+            : (isOllama ? "" : "(required)");
+
+    // Models for the selected provider, plus the currently-saved one if
+    // it's outside the canonical list (so we don't silently drop it).
+    const modelOptions = (() => {
+        const opts = [...(cfg.models_by_provider[provider] || [])];
+        if (model && !opts.includes(model)) opts.unshift(model);
+        return opts;
+    })();
+
+    function onProviderChange(p) {
+        setProvider(p);
+        setModel(cfg.default_models[p] || "");
+    }
+
+    async function save() {
+        if (busy) return;
+        setBusy(true);
+        setStatus("Saving…");
+        try {
+            const res = await fetch("/api/settings/llm", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    provider,
+                    model,
+                    api_key: apiKey || null,
+                    coach_language: language,
+                }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            const data = await res.json();
+            setCfg(data);
+            setApiKey("");
+            setStatus(`Saved. Active model: ${data.active_model || "(none)"}`);
+        } catch (err) {
+            setStatus(`Save failed: ${err.message || err}`);
+        } finally { setBusy(false); }
+    }
+
+    async function test() {
+        if (busy) return;
+        setBusy(true);
+        setStatus("Testing…");
+        try {
+            const res = await fetch("/api/settings/llm/test", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    provider,
+                    model,
+                    api_key: apiKey || null,
+                }),
+            });
+            const data = await res.json();
+            if (data.ok) {
+                setStatus(`OK — ${data.model} replied: ${(data.sample || "").trim().slice(0, 80)}`);
+            } else {
+                setStatus(`Test failed: ${data.error || "unknown"}`);
+            }
+        } catch (err) {
+            setStatus(`Test failed: ${err.message || err}`);
+        } finally { setBusy(false); }
+    }
+
+    return h("section", { class: "table-card" },
+        h("div", { class: "table-card-header" },
+            h("h2", null, "Coach LLM"),
+            h("div", { class: "table-card-meta" },
+                "Which model writes the in-game hints and post-game reviews. ",
+                "Anthropic Claude Haiku and Gemini 2.5 Flash answer in ~1-3s; ",
+                "Ollama is local but slower (good for offline play).",
             ),
         ),
-        h("div", { class: "llm-actions" },
-            h("a", {
-                href: "/settings",
-                class: "shell-link-btn",
-            }, "Open legacy settings →"),
+        h("div", { class: "llm-settings" },
+            h("label", { class: "llm-row" },
+                h("span", null, "Provider"),
+                h("select", {
+                    value: provider,
+                    onChange: (e) => onProviderChange(e.target.value),
+                },
+                    ...cfg.providers.map((p) => h("option", { key: p, value: p },
+                        ({
+                            anthropic: "Anthropic Claude",
+                            gemini: "Google Gemini",
+                            openai: "OpenAI",
+                            ollama: "Ollama (local)",
+                        })[p] || p,
+                    )),
+                ),
+            ),
+            h("label", { class: "llm-row" },
+                h("span", null, "Model"),
+                h("select", {
+                    value: model,
+                    onChange: (e) => setModel(e.target.value),
+                },
+                    ...modelOptions.map((m) => h("option", { key: m, value: m }, m)),
+                ),
+            ),
+            isOllama ? null : h("label", { class: "llm-row" },
+                h("span", null,
+                    "API key ",
+                    h("em", { class: "muted" }, savedKeyHint),
+                ),
+                h("input", {
+                    type: "password",
+                    placeholder: "leave empty to keep existing",
+                    value: apiKey,
+                    onInput: (e) => setApiKey(e.target.value),
+                }),
+            ),
+            h("label", { class: "llm-row" },
+                h("span", null,
+                    "Coach language ",
+                    h("em", { class: "muted" }, "(LLM output)"),
+                ),
+                h("select", {
+                    value: language,
+                    onChange: (e) => setLanguage(e.target.value),
+                },
+                    ...cfg.languages.map((l) => h("option", { key: l, value: l },
+                        l === "en" ? "English" : l === "it" ? "Italiano" : l,
+                    )),
+                ),
+            ),
+            h("div", { class: "llm-actions" },
+                h("button", {
+                    type: "button",
+                    disabled: busy,
+                    onClick: save,
+                }, "Save"),
+                h("button", {
+                    type: "button",
+                    disabled: busy,
+                    onClick: test,
+                }, "Test connection"),
+            ),
+            h("div", { class: "llm-status muted" }, status),
+        ),
+    );
+}
+
+
+// ---------------------------------------------------------------------------
+// Game analysis preset — picks Stockfish depth + multipv for "Analyze game".
+// Persisted in localStorage via window.gambitAnalysisPreset (settings.js)
+// so app.js reads the same value when posting to /api/games/:id/analyze.
+// ---------------------------------------------------------------------------
+
+const PRESET_INFO = [
+    { value: "quick",    label: "Quick",    meta: "depth 15 · multipv 2 · ~5-10 s per 40-move game" },
+    { value: "balanced", label: "Balanced", meta: "depth 18 · multipv 3 · ~15-30 s per 40-move game",
+      defaultBadge: true },
+    { value: "deep",     label: "Deep",     meta: "depth 25 · multipv 3 · several minutes per game" },
+];
+
+function AnalysisPresetCard() {
+    const api = typeof window !== "undefined" ? window.gambitAnalysisPreset : null;
+    const [current, setCurrent] = useState(api ? api.getAnalysisPreset() : "balanced");
+
+    function pick(value) {
+        if (api) api.setAnalysisPreset(value);
+        setCurrent(value);
+    }
+
+    return h("section", { class: "table-card" },
+        h("div", { class: "table-card-header" },
+            h("h2", null, "Game analysis quality"),
+            h("div", { class: "table-card-meta" },
+                "Controls Stockfish depth + parallelism for \"Analyze game\". ",
+                "Higher quality = slower.",
+            ),
+        ),
+        h("div", { class: "analysis-preset-grid" },
+            ...PRESET_INFO.map((p) => h("label", {
+                key: p.value,
+                class: "preset-card" + (current === p.value ? " is-active" : ""),
+            },
+                h("input", {
+                    type: "radio",
+                    name: "shell-analysis-preset",
+                    value: p.value,
+                    checked: current === p.value,
+                    onChange: () => pick(p.value),
+                }),
+                h("div", { class: "preset-name" },
+                    p.label,
+                    p.defaultBadge
+                        ? h("span", { class: "muted" }, " (default)")
+                        : null,
+                ),
+                h("div", { class: "preset-meta" }, p.meta),
+            )),
         ),
     );
 }
