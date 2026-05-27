@@ -22,7 +22,7 @@ from mrblunder.coach import (
     describe_opponent,
     generate_opponent_explanation,
 )
-from mrblunder.engines import open_stockfish
+from mrblunder.engines.pool import get_engine
 
 from .games import (  # share the same LLM singleton wired by main.py
     get_coach_persona,
@@ -122,8 +122,7 @@ def explain_opponent_move(
     else:
         descriptor = describe_opponent(None, free_label=label)
 
-    engine = open_stockfish(threads=2)
-    try:
+    with get_engine("stockfish") as engine:
         multipv_before = _analyse_multipv(
             engine, board_before, depth=EXPLAIN_DEPTH, multipv=3
         )
@@ -132,8 +131,6 @@ def explain_opponent_move(
         multipv_after = _analyse_multipv(
             engine, board_after, depth=EXPLAIN_DEPTH, multipv=1
         )
-    finally:
-        engine.quit()
 
     ctx = build_opponent_move_context(
         board_before=board_before,

@@ -161,6 +161,10 @@ async def lifespan(app: FastAPI):
     _wire_llm()
     yield
     session_module.shutdown_all()
+    # Close pooled analysis engines (Stockfish/Maia/Leela) cleanly.
+    # Idempotent — safe even if no engine was ever spawned.
+    from mrblunder.engines.pool import shutdown_all as engine_pool_shutdown
+    engine_pool_shutdown()
 
 
 app = FastAPI(title="mrblunder", version="0.1.0", lifespan=lifespan)

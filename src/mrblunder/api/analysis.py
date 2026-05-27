@@ -26,10 +26,8 @@ from mrblunder.engines import (
     maia_available,
     maia_installed_ratings,
     maia_play_move,
-    open_leela,
-    open_maia,
-    open_stockfish,
 )
+from mrblunder.engines.pool import get_engine
 
 logger = logging.getLogger(__name__)
 
@@ -154,20 +152,6 @@ def _engine_label(engine_id: str) -> str:
     return engine_id
 
 
-def _open_engine(engine_id: str) -> chess.engine.SimpleEngine:
-    if engine_id == "stockfish":
-        # 2 threads per engine — running >1 engine in parallel splits the host CPU,
-        # so this stays safe on a typical 4-8 core dev machine.
-        return open_stockfish(threads=2)
-    if engine_id.startswith("leela:"):
-        tier = engine_id.split(":", 1)[1]
-        return open_leela(tier=tier, threads=2)
-    if engine_id.startswith("maia:"):
-        rating = int(engine_id.split(":", 1)[1])
-        return open_maia(rating)
-    raise ValueError(f"unknown engine id: {engine_id}")
-
-
 def _engine_is_available(engine_id: str) -> bool:
     if engine_id == "stockfish":
         return True  # process required at boot
@@ -210,16 +194,14 @@ def _run_one(engine_id: str, fen: str, depth: int, multipv: int) -> MultiEngineR
                 engine=engine_id, label=label, available=True, depth=None,
                 multipv=[],
             )
-        engine = _open_engine(engine_id)
         try:
-            move = maia_play_move(engine, board)
+            with get_engine(engine_id) as engine:
+                move = maia_play_move(engine, board)
         except Exception as exc:  # noqa: BLE001
             logger.warning("maia analysis failed for %s: %s", engine_id, exc)
             return MultiEngineResult(
                 engine=engine_id, label=label, available=True, error=str(exc),
             )
-        finally:
-            engine.quit()
         uci = move.uci()
         return MultiEngineResult(
             engine=engine_id, label=label, available=True,
@@ -227,16 +209,14 @@ def _run_one(engine_id: str, fen: str, depth: int, multipv: int) -> MultiEngineR
             best_move_uci=uci,
             multipv=[QuickMultipvLine(rank=1, move_uci=uci, eval_cp=None, eval_mate=None, pv=[uci])],
         )
-    engine = _open_engine(engine_id)
     try:
-        data = _analyse_multipv(engine, board, depth=depth, multipv=multipv)
+        with get_engine(engine_id) as engine:
+            data = _analyse_multipv(engine, board, depth=depth, multipv=multipv)
     except Exception as exc:  # noqa: BLE001 — propagate as error field
         logger.warning("multi-engine analysis failed for %s: %s", engine_id, exc)
         return MultiEngineResult(
             engine=engine_id, label=label, available=True, error=str(exc),
         )
-    finally:
-        engine.quit()
     return MultiEngineResult(
         engine=engine_id,
         label=label,
@@ -306,11 +286,8 @@ def quick_analysis(req: QuickAnalysisRequest) -> QuickAnalysisResponse:
             legal_moves_uci=legal_uci,
         )
 
-    engine = open_stockfish(threads=2)
-    try:
+    with get_engine("stockfish") as engine:
         data = _analyse_multipv(engine, board, depth=req.depth, multipv=req.multipv)
-    finally:
-        engine.quit()
 
     return QuickAnalysisResponse(
         fen=req.fen,

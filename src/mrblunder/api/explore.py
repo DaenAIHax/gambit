@@ -13,7 +13,7 @@ import chess.engine
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from mrblunder.engines.stockfish import open_stockfish
+from mrblunder.engines.pool import get_engine
 
 router = APIRouter()
 
@@ -80,51 +80,45 @@ def analyze_explore(req: AnalyzeRequest):
     legal_count = board.legal_moves.count()
     effective = max(1, min(req.multipv, legal_count))
 
-    eng = open_stockfish()
-    try:
+    with get_engine("stockfish") as eng:
         info_list = eng.analyse(
             board, chess.engine.Limit(depth=req.depth), multipv=effective
         )
-        multipv: list[MultiPVLine] = []
-        best_cp = best_mate = None
-        best_move = ""
-        for idx, info in enumerate(info_list):
-            score = info["score"].pov(board.turn)
-            pv = info.get("pv", [])
-            if not pv:
-                continue
-            move = pv[0]
-            try:
-                move_san = board.san(move)
-            except (ValueError, AssertionError):
-                move_san = move.uci()
-            entry = MultiPVLine(
-                rank=idx + 1,
-                move_uci=move.uci(),
-                move_san=move_san,
-                eval_cp=score.score(mate_score=None),
-                eval_mate=score.mate(),
-                pv_uci=[m.uci() for m in pv[:8]],
-                pv_san=_pv_to_san(board, pv),
-            )
-            multipv.append(entry)
-            if idx == 0:
-                best_cp = entry.eval_cp
-                best_mate = entry.eval_mate
-                best_move = entry.move_uci
-
-        return AnalyzeResponse(
-            fen=req.fen,
-            depth=info_list[0].get("depth", req.depth) if info_list else req.depth,
-            side_to_move=side,
-            is_game_over=False,
-            eval_cp=best_cp,
-            eval_mate=best_mate,
-            best_move_uci=best_move,
-            multipv=multipv,
-        )
-    finally:
+    multipv: list[MultiPVLine] = []
+    best_cp = best_mate = None
+    best_move = ""
+    for idx, info in enumerate(info_list):
+        score = info["score"].pov(board.turn)
+        pv = info.get("pv", [])
+        if not pv:
+            continue
+        move = pv[0]
         try:
-            eng.quit()
-        except Exception:
-            pass
+            move_san = board.san(move)
+        except (ValueError, AssertionError):
+            move_san = move.uci()
+        entry = MultiPVLine(
+            rank=idx + 1,
+            move_uci=move.uci(),
+            move_san=move_san,
+            eval_cp=score.score(mate_score=None),
+            eval_mate=score.mate(),
+            pv_uci=[m.uci() for m in pv[:8]],
+            pv_san=_pv_to_san(board, pv),
+        )
+        multipv.append(entry)
+        if idx == 0:
+            best_cp = entry.eval_cp
+            best_mate = entry.eval_mate
+            best_move = entry.move_uci
+
+    return AnalyzeResponse(
+        fen=req.fen,
+        depth=info_list[0].get("depth", req.depth) if info_list else req.depth,
+        side_to_move=side,
+        is_game_over=False,
+        eval_cp=best_cp,
+        eval_mate=best_mate,
+        best_move_uci=best_move,
+        multipv=multipv,
+    )
