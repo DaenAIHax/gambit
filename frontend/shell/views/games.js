@@ -18,7 +18,7 @@
 // same release as this port (POST /api/games/bulk-delete).
 
 import { h, Fragment } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { openReviewTab } from "../app.js";
 
@@ -201,6 +201,82 @@ export function GamesView({ tab }) {
             bumpRefresh();
         } catch (err) {
             window.alert("Could not delete: " + (err.message || err));
+        }
+    }
+
+    async function renameCollection(c, newName) {
+        try {
+            const res = await fetch(`/api/collections/${c.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: newName }),
+            });
+            if (!res.ok) {
+                window.alert("Rename failed: " + await res.text());
+                return false;
+            }
+            bumpRefresh();
+            return true;
+        } catch (err) {
+            window.alert("Rename failed: " + (err.message || err));
+            return false;
+        }
+    }
+
+    function exportCollectionPgn(c) {
+        // Browser-native download via Content-Disposition. Empty-folder
+        // 400 surfaces as a download-fail toast from the browser; we
+        // disable the button client-side when game_count === 0 anyway.
+        window.location.href = `/api/collections/${c.id}/export.pgn`;
+    }
+
+    async function importCollectionPgn(c, file) {
+        const form = new FormData();
+        form.append("file", file);
+        try {
+            const res = await fetch(
+                `/api/collections/${c.id}/import?kind=study`,
+                { method: "POST", body: form },
+            );
+            if (!res.ok) {
+                window.alert("Import failed: " + await res.text());
+                return;
+            }
+            const summary = await res.json();
+            const errCount = (summary.errors || []).length;
+            const warnCount = (summary.warnings || []).length;
+            let msg = `Imported ${summary.imported} game${summary.imported === 1 ? "" : "s"} into "${c.name}".`;
+            if (errCount) msg += ` ${errCount} parse error${errCount === 1 ? "" : "s"}.`;
+            if (warnCount) msg += ` ${warnCount} warning${warnCount === 1 ? "" : "s"}.`;
+            // Use status surface that's already in this view — the analyze
+            // banner. Reuse keeps the UI vocabulary consistent.
+            setAnalyzeStatus({ status: "completed", message: msg });
+            bumpRefresh();
+        } catch (err) {
+            window.alert("Import failed: " + (err.message || err));
+        }
+    }
+
+    async function moveGameToCollection(gameId, targetCollectionId) {
+        // Drag-drop handler: attach the game to the target collection.
+        // We don't remove it from other collections (multi-membership is
+        // the model) — to "move" the user can also drag, the source
+        // collection just keeps its row until they manually remove it.
+        // For the dragged-from "remove from source" gesture, see the
+        // Uncategorized drop zone or the explicit folder picker.
+        if (!gameId || !targetCollectionId) return;
+        try {
+            const res = await fetch(
+                `/api/collections/${targetCollectionId}/games/${gameId}`,
+                { method: "POST" },
+            );
+            if (!res.ok) {
+                window.alert("Move failed: " + await res.text());
+                return;
+            }
+            bumpRefresh();
+        } catch (err) {
+            window.alert("Move failed: " + (err.message || err));
         }
     }
 
@@ -395,6 +471,10 @@ export function GamesView({ tab }) {
             onSelect: setCollectionId,
             onCreate: createCollection,
             onDelete: deleteCollection,
+            onRename: renameCollection,
+            onExport: exportCollectionPgn,
+            onImport: importCollectionPgn,
+            onMoveGame: moveGameToCollection,
         }),
         h("div", { class: "games-view-main" },
             h(HeaderCard, {
@@ -409,9 +489,8 @@ export function GamesView({ tab }) {
                     onDismiss: () => setAnalyzeStatus(null),
                 })
                 : null,
-            h(FiltersCard, {
+            h(Toolbar, {
                 kind, setKind,
-                collections, collectionsErr,
                 since, setSince,
                 until, setUntil,
                 result, setResult,
@@ -458,14 +537,46 @@ export function GamesView({ tab }) {
 // CollectionsSidebar
 // ---------------------------------------------------------------------------
 
+// Collapse state for the Games sidebar lives in localStorage — separate
+// key from the Repertoire sidebar so the two views remember their own
+// expanded folders. Same scheme: comma-joined uuid set.
+const COLLECTIONS_COLLAPSED_KEY = "mrblunder.games.collapsedCollections";
+function loadCollapsedCollections() {
+    try {
+        return new Set((localStorage.getItem(COLLECTIONS_COLLAPSED_KEY) || "")
+            .split(",").filter(Boolean));
+    } catch {
+        return new Set();
+    }
+}
+function saveCollapsedCollections(set) {
+    try {
+        localStorage.setItem(
+            COLLECTIONS_COLLAPSED_KEY, Array.from(set).join(","),
+        );
+    } catch { /* quota / private mode */ }
+}
+
 function CollectionsSidebar({
     collections, collectionsErr,
     activeCollectionId, onSelect,
-    onCreate, onDelete,
+    onCreate, onDelete, onRename, onExport, onImport, onMoveGame,
 }) {
     const [showForm, setShowForm] = useState(false);
     const [name, setName] = useState("");
     const [busy, setBusy] = useState(false);
+    const [editingId, setEditingId] = useState(null);
+    const [collapsed, setCollapsed] = useState(loadCollapsedCollections);
+
+    function toggleCollapsed(id) {
+        setCollapsed((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            saveCollapsedCollections(next);
+            return next;
+        });
+    }
 
     async function submit(e) {
         e.preventDefault();
@@ -537,34 +648,159 @@ function CollectionsSidebar({
                 : collections.map(c => h(CollectionItem, {
                     key: c.id, c,
                     active: activeCollectionId === c.id,
+                    collapsed: collapsed.has(c.id),
+                    editing: editingId === c.id,
                     onSelect: () => onSelect(c.id),
                     onDelete: () => onDelete(c),
+                    onRename: async (newName) => {
+                        if (await onRename(c, newName)) setEditingId(null);
+                    },
+                    onEditToggle: () => setEditingId(
+                        editingId === c.id ? null : c.id,
+                    ),
+                    onToggleCollapsed: () => toggleCollapsed(c.id),
+                    onExport: () => onExport(c),
+                    onImport: (file) => onImport(c, file),
+                    onMoveGame,
                 })),
         ),
     );
 }
 
 
-function CollectionItem({ c, active, onSelect, onDelete }) {
+function CollectionItem({
+    c, active, collapsed, editing,
+    onSelect, onDelete, onRename, onEditToggle,
+    onToggleCollapsed, onExport, onImport, onMoveGame,
+}) {
+    const fileInputRef = useRef(null);
+    const [renameDraft, setRenameDraft] = useState(c.name);
+    const [dragOver, setDragOver] = useState(false);
+
+    useEffect(() => { setRenameDraft(c.name); }, [c.name, editing]);
+
+    function submitRename(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const trimmed = renameDraft.trim();
+        if (!trimmed || trimmed === c.name) {
+            onEditToggle();
+            return;
+        }
+        onRename(trimmed);
+    }
+
+    // Drop target for dragged games. Uses the same custom-mime trick as
+    // the repertoire sidebar so we can sniff `dataTransfer.types` in
+    // dragOver without reading the data.
+    function onDragEnter(e) {
+        if (e.dataTransfer && e.dataTransfer.types.includes("application/x-mrblunder-game")) {
+            e.preventDefault();
+            setDragOver(true);
+        }
+    }
+    function onDragOver(e) {
+        if (e.dataTransfer && e.dataTransfer.types.includes("application/x-mrblunder-game")) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+        }
+    }
+    function onDragLeave(e) {
+        if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false);
+    }
+    function onDrop(e) {
+        e.preventDefault();
+        setDragOver(false);
+        const gameId = e.dataTransfer.getData("application/x-mrblunder-game");
+        if (gameId && onMoveGame) onMoveGame(gameId, c.id);
+    }
+
     return h("li", {
-        class: "collection-item" + (active ? " active" : ""),
+        class: "collection-item"
+            + (active ? " active" : "")
+            + (dragOver ? " drop-target" : ""),
+        onDragEnter, onDragOver, onDragLeave, onDrop,
     },
-        h("button", {
-            type: "button",
-            class: "collection-pick",
-            onClick: onSelect,
-        },
-            h("span", { class: "collection-name" }, c.name),
-            c.game_count != null
-                ? h("span", { class: "collection-count" }, c.game_count)
-                : null,
-        ),
-        h("button", {
-            type: "button",
-            class: "collection-del",
-            title: `Delete folder "${c.name}"`,
-            onClick: (e) => { e.stopPropagation(); onDelete(); },
-        }, "×"),
+        h("input", {
+            ref: fileInputRef,
+            type: "file",
+            accept: ".pgn,application/x-chess-pgn,text/plain",
+            style: { display: "none" },
+            onChange: (e) => {
+                const f = e.target.files && e.target.files[0];
+                if (f) onImport(f);
+                e.target.value = "";
+            },
+        }),
+        editing
+            ? h("form", {
+                class: "collection-rename",
+                onSubmit: submitRename,
+                onClick: (e) => e.stopPropagation(),
+            },
+                h("input", {
+                    type: "text",
+                    value: renameDraft,
+                    onInput: (e) => setRenameDraft(e.target.value),
+                    autoFocus: true,
+                    maxlength: 120,
+                }),
+                h("button", { type: "submit" }, "Save"),
+                h("button", {
+                    type: "button", class: "ghost",
+                    onClick: onEditToggle,
+                }, "Cancel"),
+            )
+            : h(Fragment, null,
+                h("button", {
+                    type: "button",
+                    class: "collection-toggle",
+                    title: collapsed ? "Expand" : "Collapse",
+                    onClick: (e) => { e.stopPropagation(); onToggleCollapsed(); },
+                }, collapsed ? "▶" : "▼"),
+                h("button", {
+                    type: "button",
+                    class: "collection-pick",
+                    onClick: onSelect,
+                },
+                    h("span", { class: "collection-name" }, c.name),
+                    c.game_count != null
+                        ? h("span", { class: "collection-count" }, c.game_count)
+                        : null,
+                ),
+                h("div", { class: "collection-actions" },
+                    h("button", {
+                        type: "button",
+                        class: "collection-action",
+                        title: "Import PGN into this folder",
+                        onClick: (e) => {
+                            e.stopPropagation();
+                            fileInputRef.current && fileInputRef.current.click();
+                        },
+                    }, "⤒"),
+                    h("button", {
+                        type: "button",
+                        class: "collection-action",
+                        title: c.game_count === 0
+                            ? "Folder is empty — nothing to export"
+                            : "Export folder as multi-game PGN",
+                        disabled: c.game_count === 0,
+                        onClick: (e) => { e.stopPropagation(); onExport(); },
+                    }, "⤓"),
+                    h("button", {
+                        type: "button",
+                        class: "collection-action",
+                        title: "Rename folder",
+                        onClick: (e) => { e.stopPropagation(); onEditToggle(); },
+                    }, "✎"),
+                    h("button", {
+                        type: "button",
+                        class: "collection-del",
+                        title: `Delete folder "${c.name}"`,
+                        onClick: (e) => { e.stopPropagation(); onDelete(); },
+                    }, "×"),
+                ),
+            ),
     );
 }
 
@@ -641,7 +877,7 @@ function AnalyzeBanner({ status, onDismiss }) {
 // FiltersCard
 // ---------------------------------------------------------------------------
 
-function FiltersCard(props) {
+function Toolbar(props) {
     const {
         kind, setKind,
         since, setSince,
@@ -649,70 +885,113 @@ function FiltersCard(props) {
         result, setResult,
         opening, setOpening,
     } = props;
-    return h("section", { class: "table-card" },
-        h("div", { class: "table-card-header" },
-            h("h2", null, "Filters"),
-            h("div", { class: "table-card-meta" },
-                "Folder picked from the sidebar. Kind server-side; ",
-                "date, result, and opening narrow the current page ",
-                "client-side.",
-            ),
+    const [showFilters, setShowFilters] = useState(false);
+    const rootRef = useRef(null);
+
+    // Close the dropdown when the click lands outside it. Listens at
+    // document level so the panel collapses naturally without a backdrop.
+    useEffect(() => {
+        if (!showFilters) return undefined;
+        function onDocClick(ev) {
+            if (rootRef.current && !rootRef.current.contains(ev.target)) {
+                setShowFilters(false);
+            }
+        }
+        document.addEventListener("mousedown", onDocClick);
+        return () => document.removeEventListener("mousedown", onDocClick);
+    }, [showFilters]);
+
+    const activeFilterCount =
+        (since ? 1 : 0)
+        + (until ? 1 : 0)
+        + (result ? 1 : 0)
+        + (opening ? 1 : 0);
+
+    return h("div", { class: "games-toolbar", ref: rootRef },
+        h("div", {
+            class: "kind-tabs",
+            role: "tablist",
+            "aria-label": "Kind",
+        },
+            KIND_OPTIONS.map((opt) => h("button", {
+                type: "button",
+                class: "kind-tab"
+                    + (kind === opt.value ? " active" : ""),
+                role: "tab",
+                "aria-selected": kind === opt.value ? "true" : "false",
+                onClick: () => setKind(opt.value),
+            }, opt.label)),
         ),
-        h("div", { class: "llm-settings" },
-            h("div", { class: "llm-row" },
-                h("span", null, "Kind"),
-                h("div", {
-                    class: "kind-tabs",
-                    role: "tablist",
-                    "aria-label": "Kind",
-                },
-                    KIND_OPTIONS.map((opt) => h("button", {
-                        type: "button",
-                        class: "kind-tab"
-                            + (kind === opt.value ? " active" : ""),
-                        role: "tab",
-                        "aria-selected": kind === opt.value ? "true" : "false",
-                        onClick: () => setKind(opt.value),
-                    }, opt.label)),
-                ),
+        h("div", { class: "games-toolbar-spacer" }),
+        h("div", { class: "games-toolbar-filter" },
+            h("button", {
+                type: "button",
+                class: "games-toolbar-filter-btn"
+                    + (showFilters ? " open" : "")
+                    + (activeFilterCount > 0 ? " has-filters" : ""),
+                onClick: () => setShowFilters(s => !s),
+            },
+                "Filters",
+                activeFilterCount > 0
+                    ? h("span", { class: "games-toolbar-filter-badge" },
+                        String(activeFilterCount))
+                    : null,
+                h("span", { class: "games-toolbar-filter-chev" },
+                    showFilters ? "▴" : "▾"),
             ),
-            h("label", { class: "llm-row" },
-                h("span", null, "Date from"),
-                h("input", {
-                    type: "date",
-                    value: since,
-                    onInput: (e) => setSince(e.target.value),
-                }),
-            ),
-            h("label", { class: "llm-row" },
-                h("span", null, "Date to"),
-                h("input", {
-                    type: "date",
-                    value: until,
-                    onInput: (e) => setUntil(e.target.value),
-                }),
-            ),
-            h("label", { class: "llm-row" },
-                h("span", null, "Result"),
-                h("select", {
-                    value: result,
-                    onChange: (e) => setResult(e.target.value),
-                },
-                    RESULT_OPTIONS.map((opt) => h("option", {
-                        value: opt.value,
-                        key: opt.value || "any",
-                    }, opt.label)),
-                ),
-            ),
-            h("label", { class: "llm-row" },
-                h("span", null, "Opening / ECO"),
-                h("input", {
-                    type: "text",
-                    placeholder: "e.g. B12 or Caro-Kann",
-                    value: opening,
-                    onInput: (e) => setOpening(e.target.value),
-                }),
-            ),
+            showFilters
+                ? h("div", { class: "games-toolbar-filter-panel" },
+                    h("label", { class: "games-toolbar-row" },
+                        h("span", null, "Date from"),
+                        h("input", {
+                            type: "date",
+                            value: since,
+                            onInput: (e) => setSince(e.target.value),
+                        }),
+                    ),
+                    h("label", { class: "games-toolbar-row" },
+                        h("span", null, "Date to"),
+                        h("input", {
+                            type: "date",
+                            value: until,
+                            onInput: (e) => setUntil(e.target.value),
+                        }),
+                    ),
+                    h("label", { class: "games-toolbar-row" },
+                        h("span", null, "Result"),
+                        h("select", {
+                            value: result,
+                            onChange: (e) => setResult(e.target.value),
+                        },
+                            RESULT_OPTIONS.map((opt) => h("option", {
+                                value: opt.value,
+                                key: opt.value || "any",
+                            }, opt.label)),
+                        ),
+                    ),
+                    h("label", { class: "games-toolbar-row" },
+                        h("span", null, "Opening / ECO"),
+                        h("input", {
+                            type: "text",
+                            placeholder: "e.g. B12 or Caro-Kann",
+                            value: opening,
+                            onInput: (e) => setOpening(e.target.value),
+                        }),
+                    ),
+                    activeFilterCount > 0
+                        ? h("div", { class: "games-toolbar-clear-row" },
+                            h("button", {
+                                type: "button",
+                                class: "games-toolbar-clear",
+                                onClick: () => {
+                                    setSince(""); setUntil("");
+                                    setResult(""); setOpening("");
+                                },
+                            }, "Clear filters"),
+                        )
+                        : null,
+                )
+                : null,
         ),
     );
 }
@@ -884,6 +1163,15 @@ function GameRow({
     return h("tr", {
         class: "games-view-row" + (isSelected ? " selected" : ""),
         onClick: onRowClick,
+        // Drag onto a CollectionItem in the sidebar to attach this game
+        // to that folder. Custom mime so the drop target can sniff
+        // `dataTransfer.types` and only highlight for our payloads.
+        draggable: true,
+        onDragStart: (e) => {
+            e.dataTransfer.effectAllowed = "copyMove";
+            e.dataTransfer.setData("application/x-mrblunder-game", row.id);
+            e.dataTransfer.setData("text/plain", row.id);
+        },
     },
         h("td", { class: "select-col" },
             h("input", {

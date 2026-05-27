@@ -13,7 +13,8 @@ import re
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +22,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from mrblunder.db import SessionLocal
 from mrblunder.db.models import Collection, Game, GameCollection
+from mrblunder.ingest.pgn_import import import_pgn_payload
 
 router = APIRouter()
 
@@ -292,3 +294,129 @@ def list_collection_games(
         .order_by(GameCollection.added_at.desc())
     ).all()
     return [str(r[0]) for r in rows]
+
+
+# --- PGN export/import scoped to a collection ----------------------------
+#
+# Mirrors the per-folder repertoire endpoints (v1.0.44) so games can be
+# shared as plain PGN — the universal interchange format. Internally
+# different from `/api/packs/export/{id}` which builds a custom
+# `.mrblunder-pack.zip` for in-app sharing with metadata; this is the
+# raw PGN any chess tool understands.
+
+def _safe_pgn_filename(name: str) -> str:
+    """Filesystem-safe slug for the Content-Disposition filename."""
+    cleaned = "".join(
+        ch for ch in name.strip()
+        if ch.isalnum() or ch in " -_.()[]"
+    )
+    return (cleaned[:60] or "collection") + ".pgn"
+
+
+@router.get("/{collection_id}/export.pgn")
+def export_collection_pgn(
+    collection_id: str, db: DbSession = Depends(get_db),
+):
+    """Stream every game in the collection as a multi-game PGN file.
+
+    Each game's stored `pgn` text is concatenated with a blank line
+    separator (the standard PGN multi-game format). Games without a
+    stored PGN string are silently skipped — they shouldn't exist in
+    a healthy DB but we don't want one bad row to break the export.
+    """
+    c = _get_or_404(db, collection_id)
+    rows = db.execute(
+        select(Game.pgn, Game.played_at)
+        .join(GameCollection, GameCollection.game_id == Game.id)
+        .where(GameCollection.collection_id == c.id)
+        .order_by(Game.played_at.asc())
+    ).all()
+    pgns = [r[0] for r in rows if r[0] and r[0].strip()]
+    if not pgns:
+        raise HTTPException(400, "collection has no exportable games")
+    body = ("\n\n".join(pgn.rstrip() for pgn in pgns)) + "\n"
+    return Response(
+        content=body,
+        media_type="application/x-chess-pgn",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{_safe_pgn_filename(c.name)}"'
+            ),
+        },
+    )
+
+
+class CollectionImportResponse(BaseModel):
+    collection_id: str
+    imported: int           # newly created games
+    added_to_collection: int  # games attached to this collection
+                              # (= imported + any pre-existing membership)
+    errors: list[dict]      # forwarded from import_pgn_payload
+    warnings: list[dict]
+
+
+@router.post(
+    "/{collection_id}/import",
+    response_model=CollectionImportResponse,
+    status_code=201,
+)
+def import_collection_pgn(
+    collection_id: str,
+    file: UploadFile = File(...),
+    kind: str = Query(
+        "study",
+        pattern="^(played|study)$",
+        description=(
+            "How to label imported games. 'study' (default) keeps them out "
+            "of personal stats; 'played' counts them as the user's own."
+        ),
+    ),
+    username: str | None = Query(None),
+    db: DbSession = Depends(get_db),
+):
+    """Import a PGN file directly into a collection.
+
+    Each game is parsed + persisted via the normal ingest pipeline
+    (`import_pgn_payload`), then auto-attached to this collection. New
+    games default to `kind='study'` so a freshly-imported pack of master
+    games doesn't pollute the user's accuracy / Elo aggregates — pass
+    `?kind=played` to override (e.g. when importing your own historical
+    games into a folder).
+
+    Mirrors POST /api/repertoires/folders/{id}/import semantically but
+    routes through the existing PGN ingest path so all the
+    classification / featurization happens.
+    """
+    c = _get_or_404(db, collection_id)
+
+    raw = file.file.read()
+    summary = import_pgn_payload(
+        db,
+        filename=file.filename or "imported.pgn",
+        content=raw,
+        username=username,
+        source="pgn-import",
+        kind=kind,
+    )
+
+    imported_ids = [uuid.UUID(gid) for gid in summary.get("imported_ids", [])]
+    if imported_ids:
+        # Auto-attach to the target collection. INSERT … ON CONFLICT DO
+        # NOTHING semantics via per-row try (the join table has a
+        # composite PK that would already raise on duplicate); easier
+        # in our small batches to just iterate.
+        for gid in imported_ids:
+            try:
+                db.add(GameCollection(collection_id=c.id, game_id=gid))
+                db.flush()
+            except IntegrityError:
+                db.rollback()  # already in the collection — fine
+        db.commit()
+
+    return CollectionImportResponse(
+        collection_id=str(c.id),
+        imported=len(imported_ids),
+        added_to_collection=len(imported_ids),
+        errors=summary.get("errors", []),
+        warnings=summary.get("warnings", []),
+    )

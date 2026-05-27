@@ -379,20 +379,118 @@
 }
 
 /* Outer container for the migrated Games view: sidebar (folders) +
- * the main column. .games-layout in style.css is the grid; the
- * .games-view-layout selector here adds shell-specific tweaks
- * (no max-width cap, gap matches the rest of the shell). */
+ * the main column. Matches the layout shape of the Repertoire view so
+ * the sidebar runs full-height instead of being a small box floating
+ * at the top. .games-layout in style.css supplies the grid columns; we
+ * override align-items so the sidebar stretches. */
 .shell-content .games-view-layout {
-    max-width: 1280px;
-    margin: 0 auto;
+    max-width: none;
+    margin: 0;
     gap: 1rem;
+    align-items: stretch;
+    min-height: 0;
+    height: 100%;
+}
+.shell-content .games-view-layout > .collections-sidebar {
+    overflow: auto;
+    min-height: 0;
 }
 .games-view-main {
     display: flex;
     flex-direction: column;
     gap: 1rem;
     min-width: 0;
+    min-height: 0;
 }
+
+/* === Games toolbar (inline Kind + Filters dropdown) ================= */
+.games-toolbar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.2rem;
+}
+.games-toolbar-spacer { flex: 1; }
+.games-toolbar-filter { position: relative; }
+.games-toolbar-filter-btn {
+    font: inherit;
+    background: linear-gradient(180deg, rgba(255,255,255,0.025), rgba(255,255,255,0.005));
+    border: 1px solid var(--panel-border);
+    color: var(--fg);
+    padding: 0.35rem 0.75rem;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+.games-toolbar-filter-btn:hover,
+.games-toolbar-filter-btn.open {
+    color: var(--accent);
+    border-color: rgba(var(--accent-rgb), 0.45);
+}
+.games-toolbar-filter-btn.has-filters {
+    border-color: rgba(var(--accent-rgb), 0.55);
+}
+.games-toolbar-filter-chev {
+    font-size: 0.7rem;
+    color: var(--muted);
+}
+.games-toolbar-filter-badge {
+    background: rgba(var(--accent-rgb), 0.18);
+    color: var(--accent);
+    border: 1px solid rgba(var(--accent-rgb), 0.4);
+    padding: 0.05rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.7rem;
+    line-height: 1;
+}
+.games-toolbar-filter-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 20;
+    width: 320px;
+    background: var(--panel-bg, #1a1a1a);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 0.75rem;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.games-toolbar-row {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+}
+.games-toolbar-row > span { color: var(--muted); }
+.games-toolbar-row input,
+.games-toolbar-row select {
+    font: inherit;
+    background: var(--input-bg, rgba(0,0,0,0.25));
+    border: 1px solid var(--panel-border);
+    color: var(--fg);
+    border-radius: 4px;
+    padding: 0.3rem 0.45rem;
+    font-size: 0.85rem;
+    min-width: 0;
+}
+.games-toolbar-clear-row { display: flex; justify-content: flex-end; }
+.games-toolbar-clear {
+    background: transparent;
+    border: none;
+    color: var(--accent);
+    font-size: 0.78rem;
+    cursor: pointer;
+    padding: 0.25rem 0.4rem;
+}
+.games-toolbar-clear:hover { text-decoration: underline; }
 
 /* Per-row action buttons (📁, ×) in the trailing columns. Faint by
  * default; the row's :hover bumps the opacity so the buttons read
@@ -970,21 +1068,70 @@
     height: 100% !important;
 }
 
-/* Banner already styled in style.css (.game-over-banner). Inside the
- * Preact view we want it centered over the board, not the full pane. */
+/* Banner already styled in style.css (.game-over-banner) with a
+ * floating-modal positioning (transform: translate(-50%,-50%)). In the
+ * SPA we want it as a full-board overlay instead — flex-centered. We
+ * have to undo the inherited transform/min-width/box-shadow explicitly,
+ * otherwise the translate offsets the overlay off-center. */
 .play-view-board-stack .game-over-banner {
     position: absolute;
     inset: 0;
+    top: 0;
+    left: 0;
+    transform: none;
+    min-width: 0;
+    box-shadow: none;
+    border: 0;
+    padding: 1rem;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.6rem;
+    gap: 0.5rem;
     background: rgba(13, 17, 23, 0.78);
     backdrop-filter: blur(2px);
     border-radius: 6px;
     z-index: 5;
     pointer-events: auto;
+    /* Stop the inherited @keyframes from re-applying the translate. */
+    animation: none;
+}
+.play-view-board-stack .game-over-banner .gob-title {
+    font-size: 1.6rem;
+    margin: 0;
+}
+.play-view-board-stack .game-over-banner .gob-subtitle {
+    font-size: 0.85rem;
+    margin: 0;
+}
+.play-view-board-stack .game-over-banner .gob-actions {
+    margin-top: 0.3rem;
+}
+
+/* "New game" CTA in the SPA banner — platinum-in-relief look with black
+ * text. Overrides the legacy blue .gob-btn.primary so the button reads
+ * as the headline action without clashing with the warm accent palette. */
+.play-view-board-stack .game-over-banner .gob-btn.primary {
+    color: #1a1a1a;
+    background: linear-gradient(180deg, #f4f4f4 0%, #c8c8c8 55%, #9a9a9a 100%);
+    border: 1px solid #b8b8b8;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.85),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.15),
+        0 1px 2px rgba(0, 0, 0, 0.45);
+    font-weight: 700;
+}
+.play-view-board-stack .game-over-banner .gob-btn.primary:hover {
+    filter: brightness(1.06);
+    background: linear-gradient(180deg, #ffffff 0%, #d4d4d4 55%, #a8a8a8 100%);
+}
+.play-view-board-stack .game-over-banner .gob-btn.primary:active {
+    background: linear-gradient(180deg, #c8c8c8 0%, #a8a8a8 100%);
+    box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.25),
+        0 0 0 transparent;
+    transform: translateY(1px);
 }
 
 /* ---- Engines view -------------------------------------------------- */
@@ -1841,4 +1988,81 @@
 .repertoire-edit-btn:disabled {
     opacity: 0.35;
     cursor: not-allowed;
+}
+
+/* === Games collections sidebar additions ============================ */
+
+.collections-sidebar .collection-item {
+    position: relative;
+}
+.collections-sidebar .collection-item.drop-target {
+    background: rgba(var(--accent-rgb), 0.08);
+    border-radius: 6px;
+    outline: 1px dashed rgba(var(--accent-rgb), 0.5);
+    outline-offset: -2px;
+}
+.collection-toggle {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 0.65rem;
+    cursor: pointer;
+    padding: 0 0.3rem;
+    line-height: 1;
+}
+.collection-toggle:hover { color: var(--fg); }
+.collection-actions {
+    display: flex;
+    gap: 0.05rem;
+    opacity: 0;
+    transition: opacity 120ms ease;
+    margin-left: auto;
+}
+.collections-sidebar .collection-item:hover .collection-actions {
+    opacity: 1;
+}
+.collection-action {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 0.85rem;
+    cursor: pointer;
+    padding: 0 0.25rem;
+    line-height: 1;
+}
+.collection-action:hover { color: var(--accent); }
+.collection-action:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.collection-rename {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.35rem 0.4rem;
+    width: 100%;
+}
+.collection-rename input {
+    font: inherit;
+    padding: 0.25rem 0.4rem;
+    background: var(--input-bg, rgba(0,0,0,0.2));
+    border: 1px solid var(--panel-border);
+    color: var(--fg);
+    border-radius: 4px;
+    font-size: 0.85rem;
+}
+.collection-rename button {
+    font: inherit;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.78rem;
+    border-radius: 3px;
+}
+
+/* Drag affordance on the games-view-row */
+.games-view-row[draggable="true"] {
+    cursor: grab;
+}
+.games-view-row[draggable="true"]:active {
+    cursor: grabbing;
 }
