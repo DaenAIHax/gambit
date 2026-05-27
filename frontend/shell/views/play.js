@@ -932,57 +932,59 @@ function BoardPane({
                     ),
                 )
                 : null,
-            h("div", { class: "play-view-board-stack" },
+            h("div", { class: "play-view-board-frame" },
                 showPlayerStrips
                     ? h(PlayerStrip, {
-                        glyph: opponentGlyph,
+                        kind: opponentKind(opponentLabel),
                         label: opponentLabel,
                         isUser: false,
                     })
                     : null,
-                hasClock
-                    ? h(Clock, {
-                        valueMs: topClockMs,
-                        active: topClockActive && !gameOver,
-                        label: "opponent",
-                    })
-                    : null,
-                h(InteractiveBoard, {
-                    fen,
-                    orientation,
-                    size: null,  // responsive — sized by .play-view-board-stack CSS
-                    movableColor,
-                    lastMove,
-                    onMove,
-                    premove: premoveEnabled,
-                    premoveDests,
-                    dests,
-                    syncEpoch,
-                    config: {
-                        drawable: {
-                            enabled: true,
-                            autoShapes: shapes,
+                h("div", { class: "play-view-board-stack" },
+                    hasClock
+                        ? h(Clock, {
+                            valueMs: topClockMs,
+                            active: topClockActive && !gameOver,
+                            label: "opponent",
+                        })
+                        : null,
+                    h(InteractiveBoard, {
+                        fen,
+                        orientation,
+                        size: null,  // responsive — sized by .play-view-board-stack CSS
+                        movableColor,
+                        lastMove,
+                        onMove,
+                        premove: premoveEnabled,
+                        premoveDests,
+                        dests,
+                        syncEpoch,
+                        config: {
+                            drawable: {
+                                enabled: true,
+                                autoShapes: shapes,
+                            },
                         },
-                    },
-                }),
-                hasClock
-                    ? h(Clock, {
-                        valueMs: bottomClockMs,
-                        active: bottomClockActive && !gameOver,
-                        label: "you",
-                    })
-                    : null,
+                    }),
+                    hasClock
+                        ? h(Clock, {
+                            valueMs: bottomClockMs,
+                            active: bottomClockActive && !gameOver,
+                            label: "you",
+                        })
+                        : null,
+                    gameOver && gameOverBanner
+                        ? h(GameOverBanner, {
+                            info: gameOverBanner,
+                            onNewGame: onNewGameFromBanner,
+                        })
+                        : null,
+                ),
                 showPlayerStrips
                     ? h(PlayerStrip, {
-                        glyph: "🧑",
+                        kind: "you",
                         label: "You",
                         isUser: true,
-                    })
-                    : null,
-                gameOver && gameOverBanner
-                    ? h(GameOverBanner, {
-                        info: gameOverBanner,
-                        onNewGame: onNewGameFromBanner,
                     })
                     : null,
             ),
@@ -991,12 +993,42 @@ function BoardPane({
 }
 
 
-function PlayerStrip({ glyph, label, isUser }) {
+// Resolve the engine label back to a kind for the avatar class — small
+// helper so the PlayerStrip stays presentational. Falls back to "engine"
+// for unknown opponents (older PGN imports etc.).
+function opponentKind(label) {
+    if (!label) return "engine";
+    const lc = label.toLowerCase();
+    if (lc.startsWith("stockfish")) return "stockfish";
+    if (lc.startsWith("maia"))      return "maia";
+    if (lc.startsWith("leela"))     return "leela";
+    if (lc.startsWith("komodo"))    return "komodo";
+    return "engine";
+}
+
+
+// Avatar + label strip sat above/below the board. The avatar is a round
+// monogram tinted per engine (chess.com-style) — visually distinct without
+// shipping bitmap logos. PlayerStrip is presentational; opponentKind()
+// upstream maps the label back to a class.
+const KIND_GLYPH = {
+    stockfish: "S",
+    maia:      "M",
+    leela:     "L",
+    komodo:    "K",
+    engine:    "E",
+    you:       "🧑",
+};
+
+function PlayerStrip({ kind, label, isUser }) {
     return h("div", {
         class: "play-view-player-strip"
             + (isUser ? " is-user" : " is-opponent"),
     },
-        h("span", { class: "play-view-player-glyph", "aria-hidden": "true" }, glyph),
+        h("span", {
+            class: `play-view-player-avatar avatar-${kind}`,
+            "aria-hidden": "true",
+        }, KIND_GLYPH[kind] || "?"),
         h("span", { class: "play-view-player-label" }, label),
     );
 }
