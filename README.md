@@ -11,7 +11,7 @@
 
 Play against Stockfish, Maia (human-style sparring), Lc0, or Komodo. Get post-game review in natural language, grounded on the engine — never on the LLM's own chess "intuition". Build a spaced-repetition repertoire. Explore branches by dragging pieces. No accounts, no telemetry, no paywall — everything runs on your machine.
 
-Built as the open alternative to [Take Take Take](https://taketaketake.chess) and Chess.com Game Review for the player who wants a real coach without sending their games to a cloud.
+Built for the player who wants a real coach without sending their games to a cloud — every analysis, every drill, every repertoire lives on your machine.
 
 > Status: **v1.0 — in active development.** The post-game coach, engine catalog, repertoire trainer, review explorer, and PGN import are production-quality. Smaller features (Lichess selective import UI, Maia/Lc0 active-engine resolver) are landing patch by patch.
 
@@ -128,7 +128,7 @@ This downloads ~280 MB once, ingests into your DB (~3 minutes), and persists so 
 
 ## What's inside
 
-**Play** — Any installed engine at any strength. Fischer-increment clock UI (chess.com-style top/bottom strips), 11 time-control presets, server-authoritative tick. Opponent dropdown picks the exact binary; Komodo and Stockfish variants coexist.
+**Play** — Any installed engine at any strength. Fischer-increment clock UI with player strips above and below the board, 11 time-control presets, server-authoritative tick. Opponent dropdown picks the exact binary; Komodo and Stockfish variants coexist.
 
 **Review** — Move-by-move classification with NAGs, accuracy + cp_loss + Coach Review LLM, eval graph, branch explorer with drag-to-explore and save-as-variation, multi-engine compare stack with live SSE streaming.
 
@@ -140,7 +140,7 @@ This downloads ~280 MB once, ingests into your DB (~3 minutes), and persists so 
 
 **Engine catalog** — Stockfish 18, Komodo 14.1, Lc0 0.32.1, Maia 1100/1500/1900. Download + activate in-app. Six Stockfish builds covering bmi2/avx2/sse4/plain for Linux/Mac/Windows; Lc0 CPU + DirectML for any DX12 GPU. SHA-256 verification, GitHub-only sources, archive traversal guard.
 
-**Import** — Drag-and-drop PGN (single game or many), `.zip` of PGNs, or **selective import** from Chess.com (browse month → checkbox table → pick a subset). Lichess import works via the backend; UI parity is on the roadmap.
+**Import** — Drag-and-drop PGN (single game or many), `.zip` of PGNs, or **selective import** from your online game archive: browse a month, preview the games in a table, tick the ones you want.
 
 **Profiling** — Quality Elo (time-weighted from your move accuracy) and Performance Elo (K=32) tracked over time. Breakdown by opening + ECO with W/D/L stats.
 
@@ -214,8 +214,8 @@ Landed in v1.0 (see [CHANGELOG via git tags](https://github.com/DaenAIHax/mrblun
 - In-app engine catalog: Stockfish 18 / Komodo 14.1 / Lc0 0.32.1 / Maia weights
 - Multi-engine compare stack in Review **and** Explore (live SSE)
 - Repertoire trainer with FSRS-5, folders, tree-shaped variations, PGN round-trip
-- Fischer-increment time controls + chess.com-style player strips
-- Selective chess.com import (browse month → checkbox table)
+- Fischer-increment time controls with player-strip clock layout
+- Selective import from online game archives (browse month → checkbox table)
 - CSP + SHA-pinned engine downloads + path-traversal guard on archive extract
 
 Next up:
@@ -248,6 +248,4 @@ The easiest place to start: open the [Issues](https://github.com/DaenAIHax/mrblu
 - [Maia Chess](https://maiachess.com) — human-style neural networks by Cornell + Toronto.
 - [Lc0 / Leela Chess Zero](https://lczero.org/) — the engine Maia is built on.
 - [Lichess](https://lichess.org) — for the puzzle DB ingest, the openings TSV, and as a constant source of UX inspiration.
-- [Chess.com Game Review](https://chess.com) — the closed competitor whose existence motivated this project.
-
 Built by Daniele, in the open, because chess training tools shouldn't require a subscription.
