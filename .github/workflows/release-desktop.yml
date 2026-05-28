@@ -23,12 +23,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Pin explicit runner images so a GitHub "*-latest" migration
+        # doesn't quietly swap the OS under us and break a release on
+        # the day it's cut. Bump these intentionally when GitHub deprecates
+        # an image (they email a few months out). Current pin set:
+        #   - ubuntu-24.04   (LTS, mainstream apt)
+        #   - macos-14       (Apple Silicon, Xcode 15)
+        #   - windows-2022   (Server 2022, MSVC 2022)
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             artifact: MrBlunder-linux.tar.gz
-          - os: macos-latest
+          - os: macos-14
             artifact: MrBlunder-macos.dmg
-          - os: windows-latest
+          - os: windows-2022
             artifact: MrBlunder-windows.exe
     runs-on: ${{ matrix.os }}
     steps:
@@ -52,14 +59,14 @@ jobs:
         run: pyinstaller scripts/pyinstaller/mrblunder.spec --clean --noconfirm
 
       - name: Package (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           cd dist
           tar -czf ../${{ matrix.artifact }} MrBlunder
           cd ..
 
       - name: Package (macOS)
-        if: matrix.os == 'macos-latest'
+        if: matrix.os == 'macos-14'
         run: |
           # `hdiutil` produces a .dmg from the .app bundle.
           hdiutil create -volname "Mr Blunder" \
@@ -68,7 +75,7 @@ jobs:
             "${{ matrix.artifact }}"
 
       - name: Package (Windows)
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'windows-2022'
         shell: bash
         run: |
           # Onefile output is already an .exe — just rename.
@@ -89,7 +96,8 @@ jobs:
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    # Pinned for the same reason as the matrix above.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
