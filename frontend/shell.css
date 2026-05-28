@@ -1263,6 +1263,20 @@
     display: flex;
     flex-direction: column;
 }
+/* Same wrap as .play-view — explore.js puts a save-status banner and the
+ * (modal-like) PositionEditor/SaveToRepertoireDialog children alongside
+ * the actual .review-layout column, so the layout has to be a flex column
+ * with real height for .review-layout (flex: 1 1 0; height: 0) to expand. */
+.explore-view {
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+.explore-save-banner {
+    flex-shrink: 0;
+}
 .play-view-loading {
     /* setup splash (pre-resume) — let it center text without inheriting
      * the flex column from the playing layout. */
