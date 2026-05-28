@@ -1704,12 +1704,12 @@ function StatsSummary({ game }) {
         h("span", {
             class: "stats-info",
             title:
-                "Metrica indicativa derivata dal cp_loss medio. "
-                + "Per i più esperti: poco affidabile — partite tattiche o "
-                + "posizioni complesse abbassano l'accuracy anche con la "
-                + "miglior difesa, e diverse piattaforme la calcolano in "
-                + "modi incompatibili tra loro.",
-            "aria-label": "Info sull'accuracy",
+                "Rough metric derived from average centipawn loss. "
+                + "For the more advanced: not very reliable — tactical "
+                + "games and complex positions push accuracy down even "
+                + "with the best defence, and different platforms "
+                + "compute it in mutually incompatible ways.",
+            "aria-label": "Accuracy info",
         }, "ⓘ"),
     );
 
@@ -1775,14 +1775,14 @@ function EngineSection({
                 type: "button",
                 class: "engine-section-toggle",
                 title: isActive
-                    ? "Spegni " + label
-                    : "Accendi " + label,
+                    ? "Turn off " + label
+                    : "Turn on " + label,
                 "aria-pressed": String(!!isActive),
                 onClick: () => onToggleActive(id),
             },
                 h("span", { class: "engine-section-label" }, label),
                 h("span", { class: "engine-section-headline" },
-                    isActive ? headline : "spento"),
+                    isActive ? headline : "off"),
             ),
         ),
         isCollapsed || !isActive

@@ -619,16 +619,16 @@ function TabBar() {
             h("button", {
                 type: "button",
                 class: "shell-nav-btn",
-                title: "Indietro",
-                "aria-label": "Indietro",
+                title: "Back",
+                "aria-label": "Back",
                 disabled: !canBack,
                 onClick: () => activeId && goBack(activeId),
             }, "‹"),
             h("button", {
                 type: "button",
                 class: "shell-nav-btn",
-                title: "Avanti",
-                "aria-label": "Avanti",
+                title: "Forward",
+                "aria-label": "Forward",
                 disabled: !canForward,
                 onClick: () => activeId && goForward(activeId),
             }, "›"),
@@ -718,24 +718,24 @@ function PendingView({ tab }) {
 }
 
 const HOME_CARD_DESCRIPTIONS = {
-    play: "Gioca contro il motore",
-    profile: "Statistiche e progressi",
-    games: "Cronologia partite",
-    openings: "Studia le aperture",
-    explore: "Esplora posizioni",
-    train: "Allenamento mirato",
-    repertoire: "Il tuo repertoire",
-    puzzles: "Tattica",
-    search: "Cerca posizioni",
-    settings: "Impostazioni",
-    engines: "Motori scacchistici",
+    play: "Play against the engine",
+    profile: "Stats and progress",
+    games: "Game history",
+    openings: "Study openings",
+    explore: "Explore positions",
+    train: "Focused training",
+    repertoire: "Your repertoire",
+    puzzles: "Tactics",
+    search: "Search positions",
+    settings: "Settings",
+    engines: "Chess engines",
 };
 
 function HomeView() {
     const cards = LAUNCHERS.filter(l => l.type !== "home" && l.type !== "legacy");
     return h("div", { class: "shell-home" },
         h("h2", null, "Mr Blunder"),
-        h("p", { class: "muted" }, "Scegli da dove iniziare."),
+        h("p", { class: "muted" }, "Pick where to start."),
         h("div", { class: "shell-home-grid" },
             ...cards.map(l => h("button", {
                     key: l.type,
@@ -750,7 +750,7 @@ function HomeView() {
             )),
         ),
         h("p", { class: "shell-home-hint" },
-            "Tip: le tab persistono al reload. Quelle con × sono chiudibili."));
+            "Tip: tabs persist across reloads. Tabs with × can be closed."));
 }
 
 function App() {

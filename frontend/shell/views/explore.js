@@ -834,13 +834,13 @@ function EngineSection({
             h("button", {
                 type: "button",
                 class: "engine-section-toggle",
-                title: isActive ? "Spegni " + label : "Accendi " + label,
+                title: isActive ? "Turn off " + label : "Turn on " + label,
                 "aria-pressed": String(!!isActive),
                 onClick: () => onToggleActive(id),
             },
                 h("span", { class: "engine-section-label" }, label),
                 h("span", { class: "engine-section-headline" },
-                    isActive ? headline : "spento"),
+                    isActive ? headline : "off"),
             ),
         ),
         isCollapsed || !isActive
@@ -863,7 +863,7 @@ function EngineStack({
     let sfHeadline;
     let sfBody;
     if (!sfActive) {
-        sfHeadline = "spento";
+        sfHeadline = "off";
         sfBody = null;
     } else if (analysis.loading && !analysis.data) {
         sfHeadline = "analyzing…";
