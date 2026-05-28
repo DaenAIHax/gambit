@@ -111,16 +111,44 @@ function classificationCounts(moves) {
     return counts;
 }
 
-function meanCpLoss(moves) {
-    const cs = moves.filter(m => m.centipawn_loss != null).map(m => m.centipawn_loss);
-    if (!cs.length) return null;
-    return cs.reduce((a, b) => a + b, 0) / cs.length;
+// Lichess-style accuracy. cp → win% via sigmoid (winChance above), per-move
+// loss → accuracy via exponential, aggregate as mean of volatility-weighted
+// mean and harmonic mean. Penalizes blunders in critical positions instead
+// of diluting them across quiet moves.
+function moveAccuracyFromWinPctLoss(winPctLoss) {
+    const a = 103.1668 * Math.exp(-0.04354 * winPctLoss) - 3.1669;
+    return Math.max(0, Math.min(100, a));
 }
 
-function accuracyPct(mean) {
-    if (mean == null) return null;
-    // simple inverse scale: 0 cp → 100%, 50 cp → 90%, 100 → 80%, 500 → 0%
-    return Math.max(0, Math.min(100, 100 - mean * 0.2));
+function accuraciesForGame(moves) {
+    const results = [];
+    let prevWp = 50;
+    for (const m of moves) {
+        if (m.eval_cp == null && m.eval_mate == null) {
+            results.push({ by_user: m.by_user, side: m.side, acc: null, weight: 0 });
+            continue;
+        }
+        const cpWhite = evalToWhiteCp(m.eval_cp, m.eval_mate, m.side);
+        const wp = winChance(cpWhite) * 100;
+        const loss = m.side === 'w'
+            ? Math.max(0, prevWp - wp)
+            : Math.max(0, wp - prevWp);
+        const acc = moveAccuracyFromWinPctLoss(loss);
+        const weight = Math.max(0.5, Math.min(12, Math.abs(wp - prevWp)));
+        results.push({ by_user: m.by_user, side: m.side, acc, weight });
+        prevWp = wp;
+    }
+    return results;
+}
+
+function aggregateAccuracy(items) {
+    const scored = items.filter(x => x.acc != null && x.weight > 0);
+    if (!scored.length) return null;
+    const totalW = scored.reduce((s, x) => s + x.weight, 0);
+    const weightedMean = scored.reduce((s, x) => s + x.acc * x.weight, 0) / totalW;
+    const invSum = scored.reduce((s, x) => s + 1 / Math.max(x.acc, 0.5), 0);
+    const harmonic = scored.length / invSum;
+    return (weightedMean + harmonic) / 2;
 }
 
 function renderStats() {
@@ -129,8 +157,9 @@ function renderStats() {
     const oppMoves = game.moves.filter(m => !m.by_user);
     const u = classificationCounts(userMoves);
     const o = classificationCounts(oppMoves);
-    const uAcc = accuracyPct(meanCpLoss(userMoves));
-    const oAcc = accuracyPct(meanCpLoss(oppMoves));
+    const perMove = accuraciesForGame(game.moves);
+    const uAcc = aggregateAccuracy(perMove.filter(x => x.by_user));
+    const oAcc = aggregateAccuracy(perMove.filter(x => !x.by_user));
 
     const userColor = game.user_color === 'w' ? 'White' : 'Black';
     const oppColor = game.user_color === 'w' ? 'Black' : 'White';

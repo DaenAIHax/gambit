@@ -161,16 +161,48 @@ function classificationCounts(moves) {
     return counts;
 }
 
-function meanCpLoss(moves) {
-    const cs = moves.filter(m => m.centipawn_loss != null)
-        .map(m => m.centipawn_loss);
-    if (!cs.length) return null;
-    return cs.reduce((a, b) => a + b, 0) / cs.length;
+// Lichess-style accuracy: map per-move winning-chance loss to an accuracy
+// score in [0..100]. Heavily penalizes large swings.
+function moveAccuracyFromWinPctLoss(winPctLoss) {
+    const a = 103.1668 * Math.exp(-0.04354 * winPctLoss) - 3.1669;
+    return Math.max(0, Math.min(100, a));
 }
 
-function accuracyPct(mean) {
-    if (mean == null) return null;
-    return Math.max(0, Math.min(100, 100 - mean * 0.2));
+// Per-move accuracy/weight entries for the whole game. Walks moves in
+// order, computing white-POV win% before/after each move. The loss is
+// taken from the perspective of the side that just moved. Weight tracks
+// position volatility (Lichess heuristic: |Δ winPct| clamped to [0.5, 12])
+// so critical positions dominate the aggregate.
+function accuraciesForGame(moves) {
+    const results = [];
+    let prevWp = 50; // standard starting position is balanced
+    for (const m of moves) {
+        if (m.eval_cp == null && m.eval_mate == null) {
+            results.push({ by_user: m.by_user, side: m.side, acc: null, weight: 0 });
+            continue;
+        }
+        const cpWhite = evalToWhiteCp(m.eval_cp, m.eval_mate, m.side);
+        const wp = winChance(cpWhite) * 100;
+        const loss = m.side === "w"
+            ? Math.max(0, prevWp - wp)
+            : Math.max(0, wp - prevWp);
+        const acc = moveAccuracyFromWinPctLoss(loss);
+        const weight = Math.max(0.5, Math.min(12, Math.abs(wp - prevWp)));
+        results.push({ by_user: m.by_user, side: m.side, acc, weight });
+        prevWp = wp;
+    }
+    return results;
+}
+
+function aggregateAccuracy(items) {
+    const scored = items.filter(x => x.acc != null && x.weight > 0);
+    if (!scored.length) return null;
+    const totalW = scored.reduce((s, x) => s + x.weight, 0);
+    const weightedMean = scored.reduce((s, x) => s + x.acc * x.weight, 0)
+        / totalW;
+    const invSum = scored.reduce((s, x) => s + 1 / Math.max(x.acc, 0.5), 0);
+    const harmonic = scored.length / invSum;
+    return (weightedMean + harmonic) / 2;
 }
 
 const STANDARD_START_FEN =
@@ -1686,8 +1718,9 @@ function StatsSummary({ game }) {
     const oppMoves = game.moves.filter(m => !m.by_user);
     const u = classificationCounts(userMoves);
     const o = classificationCounts(oppMoves);
-    const uAcc = accuracyPct(meanCpLoss(userMoves));
-    const oAcc = accuracyPct(meanCpLoss(oppMoves));
+    const perMove = accuraciesForGame(game.moves);
+    const uAcc = aggregateAccuracy(perMove.filter(x => x.by_user));
+    const oAcc = aggregateAccuracy(perMove.filter(x => !x.by_user));
     const userColor = game.user_color === "w" ? "White" : "Black";
     const oppColor = game.user_color === "w" ? "Black" : "White";
     const oppLabel = game.opponent_type || "Opponent";
@@ -1704,11 +1737,13 @@ function StatsSummary({ game }) {
         h("span", {
             class: "stats-info",
             title:
-                "Rough metric derived from average centipawn loss. "
-                + "For the more advanced: not very reliable — tactical "
-                + "games and complex positions push accuracy down even "
-                + "with the best defence, and different platforms "
-                + "compute it in mutually incompatible ways.",
+                "Lichess-style: each move's loss is measured as a drop "
+                + "in winning chance (sigmoid of the engine eval), "
+                + "converted to a per-move accuracy with an exponential "
+                + "penalty, then aggregated as the mean of a "
+                + "volatility-weighted average and a harmonic mean — so "
+                + "a single blunder in a critical position dominates the "
+                + "score rather than being diluted by quiet moves.",
             "aria-label": "Accuracy info",
         }, "ⓘ"),
     );
