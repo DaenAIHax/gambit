@@ -157,7 +157,10 @@ def _open_window(port: int) -> None:
 
     window = webview.create_window(
         title=APP_NAME,
-        url=f"http://127.0.0.1:{port}",
+        # /app is the Preact shell; / is the legacy homepage we kept around
+        # for backwards-compat with deep links from older PGN annotations
+        # but it shouldn't be the front door any more.
+        url=f"http://127.0.0.1:{port}/app",
         width=1280,
         height=860,
         min_size=(960, 700),
