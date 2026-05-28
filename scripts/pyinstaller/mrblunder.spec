@@ -27,6 +27,8 @@
 import platform
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
 PROJECT_ROOT = Path(SPECPATH).resolve().parents[1]
 
 sysname = platform.system()
@@ -45,6 +47,13 @@ datas = [
     (str(PROJECT_ROOT / "frontend"), "frontend"),
     (str(PROJECT_ROOT / "alembic"), "alembic"),
     (str(PROJECT_ROOT / "alembic.ini"), "."),
+    # Engine catalog JSON — api/catalog.py:_load_catalog reads it via a
+    # path relative to the mrblunder package, so it has to land at
+    # _internal/mrblunder/data/catalog/engines.json in the frozen
+    # bundle. Without it, /api/catalog/engines returns 500 and the
+    # Engines tab in the SPA is unusable.
+    (str(PROJECT_ROOT / "src" / "mrblunder" / "data"),
+     "mrblunder/data"),
 ]
 
 sf_path = PROJECT_ROOT / "resources" / "stockfish" / sf_subdir / sf_bin
@@ -66,6 +75,22 @@ hiddenimports = [
     # alembic env.py imports settings dynamically via `import_module`.
     "mrblunder.db.models",
 ]
+
+# pywebview picks a GUI backend (Qt / GTK / Cocoa / EdgeChromium) at
+# import time by walking webview.platforms.* and trying each. Static
+# analysis can't see that walk, so without `collect_submodules` the
+# frozen bundle crashes with "No Qt bindings could be found" / GTK
+# "No module named 'gi'" the moment _open_window() runs. Same story
+# for qtpy, which lazy-imports the actual PyQt6 binding.
+hiddenimports += collect_submodules("webview")
+hiddenimports += collect_submodules("qtpy")
+
+# Qt plugin tree (platforms/, imageformats/, …) lives next to the
+# PyQt6 .so files but isn't seen by the .so analysis, so we have to
+# walk the package data explicitly. Without this, Qt fails to find
+# the `xcb` platform plugin on Linux and pywebview never spawns a
+# window.
+datas += collect_data_files("PyQt6", includes=["Qt6/plugins/**/*"])
 
 
 a = Analysis(

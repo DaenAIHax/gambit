@@ -188,6 +188,22 @@ def main() -> int:
         logger.error("server failed to come up within 30s")
         return 1
 
+    # Headless mode for smoke testing the bundled server without
+    # spawning pywebview. The CI smoke test and the manual probe on
+    # the embodied-demo VM rely on this — pywebview's Qt backend
+    # needs a real display, which neither CI nor a headless VM has.
+    # Block forever; the test harness kills us when it's done.
+    if os.environ.get("MRBLUNDER_NO_WINDOW") == "1":
+        logger.info(
+            "MRBLUNDER_NO_WINDOW=1 — running server-only on port %d", port,
+        )
+        try:
+            while True:
+                time.sleep(60)
+        except (KeyboardInterrupt, SystemExit):
+            pass
+        return 0
+
     logger.info("server ready; opening window")
     try:
         _open_window(port)
