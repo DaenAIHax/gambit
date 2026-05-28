@@ -78,6 +78,13 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}
+          # Auto-cleanup so the storage quota doesn't fill up after a
+          # few releases. The release job downloads + reuploads these
+          # to the GitHub Release within the same workflow run, so we
+          # only need them to outlive the matrix job (minutes). Pick 7
+          # so a re-download after CI is possible without forcing a
+          # manual artifact cleanup at every tag.
+          retention-days: 7
 
   release:
     needs: build
