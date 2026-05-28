@@ -182,13 +182,24 @@ app = FastAPI(title="mrblunder", version="0.1.0", lifespan=lifespan)
 # tighten this list too.
 #
 #   script-src  https://esm.sh             — preact, chessground, chess.js ES modules
+#               'sha256-Le0JoBu…'          — inline <script type="importmap"> in app-shell.html.
+#                                            Importmaps MUST be inline (the external-importmap
+#                                            proposal has spotty browser support), so we pin
+#                                            its content hash instead of weakening script-src
+#                                            to 'unsafe-inline'. Recompute via
+#                                            `python -c "import hashlib,base64,re;
+#                                             c=re.search(r'<script type=\"importmap\">(.*?)</script>',
+#                                                 open('frontend/app-shell.html').read(), re.S).group(1);
+#                                             print(base64.b64encode(hashlib.sha256(c.encode()).digest()).decode())"`
+#                                            and update both halves when the importmap changes.
 #   style-src   https://unpkg.com          — chessground base CSS
 #               https://fonts.googleapis.com — Google Fonts CSS
 #               'unsafe-inline'            — chessground sets piece transforms via inline style attrs at runtime
 #   font-src    https://fonts.gstatic.com  — actual font files
 _CSP = (
     "default-src 'self'; "
-    "script-src 'self' https://esm.sh; "
+    "script-src 'self' https://esm.sh "
+    "'sha256-Le0JoBusSt8UUBaGbTIQiU6N1vNwK8AiYLoHZjsgLuQ='; "
     "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; "
     "font-src 'self' data: https://fonts.gstatic.com; "
     "img-src 'self' data:; "
