@@ -2,6 +2,11 @@
 
 **Your local chess coach. Open source. Your LLM, your API key, your data.**
 
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/DaenAIHax/mrblunder?display_name=tag&sort=semver)](https://github.com/DaenAIHax/mrblunder/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/DaenAIHax/mrblunder/total?label=downloads)](https://github.com/DaenAIHax/mrblunder/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/DaenAIHax/mrblunder/release-desktop.yml?branch=main&label=build)](https://github.com/DaenAIHax/mrblunder/actions/workflows/release-desktop.yml)
+
 ![Mr Blunder home screen](screenshots/01-home.png)
 
 Play against Stockfish, Maia (human-style sparring), Lc0, or Komodo. Get post-game review in natural language, grounded on the engine — never on the LLM's own chess "intuition". Build a spaced-repetition repertoire. Explore branches by dragging pieces. No accounts, no telemetry, no paywall — everything runs on your machine.
@@ -9,6 +14,25 @@ Play against Stockfish, Maia (human-style sparring), Lc0, or Komodo. Get post-ga
 Built as the open alternative to [Take Take Take](https://taketaketake.chess) and Chess.com Game Review for the player who wants a real coach without sending their games to a cloud.
 
 > Status: **v1.0 — in active development.** The post-game coach, engine catalog, repertoire trainer, review explorer, and PGN import are production-quality. Smaller features (Lichess selective import UI, Maia/Lc0 active-engine resolver) are landing patch by patch.
+
+## Why local?
+
+- **Your games never leave your machine.** Cloud coaches need your PGN; we don't. The bundle ships a SQLite file you can back up, move, or delete.
+- **Your LLM key, your bill.** Bring your own Anthropic / Gemini / OpenAI key, or run everything offline with Ollama. No subscription, no per-game tax.
+- **Your engines, your choice.** Five engine families in the catalog, every binary verified against an upstream SHA-256. Pick the one that suits the analysis you want.
+
+## Table of contents
+
+- [A quick tour](#a-quick-tour)
+- [Quick start](#quick-start) — desktop bundle + Docker
+- [Configure the LLM coach](#configure-the-llm-coach)
+- [What's inside](#whats-inside)
+- [What makes the coach different](#what-makes-the-coach-different)
+- [Engine catalog](#engine-catalog-no-separate-installer)
+- [Developer setup](#developer-setup-nix)
+- [Tech stack](#tech-stack)
+- [Contributing](CONTRIBUTING.md)
+- [License + Credits](#license)
 
 ---
 
@@ -179,6 +203,35 @@ The frontend has **no build step**. The shell SPA uses Preact via an `<script ty
 - **Engines**: Stockfish, Komodo, Lc0, Maia — all installable via the in-app Engines tab
 - **LLM**: Anthropic / Gemini / OpenAI / Ollama via thin httpx clients (no SDK deps)
 - **CI**: GitHub Actions builds desktop bundles for Linux / macOS / Windows on every `v*` tag
+
+---
+
+## Roadmap
+
+Landed in v1.0 (see [CHANGELOG via git tags](https://github.com/DaenAIHax/mrblunder/tags) for the per-patch story):
+
+- Preact shell with 12 native views, multi-tab persistence, deep-link routing
+- In-app engine catalog: Stockfish 18 / Komodo 14.1 / Lc0 0.32.1 / Maia weights
+- Multi-engine compare stack in Review **and** Explore (live SSE)
+- Repertoire trainer with FSRS-5, folders, tree-shaped variations, PGN round-trip
+- Fischer-increment time controls + chess.com-style player strips
+- Selective chess.com import (browse month → checkbox table)
+- CSP + SHA-pinned engine downloads + path-traversal guard on archive extract
+
+Next up:
+
+- Lichess selective import UI (backend already supports `max_games / since / until`)
+- Activate-button for Maia/Lc0 (resolver pattern already shipped for Stockfish + Komodo)
+- Deep-linked tab title plumbing (today a deep link lands on the generic "Review" / "Play" label until the view mounts)
+- Bundle DB self-migration so upgrades don't require a wipe (currently `ensure_schema` adds tables but not columns)
+
+If you want to nudge the order, open an issue with the use case and we'll talk.
+
+## Contributing
+
+PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the dev-setup steps, the lightweight CLA (so the project can re-license if it ever needs to), and the conventions the codebase follows (no build step, idempotent migrations, cross-dialect SQL between SQLite and Postgres).
+
+The easiest place to start: open the [Issues](https://github.com/DaenAIHax/mrblunder/issues) tab, find anything labelled `good first issue`, and follow the dev setup below.
 
 ---
 
